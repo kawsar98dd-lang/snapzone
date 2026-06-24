@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f0f14" />
+  <meta name="description" content="SnapZone – Capture any region of your screen repeatedly with precision." />
+  <title>SnapZone – Precision Screen Capture</title>
+  <link rel="manifest" href="manifest.json" />
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ===== DESIGN TOKENS ===== */
+    :root {
+      --bg-deep:      #0f0f14;
+      --bg-surface:   #16161f;
+      --bg-card:      #1e1e2a;
+      --accent:       #7c6dfa;        /* violet — the signature color */
+      --accent-glow:  rgba(124,109,250,0.35);
+      --accent-mid:   #a08cff;
+      --danger:       #f26b6b;
+      --success:      #4ecb7a;
+      --text-primary: #e8e6f0;
+      --text-muted:   #7a78a0;
+      --border:       rgba(124,109,250,0.18);
+      --crop-border:  #7c6dfa;
+      --crop-handle:  #ffffff;
+      --font-ui:      'Space Grotesk', sans-serif;
+      --font-mono:    'Space Mono', monospace;
+      --radius:       12px;
+      --radius-sm:    6px;
+      --transition:   0.18s cubic-bezier(0.4,0,0.2,1);
+    }
+
+    /* ===== RESET ===== */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
+
+    body {
+      font-family: var(--font-ui);
+      background: var(--bg-deep);
+      color: var(--text-primary);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* ===== TOPBAR ===== */
+    #topbar {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 20px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border);
+      z-index: 100;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    #logo {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    #logo .icon {
+      width: 32px; height: 32px;
+      background: var(--accent);
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 0 14px var(--accent-glow);
+    }
+    #logo .icon svg { width: 18px; height: 18px; fill: #fff; }
+    #logo-text { font-size: 1.1rem; font-weight: 700; letter-spacing: -0.02em; }
+    #logo-text span { color: var(--accent-mid); }
+
+    /* Status pill */
+    #status-pill {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 0.72rem; font-family: var(--font-mono);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 99px;
+      padding: 4px 12px;
+      color: var(--text-muted);
+      transition: var(--transition);
+    }
+    #status-pill .dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--text-muted);
+      transition: var(--transition);
+    }
+    #status-pill.active .dot  { background: var(--success); box-shadow: 0 0 6px var(--success); }
+    #status-pill.active       { color: var(--success); border-color: rgba(78,203,122,0.3); }
+
+    /* Count badge */
+    #count-badge {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--accent-mid);
+      background: rgba(124,109,250,0.12);
+      border: 1px solid rgba(124,109,250,0.25);
+      border-radius: 99px;
+      padding: 4px 12px;
+    }
+
+    /* ===== STAGE (where the video lives) ===== */
+    #stage {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #09090d;
+    }
+
+    /* Idle placeholder */
+    #placeholder {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      text-align: center;
+      padding: 40px 24px;
+    }
+    #placeholder .big-icon {
+      width: 80px; height: 80px;
+      border-radius: 20px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 0 40px var(--accent-glow);
+    }
+    #placeholder .big-icon svg { width: 40px; height: 40px; stroke: var(--accent); fill: none; stroke-width: 1.5; }
+    #placeholder h2 { font-size: 1.5rem; font-weight: 600; letter-spacing: -0.03em; }
+    #placeholder p  { font-size: 0.85rem; color: var(--text-muted); max-width: 300px; line-height: 1.6; }
+
+    /* Start button */
+    #btn-start {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: var(--radius);
+      padding: 12px 28px;
+      font-family: var(--font-ui);
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 0 24px var(--accent-glow);
+      transition: var(--transition);
+    }
+    #btn-start:hover  { background: var(--accent-mid); box-shadow: 0 0 36px var(--accent-glow); transform: translateY(-1px); }
+    #btn-start:active { transform: translateY(0); }
+    #btn-start svg { width: 18px; height: 18px; fill: #fff; }
+
+    /* Video element */
+    #video {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      object-fit: contain;
+      display: none;
+      background: #000;
+    }
+    #video.visible { display: block; }
+
+    /* ===== CROP BOX ===== */
+    #crop-box {
+      position: absolute;
+      border: 2px solid var(--crop-border);
+      box-shadow:
+        0 0 0 9999px rgba(0,0,0,0.52),   /* dark overlay outside the crop */
+        0 0 0 2px var(--crop-border),
+        0 0 20px var(--accent-glow);
+      border-radius: 4px;
+      cursor: move;
+      display: none;
+      z-index: 10;
+      touch-action: none;
+    }
+    #crop-box.visible { display: block; }
+
+    /* Dimension label */
+    #crop-label {
+      position: absolute;
+      bottom: calc(100% + 6px);
+      left: 0;
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      color: var(--accent-mid);
+      background: rgba(15,15,20,0.85);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 2px 8px;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+
+    /* Resize handles — 8 directions */
+    .handle {
+      position: absolute;
+      width: 12px; height: 12px;
+      background: var(--crop-handle);
+      border: 2px solid var(--crop-border);
+      border-radius: 2px;
+      z-index: 11;
+    }
+    .handle.nw { top:-6px;  left:-6px;  cursor: nw-resize; }
+    .handle.n  { top:-6px;  left:50%;   transform:translateX(-50%); cursor: n-resize; }
+    .handle.ne { top:-6px;  right:-6px; cursor: ne-resize; }
+    .handle.e  { top:50%;   right:-6px; transform:translateY(-50%); cursor: e-resize; }
+    .handle.se { bottom:-6px; right:-6px; cursor: se-resize; }
+    .handle.s  { bottom:-6px; left:50%; transform:translateX(-50%); cursor: s-resize; }
+    .handle.sw { bottom:-6px; left:-6px; cursor: sw-resize; }
+    .handle.w  { top:50%;   left:-6px;  transform:translateY(-50%); cursor: w-resize; }
+
+    /* ===== FLOATING ACTION BUTTONS ===== */
+    #fab-group {
+      position: fixed;
+      bottom: 28px;
+      right: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 12px;
+      z-index: 200;
+    }
+
+    .fab {
+      display: flex; align-items: center; gap: 8px;
+      border: none; border-radius: 99px;
+      padding: 0 20px 0 16px;
+      height: 48px;
+      font-family: var(--font-ui);
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: var(--transition);
+      white-space: nowrap;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    }
+    .fab svg { width: 18px; height: 18px; flex-shrink: 0; }
+    .fab:active { transform: scale(0.96); }
+
+    #fab-capture {
+      background: var(--accent);
+      color: #fff;
+      box-shadow: 0 0 28px var(--accent-glow), 0 8px 24px rgba(0,0,0,0.4);
+      display: none;
+    }
+    #fab-capture:hover  { background: var(--accent-mid); }
+    #fab-capture.visible { display: flex; }
+
+    /* Flash animation on capture */
+    #fab-capture.flash {
+      animation: btnFlash 0.25s ease;
+    }
+    @keyframes btnFlash {
+      0%   { background: #fff; color: var(--accent); }
+      100% { background: var(--accent); color: #fff; }
+    }
+
+    #fab-stop {
+      background: var(--bg-card);
+      color: var(--danger);
+      border: 1px solid rgba(242,107,107,0.3);
+      display: none;
+    }
+    #fab-stop:hover { background: rgba(242,107,107,0.1); }
+    #fab-stop.visible { display: flex; }
+
+    /* ===== FLASH OVERLAY (visual feedback on screenshot) ===== */
+    #flash-overlay {
+      position: fixed;
+      inset: 0;
+      background: #fff;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 999;
+      transition: opacity 0.05s ease;
+    }
+    #flash-overlay.active { opacity: 0.35; transition: opacity 0s; }
+
+    /* ===== TOAST NOTIFICATIONS ===== */
+    #toast-container {
+      position: fixed;
+      bottom: 90px;
+      right: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+      z-index: 300;
+      pointer-events: none;
+    }
+    .toast {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 16px;
+      font-size: 0.78rem;
+      color: var(--text-primary);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+      animation: toastIn 0.25s ease forwards;
+      opacity: 0;
+    }
+    .toast.success { border-color: rgba(78,203,122,0.4); }
+    .toast.error   { border-color: rgba(242,107,107,0.4); }
+    .toast .t-dot  { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .toast.success .t-dot { background: var(--success); }
+    .toast.error   .t-dot { background: var(--danger); }
+    @keyframes toastIn {
+      from { opacity:0; transform: translateX(20px); }
+      to   { opacity:1; transform: translateX(0); }
+    }
+
+    /* ===== HIDDEN CANVAS (used for cropping) ===== */
+    #capture-canvas { display: none; }
+
+    /* ===== RESPONSIVE ===== */
+    @media (max-width: 480px) {
+      #topbar { padding: 10px 14px; }
+      #logo-text { font-size: 0.95rem; }
+      #fab-group { bottom: 18px; right: 14px; }
+      .fab { height: 44px; font-size: 0.8rem; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- TOP BAR -->
+  <header id="topbar">
+    <div id="logo">
+      <div class="icon">
+        <!-- Camera icon -->
+        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+          <circle cx="12" cy="13" r="4"/>
+        </svg>
+      </div>
+      <div id="logo-text">Snap<span>Zone</span></div>
+    </div>
+
+    <div id="status-pill">
+      <span class="dot"></span>
+      <span id="status-text">idle</span>
+    </div>
+
+    <div id="count-badge">📸 <span id="count-num">0</span> saved</div>
+  </header>
+
+  <!-- MAIN STAGE -->
+  <main id="stage">
+
+    <!-- Placeholder shown before screen sharing starts -->
+    <div id="placeholder">
+      <div class="big-icon">
+        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
+          <line x1="8" y1="21" x2="16" y2="21"/>
+          <line x1="12" y1="17" x2="12" y2="21"/>
+        </svg>
+      </div>
+      <h2>Select your screen</h2>
+      <p>Share any window or tab, then drag &amp; resize the crop box to define your capture zone.</p>
+      <button id="btn-start">
+        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M5 3l14 9-14 9V3z"/></svg>
+        Start Screen Share
+      </button>
+    </div>
+
+    <!-- Live video preview of the shared screen -->
+    <video id="video" autoplay muted playsinline></video>
+
+    <!-- Resizable & Movable Crop Box -->
+    <div id="crop-box">
+      <span id="crop-label">0 × 0</span>
+      <!-- 8 resize handles -->
+      <div class="handle nw" data-dir="nw"></div>
+      <div class="handle n"  data-dir="n"></div>
+      <div class="handle ne" data-dir="ne"></div>
+      <div class="handle e"  data-dir="e"></div>
+      <div class="handle se" data-dir="se"></div>
+      <div class="handle s"  data-dir="s"></div>
+      <div class="handle sw" data-dir="sw"></div>
+      <div class="handle w"  data-dir="w"></div>
+    </div>
+
+    <!-- Hidden canvas used internally to crop frames -->
+    <canvas id="capture-canvas"></canvas>
+  </main>
+
+  <!-- FLOATING ACTION BUTTONS -->
+  <div id="fab-group">
+    <button id="fab-capture" title="Capture crop area (Space)">
+      <!-- Camera shutter icon -->
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
+        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+        <circle cx="12" cy="13" r="4"/>
+      </svg>
+      Capture
+    </button>
+
+    <button id="fab-stop" title="Stop screen sharing">
+      <!-- Stop icon -->
+      <svg viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+        <rect x="3" y="3" width="18" height="18" rx="2"/>
+      </svg>
+      Stop
+    </button>
+  </div>
+
+  <!-- Screen-flash feedback overlay -->
+  <div id="flash-overlay"></div>
+
+  <!-- Toast notification container -->
+  <div id="toast-container"></div>
+
+  <script>
+    // ============================================================
+    //  SnapZone – Main Application Logic
+    //  All comments & variable names are in English per spec.
+    // ============================================================
+
+    // ── DOM References ──────────────────────────────────────────
+    const video         = document.getElementById('video');
+    const placeholder   = document.getElementById('placeholder');
+    const cropBox       = document.getElementById('crop-box');
+    const cropLabel     = document.getElementById('crop-label');
+    const captureCanvas = document.getElementById('capture-canvas');
+    const flashOverlay  = document.getElementById('flash-overlay');
+    const statusPill    = document.getElementById('status-pill');
+    const statusText    = document.getElementById('status-text');
+    const countNum      = document.getElementById('count-num');
+    const toastContainer= document.getElementById('toast-container');
+
+    const btnStart      = document.getElementById('btn-start');
+    const fabCapture    = document.getElementById('fab-capture');
+    const fabStop       = document.getElementById('fab-stop');
+
+    // ── Application State ────────────────────────────────────────
+    let mediaStream    = null;   // active MediaStream from getDisplayMedia
+    let captureCount   = 0;      // number of screenshots taken this session
+
+    // Crop box dimensions & position (in CSS pixels relative to the stage)
+    let cropRect = { x: 60, y: 60, w: 400, h: 280 };
+
+    // Interaction state for drag / resize
+    let interaction = {
+      active:    false,
+      type:      null,   // 'move' | 'resize'
+      dir:       null,   // resize direction e.g. 'se', 'n', etc.
+      startX:    0,
+      startY:    0,
+      startRect: null,   // snapshot of cropRect at drag start
+    };
+
+    const MIN_CROP_SIZE = 40; // minimum crop box size in pixels
+
+    // ── Utility: Update the crop box DOM element ─────────────────
+    function applyCropRect() {
+      const stage = document.getElementById('stage');
+      const stageW = stage.clientWidth;
+      const stageH = stage.clientHeight;
+
+      // Clamp so the crop box never leaves the stage
+      cropRect.x = Math.max(0, Math.min(cropRect.x, stageW - cropRect.w));
+      cropRect.y = Math.max(0, Math.min(cropRect.y, stageH - cropRect.h));
+      cropRect.w = Math.max(MIN_CROP_SIZE, Math.min(cropRect.w, stageW - cropRect.x));
+      cropRect.h = Math.max(MIN_CROP_SIZE, Math.min(cropRect.h, stageH - cropRect.y));
+
+      cropBox.style.left   = cropRect.x + 'px';
+      cropBox.style.top    = cropRect.y + 'px';
+      cropBox.style.width  = cropRect.w + 'px';
+      cropBox.style.height = cropRect.h + 'px';
+      cropLabel.textContent = `${Math.round(cropRect.w)} × ${Math.round(cropRect.h)}`;
+    }
+
+    // ── Utility: Show a toast notification ───────────────────────
+    function showToast(msg, type = 'success', duration = 2400) {
+      const t = document.createElement('div');
+      t.className = `toast ${type}`;
+      t.innerHTML = `<span class="t-dot"></span>${msg}`;
+      toastContainer.appendChild(t);
+      setTimeout(() => {
+        t.style.animation = 'none';
+        t.style.opacity   = '0';
+        t.style.transform = 'translateX(20px)';
+        t.style.transition= 'opacity 0.3s, transform 0.3s';
+        setTimeout(() => t.remove(), 350);
+      }, duration);
+    }
+
+    // ── Utility: Flash the screen briefly (shutter effect) ───────
+    function triggerFlash() {
+      flashOverlay.classList.add('active');
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          flashOverlay.classList.remove('active');
+          flashOverlay.style.transition = 'opacity 0.3s ease';
+        });
+      });
+    }
+
+    // ── Set status pill text & style ────────────────────────────
+    function setStatus(label, active = false) {
+      statusText.textContent = label;
+      statusPill.classList.toggle('active', active);
+    }
+
+    // ── Start Screen Sharing ─────────────────────────────────────
+    async function startScreenShare() {
+      try {
+        // Request the user to pick a screen / window / tab
+        mediaStream = await navigator.mediaDevices.getDisplayMedia({
+          video: { cursor: 'always' },
+          audio: false,
+        });
+
+        // Pipe the stream into the video element
+        video.srcObject = mediaStream;
+        await video.play();
+
+        // Show video, hide placeholder
+        video.classList.add('visible');
+        placeholder.style.display = 'none';
+        cropBox.classList.add('visible');
+        fabCapture.classList.add('visible');
+        fabStop.classList.add('visible');
+
+        setStatus('live', true);
+
+        // Position the crop box in a sensible default center area
+        const stage  = document.getElementById('stage');
+        cropRect = {
+          x: Math.round(stage.clientWidth  * 0.15),
+          y: Math.round(stage.clientHeight * 0.15),
+          w: Math.round(stage.clientWidth  * 0.6),
+          h: Math.round(stage.clientHeight * 0.6),
+        };
+        applyCropRect();
+
+        // Handle stream ending (e.g. user clicks "Stop sharing" in browser UI)
+        mediaStream.getVideoTracks()[0].addEventListener('ended', stopScreenShare);
+
+        showToast('Screen sharing started — drag &amp; resize the crop box!');
+      } catch (err) {
+        if (err.name !== 'NotAllowedError') {
+          showToast('Could not start screen share: ' + err.message, 'error');
+        }
+      }
+    }
+
+    // ── Stop Screen Sharing ──────────────────────────────────────
+    function stopScreenShare() {
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(t => t.stop());
+        mediaStream = null;
+      }
+      video.srcObject = null;
+      video.classList.remove('visible');
+      placeholder.style.display = '';
+      cropBox.classList.remove('visible');
+      fabCapture.classList.remove('visible');
+      fabStop.classList.remove('visible');
+      setStatus('idle', false);
+      showToast('Screen sharing stopped.', 'error');
+    }
+
+    // ── Capture Screenshot of the Crop Area ─────────────────────
+    function captureSnapshot() {
+      if (!mediaStream || !video.videoWidth) {
+        showToast('No active stream to capture.', 'error');
+        return;
+      }
+
+      const stage  = document.getElementById('stage');
+
+      // Compute how the video is letterboxed/pillarboxed inside the stage element
+      const stageW = stage.clientWidth;
+      const stageH = stage.clientHeight;
+      const vidW   = video.videoWidth;
+      const vidH   = video.videoHeight;
+
+      // Scale & offset of the rendered video frame inside the stage
+      const scale  = Math.min(stageW / vidW, stageH / vidH);
+      const rendW  = vidW * scale;
+      const rendH  = vidH * scale;
+      const offX   = (stageW - rendW) / 2;   // horizontal letterbox offset
+      const offY   = (stageH - rendH) / 2;   // vertical letterbox offset
+
+      // Map the CSS crop box coords to actual video pixel coords
+      const sx = (cropRect.x - offX) / scale;
+      const sy = (cropRect.y - offY) / scale;
+      const sw = cropRect.w / scale;
+      const sh = cropRect.h / scale;
+
+      // Clamp to valid video area
+      const csx = Math.max(0, sx);
+      const csy = Math.max(0, sy);
+      const csw = Math.min(sw, vidW - csx);
+      const csh = Math.min(sh, vidH - csy);
+
+      if (csw <= 0 || csh <= 0) {
+        showToast('Crop box is outside the video area.', 'error');
+        return;
+      }
+
+      // Draw the cropped portion onto the hidden canvas
+      captureCanvas.width  = Math.round(csw);
+      captureCanvas.height = Math.round(csh);
+      const ctx = captureCanvas.getContext('2d');
+      ctx.drawImage(video, csx, csy, csw, csh, 0, 0, csw, csh);
+
+      // Export canvas as PNG and trigger a download
+      captureCanvas.toBlob(blob => {
+        if (!blob) { showToast('Failed to generate image.', 'error'); return; }
+        const url  = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href  = url;
+        captureCount++;
+        countNum.textContent = captureCount;
+        link.download = `snapzone-${Date.now()}.png`;
+        link.click();
+        URL.revokeObjectURL(url);
+
+        // Visual feedback
+        triggerFlash();
+        fabCapture.classList.add('flash');
+        setTimeout(() => fabCapture.classList.remove('flash'), 260);
+        showToast(`Screenshot #${captureCount} saved ✓`);
+      }, 'image/png');
+    }
+
+    // ============================================================
+    //  Drag & Resize Logic for the Crop Box
+    // ============================================================
+
+    // Normalise pointer position relative to the stage element
+    function getRelativePointer(e, stage) {
+      const r = stage.getBoundingClientRect();
+      const src = e.touches ? e.touches[0] : e;
+      return {
+        x: src.clientX - r.left,
+        y: src.clientY - r.top,
+      };
+    }
+
+    // Pointer-down on the crop box body → start MOVE
+    cropBox.addEventListener('pointerdown', e => {
+      // Ignore if the event target is a resize handle
+      if (e.target.classList.contains('handle')) return;
+      e.preventDefault();
+      const stage = document.getElementById('stage');
+      const pt    = getRelativePointer(e, stage);
+      interaction = {
+        active:    true,
+        type:      'move',
+        dir:       null,
+        startX:    pt.x,
+        startY:    pt.y,
+        startRect: { ...cropRect },
+      };
+      cropBox.setPointerCapture(e.pointerId);
+    });
+
+    // Pointer-down on a resize handle → start RESIZE
+    cropBox.querySelectorAll('.handle').forEach(handle => {
+      handle.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        const stage = document.getElementById('stage');
+        const pt    = getRelativePointer(e, stage);
+        interaction = {
+          active:    true,
+          type:      'resize',
+          dir:       handle.dataset.dir,
+          startX:    pt.x,
+          startY:    pt.y,
+          startRect: { ...cropRect },
+        };
+        handle.setPointerCapture(e.pointerId);
+      });
+    });
+
+    // Pointer-move on the stage → apply movement or resize
+    document.addEventListener('pointermove', e => {
+      if (!interaction.active) return;
+      e.preventDefault();
+      const stage = document.getElementById('stage');
+      const pt    = getRelativePointer(e, stage);
+      const dx    = pt.x - interaction.startX;
+      const dy    = pt.y - interaction.startY;
+      const sr    = interaction.startRect;
+
+      if (interaction.type === 'move') {
+        cropRect.x = sr.x + dx;
+        cropRect.y = sr.y + dy;
+
+      } else if (interaction.type === 'resize') {
+        const dir = interaction.dir;
+
+        // Determine which edges change based on handle direction
+        if (dir.includes('e')) { cropRect.w = Math.max(MIN_CROP_SIZE, sr.w + dx); }
+        if (dir.includes('s')) { cropRect.h = Math.max(MIN_CROP_SIZE, sr.h + dy); }
+        if (dir.includes('w')) {
+          const newW = Math.max(MIN_CROP_SIZE, sr.w - dx);
+          cropRect.x = sr.x + (sr.w - newW);
+          cropRect.w = newW;
+        }
+        if (dir.includes('n')) {
+          const newH = Math.max(MIN_CROP_SIZE, sr.h - dy);
+          cropRect.y = sr.y + (sr.h - newH);
+          cropRect.h = newH;
+        }
+      }
+
+      applyCropRect();
+    }, { passive: false });
+
+    // Pointer-up → end interaction
+    document.addEventListener('pointerup', () => {
+      interaction.active = false;
+    });
+
+    // ── Re-apply crop rect on window resize ─────────────────────
+    window.addEventListener('resize', () => {
+      if (cropBox.classList.contains('visible')) applyCropRect();
+    });
+
+    // ── Button Event Listeners ───────────────────────────────────
+    btnStart.addEventListener('click', startScreenShare);
+
+    fabCapture.addEventListener('click', captureSnapshot);
+
+    fabStop.addEventListener('click', stopScreenShare);
+
+    // ── Keyboard Shortcut: Spacebar triggers capture ─────────────
+    document.addEventListener('keydown', e => {
+      if (e.code === 'Space' && mediaStream) {
+        e.preventDefault();
+        captureSnapshot();
+      }
+    });
+
+    // ── Check API availability on page load ──────────────────────
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      btnStart.disabled  = true;
+      btnStart.textContent = 'Not supported in this browser';
+      btnStart.style.opacity = '0.5';
+      showToast('getDisplayMedia is not supported in this browser.', 'error', 6000);
+    }
+  </script>
+</body>
+</html>
