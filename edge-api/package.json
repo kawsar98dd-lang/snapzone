@@ -1,0 +1,11 @@
+{
+  "name": "native-autoposter-edge",
+  "version": "10.0.0-android-review-dev",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "tsc",
+    "test": "tsc && node --test test/*.test.mjs"
+  }
+}

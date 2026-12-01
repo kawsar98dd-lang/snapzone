@@ -1,0 +1,3 @@
+# Mock runtime uses only Python standard library.
+# Optional vault development tests use cryptography; no live connector included.
+cryptography==46.0.4

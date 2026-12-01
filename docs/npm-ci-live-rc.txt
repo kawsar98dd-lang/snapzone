@@ -1,0 +1,4 @@
+
+up to date, audited 1 package in 442ms
+
+found 0 vulnerabilities

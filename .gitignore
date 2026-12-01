@@ -1,0 +1,36 @@
+.env
+*.env
+!*.env.example
+*.jks
+*.keystore
+*.session
+*.session-journal
+node_modules/
+edge-api/dist/
+__pycache__/
+*.pyc
+.gradle/
+**/build/
+local.properties
+generated/
+
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.pem
+*.key
+*.napbackup
+*.entitlement
+
+# Owner session data must never be committed.
+personal-session.json
+personal-session.quarantine
+owner-vault/
+
+# Backup export working files and local configuration.
+.cloud-export-*/
+.verify-*/
+.reaudit-*/
+backup-????????T??????Z-*/
+
+.replica-*/

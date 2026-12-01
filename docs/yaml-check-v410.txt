@@ -1,0 +1,6 @@
+YAML syntax parsed: .github/workflows/ci.yml
+YAML syntax parsed: .github/workflows/provision.yml
+YAML syntax parsed: .github/workflows/release-acceptance.yml
+YAML syntax parsed: infra/compose.personal.yaml
+YAML syntax parsed: infra/compose.yaml
+Syntax only; no runner or Docker validation.

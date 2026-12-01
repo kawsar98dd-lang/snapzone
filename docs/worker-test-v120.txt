@@ -1,0 +1,16 @@
+test_additive_upgrade (test_migrations.MigrationTests.test_additive_upgrade) ... ok
+test_bad_inputs (test_provision.ProvisionTests.test_bad_inputs) ... ok
+test_deterministic_safe_config (test_provision.ProvisionTests.test_deterministic_safe_config) ... ok
+test_context_tamper_and_revocation (test_worker.VersionedVaultTests.test_context_tamper_and_revocation) ... ok
+test_invalid_keys_and_bounds (test_worker.VersionedVaultTests.test_invalid_keys_and_bounds) ... ok
+test_rotation_and_old_key_retirement (test_worker.VersionedVaultTests.test_rotation_and_old_key_retirement) ... ok
+test_defaults_refuse_live (test_worker.WorkerTests.test_defaults_refuse_live) ... ok
+test_fenced_sequence (test_worker.WorkerTests.test_fenced_sequence) ... ok
+test_mock_no_live (test_worker.WorkerTests.test_mock_no_live) ... ok
+test_reject_insecure_url (test_worker.WorkerTests.test_reject_insecure_url) ... ok
+test_vault_isolation_tampering (test_worker.WorkerTests.test_vault_isolation_tampering) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 0.017s
+
+OK

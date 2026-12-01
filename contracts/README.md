@@ -1,0 +1,2 @@
+# Contract status
+The authoritative route matrix is included at `docs/specification/spec/api-contract.md`. Current routes are implemented in `edge-api/src/index.ts`. This is NOT yet a conformant API: interval recurrence only; some timestamps are epoch seconds; no cursor pagination; some expected routes explicitly return 501 or a feature-gate error. A complete generated OpenAPI 3.1 contract and route-validation tests remain required. See the validation report.
