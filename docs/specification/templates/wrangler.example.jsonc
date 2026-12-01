@@ -1,9 +1,0 @@
-// Template only; generator replaces values, omits R2 binding in text-only mode.
-{
-  "name": "ap-personal-example-api",
-  "main": "src/index.ts",
-  "compatibility_date": "2026-11-30",
-  "d1_databases": [{"binding":"DB","database_name":"ap-personal-example-db","database_id":"REPLACE_ME"}],
-  "r2_buckets": [{"binding":"MEDIA","bucket_name":"ap-personal-example-media"}],
-  "vars": {"DEPLOYMENT_ID":"personal-example","MEDIA_ENABLED":"true"}
-}

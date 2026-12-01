@@ -1,9 +1,0 @@
-YAML/shell syntax PASS .github/workflows/ci.yml
-YAML/shell syntax PASS .github/workflows/provision.yml
-YAML/shell syntax PASS .github/workflows/apk-signing.yml
-YAML/shell syntax PASS .github/workflows/release-acceptance.yml
-XML PASS android/app/src/main/AndroidManifest.xml
-XML PASS android/app/src/staging/res/values/strings.xml
-XML PASS android/app/src/debug/res/values/strings.xml
-XML PASS android/app/src/main/res/values/strings.xml
-SDK preflight shell syntax PASS

@@ -1,6 +1,6 @@
 {
   "name": "native-autoposter-edge",
-  "version": "10.1.0-android-ci-dev",
+  "version": "10.2.0-ui-review-dev",
   "private": true,
   "type": "module",
   "scripts": {

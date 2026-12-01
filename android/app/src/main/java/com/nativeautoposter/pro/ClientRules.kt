@@ -8,6 +8,12 @@ import java.time.format.ResolverStyle
 import java.util.UUID
 
 internal object ClientRules {
+    // Fail closed for all non-debug builds, sensitive pages, input and active operations.
+    fun secureScreen(debug:Boolean, review:Boolean, enrolled:Boolean, page:String, inputPresent:Boolean, busy:Boolean):Boolean {
+        if(!debug || !review || busy || inputPresent) return true
+        return if(enrolled) page !in setOf("Home","Analytics","Health","Diagnostics") else page !in setOf("Home","Diagnostics")
+    }
+    fun safeFailure(code:String):String = if(code in setOf("API_ERROR","AUTH_EXPIRED","CONFLICT","DEPLOYMENT_MISMATCH","DNS_FAILURE","INVALID_API_RESPONSE","INVALID_API_URL","INVALID_REQUEST","INVALID_SCHEDULE_TIME","LICENSE_EXPIRED","LICENSE_INVALID","MEDIA_DISABLED","NETWORK_FAILURE","NETWORK_TIMEOUT","NOT_FOUND","NOT_IMPLEMENTED","PERMISSION_DENIED","QUOTA_EXCEEDED","RATE_LIMITED","SESSION_STORAGE_FAILED","TELEGRAM_AUTH_REQUIRED","TLS_FAILURE")) code else "API_ERROR"
     fun origin(raw: String): String {
         val u = URI(raw.trim().trimEnd('/'))
         require(u.scheme == "https" && u.host != null && u.userInfo == null &&

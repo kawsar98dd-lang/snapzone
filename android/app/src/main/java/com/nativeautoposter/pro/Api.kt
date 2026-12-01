@@ -53,8 +53,8 @@ class Api(private val store:SecureStore) {
     @Volatile private var session:JSONObject?=null
     init { store.read()?.let{try{origin=ClientRules.origin(it.getString("origin"));session=it.getJSONObject("session")}catch(_:Exception){store.clear();origin="";session=null}} }
     val enrolled get()=session!=null
-    private fun request(path:String,method:String,body:JSONObject?,token:String?,idempotency:String?,binary:ByteArray?=null,mime:String?=null,ifMatch:Int?=null):JSONObject {
-        val conn=URL(origin+"/v1"+path).openConnection() as HttpsURLConnection
+    private fun request(path:String,method:String,body:JSONObject?,token:String?,idempotency:String?,binary:ByteArray?=null,mime:String?=null,ifMatch:Int?=null,targetOrigin:String=origin):JSONObject {
+        val conn=URL(targetOrigin+"/v1"+path).openConnection() as HttpsURLConnection
         try {
             conn.instanceFollowRedirects=false;conn.connectTimeout=12000;conn.readTimeout=12000;conn.requestMethod=method
             conn.useCaches=false;conn.setRequestProperty("Accept","application/json");if(token!=null)conn.setRequestProperty("Authorization","Bearer $token")
@@ -72,6 +72,14 @@ class Api(private val store:SecureStore) {
             val json=JSONObject(text)
             return json
         }finally{conn.disconnect()}
+    }
+    // Public, read-only API probe. No workspace tokens, no pairing, no mutation of origin/session.
+    suspend fun probe(raw:String):String=withContext(Dispatchers.IO){
+        val target=try{ClientRules.origin(raw)}catch(_:Exception){throw SafeError("INVALID_API_URL")}
+        val response=request("/health","GET",null,null,null,targetOrigin=target)
+        val version=response.optString("version")
+        if(response.optString("status")!="development" || !response.has("production_ready") || response.optBoolean("production_ready",true) || !version.matches(Regex("[0-9]+[.][0-9]+[.][0-9]+-[a-z0-9-]{1,40}")))throw SafeError("INVALID_API_RESPONSE")
+        version
     }
     suspend fun enroll(raw:String,pairing:String):JSONObject=mutex.withLock { withContext(Dispatchers.IO){
         check(!enrolled);origin=ClientRules.origin(raw)

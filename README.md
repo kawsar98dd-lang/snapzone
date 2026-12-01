@@ -1,6 +1,8 @@
-# Native Android Auto Poster PRO — 10.1.0-android-ci-dev
+# Native Android Auto Poster PRO — 10.2.0-ui-review-dev
 
-**Latest status (V10.1):** Android SDK setup and preflight in all three APK workflows; fixes missing sdkmanager configuration. Actual Android build still requires GitHub CI. See [CI fix instructions](docs/ANDROID_CI_FIX_V10.1_BN.md).
+**Latest status (V10.2):** debug-only screenshot review for safe screens, improved Compose layout, explicit theme selector and pre-enrollment public API diagnostics. All production gates remain blocked. See [V10.2 review and Android-only next steps](docs/ANDROID_UI_REVIEW_V10.2_BN.md).
+
+**Previous status (V10.1):** Android SDK setup and preflight in all three APK workflows; fixes missing sdkmanager configuration. Actual Android build still requires GitHub CI. See [CI fix instructions](docs/ANDROID_CI_FIX_V10.1_BN.md).
 
 **Previous status (V10.0):** Android review source with isolated `.dev` APK ID, dashboard auto-load, draft/template editing, paged account/group lists, stricter validation, and GitHub build artifact verification. See [Android review instructions](docs/ANDROID_REVIEW_V10_BN.md). Not a production release.
 

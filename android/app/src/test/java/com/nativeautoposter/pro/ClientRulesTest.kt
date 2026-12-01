@@ -5,6 +5,17 @@ import org.junit.Test
 import java.time.Instant
 
 class ClientRulesTest {
+    @Test fun screenshotPolicy() {
+        assertFalse(ClientRules.secureScreen(true,true,false,"Home",false,false))
+        assertFalse(ClientRules.secureScreen(true,true,true,"Home",false,false))
+        assertFalse(ClientRules.secureScreen(true,true,true,"Diagnostics",false,false))
+        for(page in listOf("Accounts","Profile","Payments","Posts","Groups","Media","Templates","Schedule","Activity"))assertTrue(ClientRules.secureScreen(true,true,true,page,false,false))
+        assertTrue(ClientRules.secureScreen(false,true,true,"Home",false,false))
+        assertTrue(ClientRules.secureScreen(true,false,true,"Home",false,false))
+        assertTrue(ClientRules.secureScreen(true,true,false,"Home",true,false))
+        assertTrue(ClientRules.secureScreen(true,true,true,"Home",false,true))
+        assertEquals("API_ERROR",ClientRules.safeFailure("SECRET_UNKNOWN"))
+    }
     @Test fun originValidation() {
         assertEquals("https://example.test", ClientRules.origin("https://example.test/"))
         for (value in listOf("http://example.test", "https://u:p@example.test", "https://example.test/path", "https://example.test:99999")) {

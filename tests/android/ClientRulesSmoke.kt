@@ -22,5 +22,12 @@ fun main() {
     test("reject impossible date") { invalid { ClientRules.due("2027-02-30 07:00",now) } }
     test("reject more than one year") { invalid { ClientRules.due("2028-01-01 07:00",now) } }
     test("version positive") { check(ClientRules.version(1)==1);invalid { ClientRules.version(0) } }
+    test("blank welcome screenshot allowed in debug") {check(!ClientRules.secureScreen(true,true,false,"Home",false,false))}
+    test("safe enrolled pages screenshot allowed") {for(p in listOf("Home","Analytics","Health","Diagnostics"))check(!ClientRules.secureScreen(true,true,true,p,false,false))}
+    test("private pages always protected") {for(p in listOf("Accounts","Profile","Payments","Posts","Groups","Media","Templates","Schedule","Activity","Subscription","Schedule history","unknown"))check(ClientRules.secureScreen(true,true,true,p,false,false))}
+    test("release and staging fail closed") {for(r in listOf(false,true))for(e in listOf(false,true))for(p in listOf("Home","Accounts","Diagnostics"))check(ClientRules.secureScreen(false,r,e,p,false,false))}
+    test("review switch off") {check(ClientRules.secureScreen(true,false,false,"Home",false,false))}
+    test("input and pending operation protected") {for(e in listOf(false,true))for(p in listOf("Home","Diagnostics")){check(ClientRules.secureScreen(true,true,e,p,true,false));check(ClientRules.secureScreen(true,true,e,p,false,true))}}
+    test("safe error codes only") {check(ClientRules.safeFailure("AUTH_EXPIRED")=="AUTH_EXPIRED");check(ClientRules.safeFailure("SECRET_UNKNOWN")=="API_ERROR");check(ClientRules.safeFailure("https://secret.test")=="API_ERROR")}
     println("$total pure Kotlin smoke tests passed")
 }

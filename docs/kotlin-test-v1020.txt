@@ -1,0 +1,23 @@
+PASS HTTPS origin
+PASS custom HTTPS port
+PASS reject cleartext
+PASS reject embedded credentials
+PASS reject path
+PASS reject query and fragment
+PASS reject invalid port
+PASS cursor null
+PASS cursor canonical
+PASS reject cursor injection
+PASS Dhaka conversion
+PASS reject past
+PASS reject impossible date
+PASS reject more than one year
+PASS version positive
+PASS blank welcome screenshot allowed in debug
+PASS safe enrolled pages screenshot allowed
+PASS private pages always protected
+PASS release and staging fail closed
+PASS review switch off
+PASS input and pending operation protected
+PASS safe error codes only
+22 pure Kotlin smoke tests passed
