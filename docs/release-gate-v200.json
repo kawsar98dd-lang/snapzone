@@ -1,0 +1,67 @@
+{
+  "version": "2.0.0-dev",
+  "production_ready": false,
+  "live_telegram": false,
+  "gates": [
+    {
+      "id": "A01",
+      "status": "BLOCKED",
+      "reason": "Android native build, emulator/device QA, offline cache and performance unverified"
+    },
+    {
+      "id": "A02",
+      "status": "BLOCKED",
+      "reason": "MFA, provider rate controls and device acceptance unverified"
+    },
+    {
+      "id": "A03",
+      "status": "BLOCKED",
+      "reason": "Authorized live Telegram connector absent; no live OTP/2FA or revocation evidence"
+    },
+    {
+      "id": "A04",
+      "status": "BLOCKED",
+      "reason": "Live group sync absent"
+    },
+    {
+      "id": "A05",
+      "status": "BLOCKED",
+      "reason": "Real R2 and media decoder/delivery acceptance absent"
+    },
+    {
+      "id": "A06",
+      "status": "BLOCKED",
+      "reason": "Live delivery absent; D1 concurrency and soak unverified"
+    },
+    {
+      "id": "A07",
+      "status": "BLOCKED",
+      "reason": "Commercial enforcement disabled"
+    },
+    {
+      "id": "A08",
+      "status": "BLOCKED",
+      "reason": "Cloud backup automation absent; offline staging only"
+    },
+    {
+      "id": "A09",
+      "status": "BLOCKED",
+      "reason": "ARM64/AMD64 and RSS/CPU acceptance unverified"
+    },
+    {
+      "id": "A10",
+      "status": "BLOCKED",
+      "reason": "Provider provisioning and rollback unverified"
+    },
+    {
+      "id": "A11",
+      "status": "BLOCKED",
+      "reason": "Provider quota and sustained load unverified"
+    },
+    {
+      "id": "A12",
+      "status": "BLOCKED",
+      "reason": "Independent security audit and signed release absent"
+    }
+  ]
+}

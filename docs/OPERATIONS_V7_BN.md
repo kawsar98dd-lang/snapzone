@@ -1,0 +1,23 @@
+# V7.0 — Operations & Delivery Safety Integration (development)
+
+## বাস্তব পরিবর্তন
+- Bot API channel sync-এর account, group এবং cooldown writes একই D1 batch-এর প্রতিটি statement-এ worker lease generation, owner deployment, pause state এবং DB clock দিয়ে guarded। মাঝপথে lease হারালে 409; personal sync-ও আর false success দেয় না। Heartbeat paused/customer deployment-এ update করতে পারে না। Unknown bot sync fields প্রত্যাখ্যান করা হয়।
+- Bot ও personal delivery-এর permission timestamp 420 সেকেন্ডের বেশি পুরোনো বা ভবিষ্যতের হলে ব্যবহার করা হয় না। Stale verification-এর পরে fresh sync হলেও আগের opt-in ফিরে আসে না। Worker idle delay permission refresh/monitor deadline অতিক্রম করে না। বাস্তব পাঠানোর সীমা, একক destination এবং rate restrictions অপরিবর্তিত।
+- Bot pilot resume-এ pending jobs cancel, sending jobs uncertain, active schedules pause, target opt-in reset এবং lease invalidation একই transaction-এ। পুরোনো কাজ স্বয়ংক্রিয়ভাবে পাঠানো হবে না। Already transmitted request ফেরানো সম্ভব নয়।
+- Authenticated `GET /v1/system/readiness`: scope, paused state, worker status, configured target freshness, permission/opt-in/cooldown ও workspace entitlement-এর coarse diagnosis; কোনো secret বা post content নয়। `configuration_checks_passed` শুধু configuration snapshot; এটি send authorization, Telegram verification বা release certification নয়।
+- Authenticated `GET /v1/jobs/{uuid}/detail`: exact stored job এবং সর্বশেষ 100 attempt record; সর্বশেষ 100 job list-এর ওপর নির্ভরশীল নয়। Post body, lease token, attempt authorization token নেই। Stored receipt Telegram থেকে independently verified নয়।
+- Android Health screen-এ readiness button এবং BN/EN reason labels, Activity-তে UUID search ও receipt/attempt details। Posting confirmation-এ personal pilot-এর কথাও স্পষ্ট। Android source পরিবর্তিত; APK build চালানো হয়নি।
+- `scripts/staging_preflight.py` এখন V7 readiness ও exact job detail পরীক্ষা করে। V6 edge-এর সঙ্গে এই নতুন checker সামঞ্জস্যপূর্ণ নয়; matching source versions ব্যবহার করতে হবে। Worker ও checker default proxy bypass করে; TLS CA checks/redirect blocking অক্ষত। Proxy-required environment-এ connectivity পরিবর্তিত হতে পারে।
+
+## আপডেট ও staging checklist
+1. আগের encrypted backup audit করুন। 0001–0014 schema অপরিবর্তিত। Emergency Stop দিন, Worker বন্ধ করুন, in-flight uncertain jobs Telegram-এ হাতে মিলিয়ে দেখুন। পুরোনো অনিশ্চিত পোস্ট retry করবেন না।
+2. Private repository-তে নতুন source রাখুন। Development CI এবং manual Release Acceptance চালান। Release gate ইচ্ছাকৃতভাবে exit 1 থাকবে; এটি failure লুকানোর জন্য বদলাবেন না। Android debug artifact বিল্ড হলে staging device-এ আলাদাভাবে পরীক্ষা করুন।
+3. V6 deployment guide অনুযায়ী test deployment-এ edge, worker ও Android একই version-এ নিন। বাস্তব production database-এ এই development build ব্যবহার করবেন না। Test account/channel এবং scoped credentials ব্যবহার করুন। কোনো secret GitHub source-এ রাখবেন না।
+4. প্রয়োজন হলে সংশ্লিষ্ট owner resume route-এর explicit confirmation দিন। Worker পুনরায় fresh verification করলে app Groups থেকে নির্দিষ্ট নিজস্ব/অনুমোদিত test channel opt in করুন; পুরোনো schedule স্বয়ংক্রিয়ভাবে resume হবে না।
+5. Android Health → Check configuration; সব issue পর্যালোচনা করুন। Activity → job ID → Receipt and details. নিজের test channel-এ দেখা ফলাফলের সাথে stored message IDs তুলনা করুন। কোনো uncertain outcome হাতে যাচাই না করা পর্যন্ত পুনরায় পাঠাবেন না।
+6. চাইলে trusted operator host থেকে V7 staging checker চালান: `python scripts/staging_preflight.py --origin HTTPS_ORIGIN --chat-id OWNED_TEST_CHANNEL_ID --mode personal --job-id JOB_UUID --expected-receipts 1`। স্বল্পমেয়াদি enrolled device token `STAGING_ACCESS_TOKEN` environment-এ আলাদাভাবে দিন, কখনো command argument বা chat-এ দেবেন না। Album-এর actual expected receipt count 1–4। এই checker read-only এবং production certification নয়।
+
+## বর্তমান validation ও সীমাবদ্ধতা
+- 61 TypeScript/SQLite + 106 Python = 167 local tests passed, actual local logs `edge-test-v700.txt`, `python-test-v700.txt`। এতে local TLS cross-language integration আছে, কিন্তু real D1 নয়।
+- Migration bytes unchanged compared with V6; old docs preserved. No deployment, live account, provider credential or actual Telegram send. Telethon package, Android SDK/Gradle and Docker unavailable locally. CI not run remotely. No APK provided. 
+- Multi-account engine, general group discovery/sync, full production account authorization flow, remote logout/re-enrollment UI, commercial delivery and complete cloud recovery are still incomplete. Current single-owner single-owned-channel pilot scope retained. All 12 release gates blocked; only local configuration evidence, not production readiness. No guarantee of defect-free or live operation.

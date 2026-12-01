@@ -1,0 +1,49 @@
+test_actual_https_request_shape_and_no_token_in_error (test_bot_pilot.PilotTests.test_actual_https_request_shape_and_no_token_in_error) ... ok
+test_permission_denial_and_no_retry_of_uncertain_send (test_bot_pilot.PilotTests.test_permission_denial_and_no_retry_of_uncertain_send) ... ok
+test_process_posts_receipt_not_resend (test_bot_pilot.PilotTests.test_process_posts_receipt_not_resend) ... ok
+test_rate_limit_and_status_skip (test_bot_pilot.PilotTests.test_rate_limit_and_status_skip) ... ok
+test_success_identity_permission_and_final_authorization (test_bot_pilot.PilotTests.test_success_identity_permission_and_final_authorization) ... ok
+test_wrong_target_media_and_emergency_stop_never_send (test_bot_pilot.PilotTests.test_wrong_target_media_and_emergency_stop_never_send) ... ok
+test_encrypted_roundtrip_staging_disabled (test_commercial_backup.CommercialBackupTests.test_encrypted_roundtrip_staging_disabled) ... ok
+test_ledger_renewal_duplicate_cross_customer (test_commercial_backup.CommercialBackupTests.test_ledger_renewal_duplicate_cross_customer) ... ok
+test_previous_schema_backup_upgrades_to_guarded_paused_staging (test_commercial_backup.CommercialBackupTests.test_previous_schema_backup_upgrades_to_guarded_paused_staging) ... ok
+test_schema10_restore_disables_pilot_groups (test_commercial_backup.CommercialBackupTests.test_schema10_restore_disables_pilot_groups) ... ok
+test_schema8_backup_upgrade_to_schema9 (test_commercial_backup.CommercialBackupTests.test_schema8_backup_upgrade_to_schema9) ... ok
+test_signing_key_and_token_and_revocation (test_commercial_backup.CommercialBackupTests.test_signing_key_and_token_and_revocation) ... <frozen importlib._bootstrap>:74: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f9fdc9e7880>
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+<frozen importlib._bootstrap>:74: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f9fdc9e7970>
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+<frozen importlib._bootstrap>:74: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f9fdc9e7c40>
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+<frozen importlib._bootstrap>:74: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f9fdc9e7f10>
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_wrong_key_tamper_wrong_deployment_and_media_mismatch (test_commercial_backup.CommercialBackupTests.test_wrong_key_tamper_wrong_deployment_and_media_mismatch) ... ok
+test_additive_upgrade (test_migrations.MigrationTests.test_additive_upgrade) ... ok
+test_phase_four_preserves_old_payment_and_audit (test_migrations.MigrationTests.test_phase_four_preserves_old_payment_and_audit) ... ok
+test_phase_three_preserves_existing_job_and_schedule (test_migrations.MigrationTests.test_phase_three_preserves_existing_job_and_schedule) ... ok
+test_bad_inputs (test_provision.ProvisionTests.test_bad_inputs) ... ok
+test_bootstrap_is_paused_idempotent_and_rejects_other_deployment (test_provision.ProvisionTests.test_bootstrap_is_paused_idempotent_and_rejects_other_deployment) ... ok
+test_deterministic_safe_config (test_provision.ProvisionTests.test_deterministic_safe_config) ... ok
+test_pilot_config_public_ids_only (test_provision.ProvisionTests.test_pilot_config_public_ids_only) ... ok
+test_worker_profile_is_not_verified (test_provision.ProvisionTests.test_worker_profile_is_not_verified) ... ok
+test_production_is_blocked_and_all_original_gates_reported (test_release_gate.ReleaseGateTests.test_production_is_blocked_and_all_original_gates_reported) ... ok
+test_matching_receipt_does_not_certify_production (test_staging_preflight.StagingTests.test_matching_receipt_does_not_certify_production) ... ok
+test_unsafe_origin_or_bad_token_rejected (test_staging_preflight.StagingTests.test_unsafe_origin_or_bad_token_rejected) ... ok
+test_wrong_target_or_missing_receipt_fails (test_staging_preflight.StagingTests.test_wrong_target_or_missing_receipt_fails) ... ok
+test_conflict_is_never_retried (test_worker.DeliveryReliabilityTests.test_conflict_is_never_retried) ... ok
+test_retry_result_only_after_lost_response (test_worker.DeliveryReliabilityTests.test_retry_result_only_after_lost_response) ... ok
+test_uncertain_start_never_reexecuted (test_worker.DeliveryReliabilityTests.test_uncertain_start_never_reexecuted) ... ok
+test_context_tamper_and_revocation (test_worker.VersionedVaultTests.test_context_tamper_and_revocation) ... ok
+test_invalid_keys_and_bounds (test_worker.VersionedVaultTests.test_invalid_keys_and_bounds) ... ok
+test_rotation_and_old_key_retirement (test_worker.VersionedVaultTests.test_rotation_and_old_key_retirement) ... ok
+test_defaults_refuse_live (test_worker.WorkerTests.test_defaults_refuse_live) ... ok
+test_fenced_sequence (test_worker.WorkerTests.test_fenced_sequence) ... ok
+test_mock_no_live (test_worker.WorkerTests.test_mock_no_live) ... ok
+test_reject_insecure_url (test_worker.WorkerTests.test_reject_insecure_url) ... ok
+test_vault_isolation_tampering (test_worker.WorkerTests.test_vault_isolation_tampering) ... ok
+
+----------------------------------------------------------------------
+Ran 36 tests in 2.731s
+
+OK

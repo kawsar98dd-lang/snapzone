@@ -1,0 +1,80 @@
+name: Offline provision review (development only)
+on:
+  workflow_dispatch:
+    inputs:
+      slug:
+        description: Deployment slug
+        required: true
+      database_id:
+        description: Existing or dummy UUID for offline review
+        required: true
+      ram_mib:
+        description: Worker RAM target (MiB)
+        required: true
+        default: "512"
+      pilot_bot_id:
+        description: Optional public bot ID for isolated text pilot
+        required: false
+      pilot_chat_id:
+        description: Optional numeric channel ID for isolated text pilot
+        required: false
+      owner_user_id:
+        description: Optional public numeric owner ID (private staging)
+        required: false
+      owner_channel_id:
+        description: Optional numeric owned channel ID
+        required: false
+      bucket:
+        description: Optional existing private R2 bucket name
+        required: false
+      owner_media:
+        description: Enable personal media in reviewed manifest only
+        type: boolean
+        default: false
+      customer_workspace:
+        description: Offline licensed workspace only, no delivery
+        type: boolean
+        default: false
+      bot_media:
+        description: Enable bot media in reviewed manifest only
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Generate offline manifest
+        env:
+          SLUG: ${{ inputs.slug }}
+          DBID: ${{ inputs.database_id }}
+          RAM: ${{ inputs.ram_mib }}
+          BOT_ID: ${{ inputs.pilot_bot_id }}
+          CHAT_ID: ${{ inputs.pilot_chat_id }}
+          OWNER_ID: ${{ inputs.owner_user_id }}
+          OWNER_CHAT: ${{ inputs.owner_channel_id }}
+          BUCKET: ${{ inputs.bucket }}
+          OWNER_MEDIA: ${{ inputs.owner_media }}
+          BOT_MEDIA: ${{ inputs.bot_media }}
+          CUSTOMER_WORKSPACE: ${{ inputs.customer_workspace }}
+        run: |
+          args=(--slug "$SLUG" --database-id "$DBID" --ram "$RAM")
+          if [ -n "$BOT_ID$CHAT_ID" ]; then args+=(--pilot-bot-id "$BOT_ID" --pilot-chat-id "$CHAT_ID"); fi
+          if [ -n "$OWNER_ID$OWNER_CHAT" ]; then args+=(--owner-user-id "$OWNER_ID" --owner-channel-id "$OWNER_CHAT"); fi
+          if [ -n "$BUCKET" ]; then args+=(--bucket "$BUCKET"); fi
+          if [ "$OWNER_MEDIA" = true ]; then args+=(--owner-media); fi
+          if [ "$BOT_MEDIA" = true ]; then args+=(--pilot-media); fi
+          if [ "$CUSTOMER_WORKSPACE" = true ]; then args+=(--customer-workspace); fi
+          python scripts/generate_deployment.py "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: review-only-config
+          path: |
+            generated/wrangler.json
+            generated/worker-profile.json
+            generated/bootstrap.sql

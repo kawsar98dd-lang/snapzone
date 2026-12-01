@@ -1,0 +1,100 @@
+
+> native-autoposter-edge@1.1.0-dev test
+> tsc && node --test test/*.test.mjs
+
+TAP version 13
+# (node:1880) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: enrollment is single-use; refresh rotates; logout revokes
+ok 1 - enrollment is single-use; refresh rotates; logout revokes
+  ---
+  duration_ms: 81.817165
+  type: 'test'
+  ...
+# Subtest: idempotent draft, group opt-in, live and commercial fail closed
+ok 2 - idempotent draft, group opt-in, live and commercial fail closed
+  ---
+  duration_ms: 25.409838
+  type: 'test'
+  ...
+# Subtest: lease fencing, claims, mock outcomes never sent
+ok 3 - lease fencing, claims, mock outcomes never sent
+  ---
+  duration_ms: 23.002647
+  type: 'test'
+  ...
+# Subtest: scheduler materializes one occurrence, skips missed runs
+ok 4 - scheduler materializes one occurrence, skips missed runs
+  ---
+  duration_ms: 10.918583
+  type: 'test'
+  ...
+# Subtest: crash while sending becomes uncertain, never requeued
+ok 5 - crash while sending becomes uncertain, never requeued
+  ---
+  duration_ms: 15.079579
+  type: 'test'
+  ...
+# Subtest: reused refresh revokes replacement token family
+ok 6 - reused refresh revokes replacement token family
+  ---
+  duration_ms: 9.558324
+  type: 'test'
+  ...
+# Subtest: owner emergency stop cancels pending and quarantines in-flight
+ok 7 - owner emergency stop cancels pending and quarantines in-flight
+  ---
+  duration_ms: 10.444215
+  type: 'test'
+  ...
+# Subtest: optimistic draft and template editing; used drafts locked
+ok 8 - optimistic draft and template editing; used drafts locked
+  ---
+  duration_ms: 16.106897
+  type: 'test'
+  ...
+# Subtest: media reservation, checksum, state transitions and protected deletion with fake bucket
+ok 9 - media reservation, checksum, state transitions and protected deletion with fake bucket
+  ---
+  duration_ms: 18.367928
+  type: 'test'
+  ...
+# Subtest: demo multi-account sync preserves numeric identity, opt-in and removal tombstone
+ok 10 - demo multi-account sync preserves numeric identity, opt-in and removal tombstone
+  ---
+  duration_ms: 20.466139
+  type: 'test'
+  ...
+# Subtest: media attachment manifest, ready validation and immutable referenced media
+ok 11 - media attachment manifest, ready validation and immutable referenced media
+  ---
+  duration_ms: 15.495235
+  type: 'test'
+  ...
+# Subtest: once/daily/weekly schedule rules, one-shot materializes once and job cancellation
+ok 12 - once/daily/weekly schedule rules, one-shot materializes once and job cancellation
+  ---
+  duration_ms: 11.721293
+  type: 'test'
+  ...
+# Subtest: schedule edit atomically invalidates queued old version and rejects stale versions
+ok 13 - schedule edit atomically invalidates queued old version and rejects stale versions
+  ---
+  duration_ms: 10.793533
+  type: 'test'
+  ...
+# Subtest: group keyset pagination and native POST state mutation
+ok 14 - group keyset pagination and native POST state mutation
+  ---
+  duration_ms: 11.040488
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 382.580064

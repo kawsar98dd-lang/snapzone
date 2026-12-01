@@ -1,0 +1,1 @@
+{"distinct_filesystem": true, "fixture_only": true, "persistent_remote_storage_tested": false, "replicated": true, "verified_restore": true}

@@ -1,0 +1,19 @@
+.github/workflows/ci.yml YAML OK
+ shell syntax OK
+ shell syntax OK
+ shell syntax OK
+ shell syntax OK
+ shell syntax OK
+ shell syntax OK
+.github/workflows/provision.yml YAML OK
+ shell syntax OK
+.github/workflows/apk-signing.yml YAML OK
+ shell syntax OK
+ shell syntax OK
+ shell syntax OK
+ shell syntax OK
+.github/workflows/release-acceptance.yml YAML OK
+ shell syntax OK
+ shell syntax OK
+ shell syntax OK
+ shell syntax OK

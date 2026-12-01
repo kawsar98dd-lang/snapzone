@@ -1,0 +1,15 @@
+{
+  "deploymentId": "personal-example",
+  "mode": "personal",
+  "apiBaseUrl": "https://example.workers.dev",
+  "d1DatabaseName": "ap-personal-example-db",
+  "d1DatabaseId": "REPLACE_ME",
+  "r2Enabled": false,
+  "r2BucketName": "ap-personal-example-media",
+  "ramMiB": 512,
+  "maxActiveAccounts": 3,
+  "pollBusySeconds": 10,
+  "pollIdleSeconds": 60,
+  "firebaseEnabled": false,
+  "timezone": "Asia/Dhaka"
+}

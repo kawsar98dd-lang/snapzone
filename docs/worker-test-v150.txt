@@ -1,0 +1,34 @@
+test_encrypted_roundtrip_staging_disabled (test_commercial_backup.CommercialBackupTests.test_encrypted_roundtrip_staging_disabled) ... ok
+test_ledger_renewal_duplicate_cross_customer (test_commercial_backup.CommercialBackupTests.test_ledger_renewal_duplicate_cross_customer) ... ok
+test_previous_schema_backup_upgrades_to_guarded_paused_staging (test_commercial_backup.CommercialBackupTests.test_previous_schema_backup_upgrades_to_guarded_paused_staging) ... ok
+test_signing_key_and_token_and_revocation (test_commercial_backup.CommercialBackupTests.test_signing_key_and_token_and_revocation) ... ok
+test_wrong_key_tamper_wrong_deployment_and_media_mismatch (test_commercial_backup.CommercialBackupTests.test_wrong_key_tamper_wrong_deployment_and_media_mismatch) ... ok
+test_additive_upgrade (test_migrations.MigrationTests.test_additive_upgrade) ... ok
+test_phase_four_preserves_old_payment_and_audit (test_migrations.MigrationTests.test_phase_four_preserves_old_payment_and_audit) ... ok
+test_phase_three_preserves_existing_job_and_schedule (test_migrations.MigrationTests.test_phase_three_preserves_existing_job_and_schedule) ... ok
+test_bad_inputs (test_provision.ProvisionTests.test_bad_inputs) ... ok
+test_bootstrap_is_paused_idempotent_and_rejects_other_deployment (test_provision.ProvisionTests.test_bootstrap_is_paused_idempotent_and_rejects_other_deployment) ... ok
+test_deterministic_safe_config (test_provision.ProvisionTests.test_deterministic_safe_config) ... ok
+test_worker_profile_is_not_verified (test_provision.ProvisionTests.test_worker_profile_is_not_verified) ... ok
+test_conflict_is_never_retried (test_worker.DeliveryReliabilityTests.test_conflict_is_never_retried) ... /usr/lib/python3.13/unittest/mock.py:1173: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f58eefde980>
+  return self._execute_mock_call(*args, **kwargs)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:1173: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7f58ee2bca90>
+  return self._execute_mock_call(*args, **kwargs)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_retry_result_only_after_lost_response (test_worker.DeliveryReliabilityTests.test_retry_result_only_after_lost_response) ... ok
+test_uncertain_start_never_reexecuted (test_worker.DeliveryReliabilityTests.test_uncertain_start_never_reexecuted) ... ok
+test_context_tamper_and_revocation (test_worker.VersionedVaultTests.test_context_tamper_and_revocation) ... ok
+test_invalid_keys_and_bounds (test_worker.VersionedVaultTests.test_invalid_keys_and_bounds) ... ok
+test_rotation_and_old_key_retirement (test_worker.VersionedVaultTests.test_rotation_and_old_key_retirement) ... ok
+test_defaults_refuse_live (test_worker.WorkerTests.test_defaults_refuse_live) ... ok
+test_fenced_sequence (test_worker.WorkerTests.test_fenced_sequence) ... ok
+test_mock_no_live (test_worker.WorkerTests.test_mock_no_live) ... ok
+test_reject_insecure_url (test_worker.WorkerTests.test_reject_insecure_url) ... ok
+test_vault_isolation_tampering (test_worker.WorkerTests.test_vault_isolation_tampering) ... ok
+
+----------------------------------------------------------------------
+Ran 23 tests in 0.661s
+
+OK
