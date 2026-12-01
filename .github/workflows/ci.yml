@@ -37,10 +37,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Setup Android SDK (API 35)
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Verify Android SDK installation
+        shell: bash
+        run: bash scripts/verify_android_sdk.sh
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - run: gradle :app:assembleDebug :app:lintDebug :app:testDebugUnitTest --no-daemon
         working-directory: android
       - name: Verify review APK and checksum

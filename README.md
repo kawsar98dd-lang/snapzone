@@ -1,6 +1,8 @@
-# Native Android Auto Poster PRO — 10.0.0-android-review-dev
+# Native Android Auto Poster PRO — 10.1.0-android-ci-dev
 
-**Latest status (V10.0):** Android review source with isolated `.dev` APK ID, dashboard auto-load, draft/template editing, paged account/group lists, stricter validation, and GitHub build artifact verification. See [Android review instructions](docs/ANDROID_REVIEW_V10_BN.md). Not a production release.
+**Latest status (V10.1):** Android SDK setup and preflight in all three APK workflows; fixes missing sdkmanager configuration. Actual Android build still requires GitHub CI. See [CI fix instructions](docs/ANDROID_CI_FIX_V10.1_BN.md).
+
+**Previous status (V10.0):** Android review source with isolated `.dev` APK ID, dashboard auto-load, draft/template editing, paged account/group lists, stricter validation, and GitHub build artifact verification. See [Android review instructions](docs/ANDROID_REVIEW_V10_BN.md). Not a production release.
 
 **Previous status (V9.0):** Separate non-debuggable staging variant and gated signing workflow with package/certificate verification. No APK built or signed locally. Read [APK preparation and remaining gates](docs/APK_PREPARATION_V9_BN.md).
 

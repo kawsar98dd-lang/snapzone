@@ -17,7 +17,7 @@ GATES={
  'A12':'Independent security audit and signed release absent',
 }
 def report():
- return {'version':'10.0.0-android-review-dev','production_ready':False,'live_telegram':False,'bot_pilot_source':True,'bot_pilot_live_verified':False,'gates':[{'id':k,'status':'BLOCKED','reason':v} for k,v in GATES.items()]}
+ return {'version':'10.1.0-android-ci-dev','production_ready':False,'live_telegram':False,'bot_pilot_source':True,'bot_pilot_live_verified':False,'gates':[{'id':k,'status':'BLOCKED','reason':v} for k,v in GATES.items()]}
 def main():
  print(json.dumps(report(),indent=2));return 1
 if __name__=='__main__':sys.exit(main())
