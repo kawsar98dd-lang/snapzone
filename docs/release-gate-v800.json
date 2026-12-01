@@ -1,0 +1,69 @@
+{
+  "version": "8.0.0-recovery-account-audit-dev",
+  "production_ready": false,
+  "live_telegram": false,
+  "bot_pilot_source": true,
+  "bot_pilot_live_verified": false,
+  "gates": [
+    {
+      "id": "A01",
+      "status": "BLOCKED",
+      "reason": "Android native build, emulator/device QA, offline cache and performance unverified"
+    },
+    {
+      "id": "A02",
+      "status": "BLOCKED",
+      "reason": "MFA, provider rate controls and device acceptance unverified"
+    },
+    {
+      "id": "A03",
+      "status": "BLOCKED",
+      "reason": "Owner-only OTP/2FA, reconnect monitoring and explicit logout source exist; secure device and real Telegram acceptance blocked"
+    },
+    {
+      "id": "A04",
+      "status": "BLOCKED",
+      "reason": "Single owned-channel personal text/media source exists; general group sync and real acceptance absent"
+    },
+    {
+      "id": "A05",
+      "status": "BLOCKED",
+      "reason": "Scoped R2 download and media delivery source exists; real R2 and decoder acceptance absent"
+    },
+    {
+      "id": "A06",
+      "status": "BLOCKED",
+      "reason": "Bot API media and single owned-channel personal text/media source exist; Telegram delivery, D1 concurrency and soak unverified"
+    },
+    {
+      "id": "A07",
+      "status": "BLOCKED",
+      "reason": "Licensed workspace editing gate implemented; commercial delivery enforcement and acceptance absent"
+    },
+    {
+      "id": "A08",
+      "status": "BLOCKED",
+      "reason": "D1/R2 export, verified local archive and separate-filesystem replication cycle source exist; real provider acceptance, remote archive upload, maintenance automation and production recovery absent"
+    },
+    {
+      "id": "A09",
+      "status": "BLOCKED",
+      "reason": "ARM64/AMD64 and RSS/CPU acceptance unverified"
+    },
+    {
+      "id": "A10",
+      "status": "BLOCKED",
+      "reason": "Provider provisioning and rollback unverified"
+    },
+    {
+      "id": "A11",
+      "status": "BLOCKED",
+      "reason": "Provider quota and sustained load unverified"
+    },
+    {
+      "id": "A12",
+      "status": "BLOCKED",
+      "reason": "Independent security audit and signed release absent"
+    }
+  ]
+}

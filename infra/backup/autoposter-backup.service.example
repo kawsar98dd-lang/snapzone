@@ -1,0 +1,18 @@
+# Example only. Review paths, user, and maintenance procedure before installing.
+# No timer is enabled automatically. Stop writes during the maintenance window.
+[Unit]
+Description=Native AutoPoster encrypted cloud backup (maintenance only)
+[Service]
+Type=oneshot
+User=autoposter-backup
+Group=autoposter-backup
+EnvironmentFile=/etc/autoposter-backup/cloud-backup.env
+WorkingDirectory=/opt/native-autoposter
+ExecStart=/opt/native-autoposter/.venv/bin/python scripts/cloud_backup.py --destination /var/lib/autoposter-backup/archives --deployment owner-test --key /etc/autoposter-backup/backup.key --maintenance-window-confirmed
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/autoposter-backup
+TimeoutStartSec=30min
