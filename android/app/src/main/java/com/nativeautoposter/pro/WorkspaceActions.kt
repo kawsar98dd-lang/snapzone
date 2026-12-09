@@ -97,7 +97,12 @@ fun WorkspaceActions(page:String,api:Api,data:JSONObject?,working:Boolean,tr:(St
             Button(enabled=!working&&channel.isNotBlank()&&reference.isNotBlank()&&minor in 1L..100000000L,onClick={run{api.call("/payments","POST",obj("channel" to channel,"reference" to reference,"amount_minor" to minor));channel="";reference="";amount="";reload()}}){Text(tr("রেকর্ড জমা দিন","Submit record"))}
         }
         "Accounts"->{
-            if((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)OwnerPersonalAuth(working,tr,run)
+            Text(tr("ডেমো পরীক্ষার জন্য নাম দিন, অ্যাকাউন্ট তৈরি করুন, তারপর ডেমো সিঙ্ক চাপুন।","For a simulation, enter a name, create a demo account, then tap Demo sync."),style=MaterialTheme.typography.bodyMedium)
+            if((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0){
+                var authExpanded by remember(page){mutableStateOf(false)}
+                OutlinedButton(enabled=!working,onClick={authExpanded=!authExpanded}){Text(if(authExpanded)tr("পরীক্ষামূলক লগইন বন্ধ করুন","Hide experimental login")else tr("পরীক্ষামূলক ব্যক্তিগত লগইন","Experimental personal login"))}
+                if(authExpanded)OwnerPersonalAuth(working,tr,run)
+            }
             Text(tr("নিজস্ব একটি চ্যানেলে ব্যক্তিগত পোস্টিং পাইলট ঐচ্ছিক; লাইভ যাচাই বাকি।","Optional single owned-channel personal posting pilot; live validation pending."))
             OutlinedButton(enabled=!working,onClick={run{readiness=api.call("/accounts/connection-readiness")}}){Text(tr("সংযোগের অবস্থা যাচাই","Check connection readiness"))}
             readiness?.let{r->Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){

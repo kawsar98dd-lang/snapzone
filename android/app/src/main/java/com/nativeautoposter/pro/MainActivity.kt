@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -49,7 +50,6 @@ class MainActivity:ComponentActivity(){
     val scope=rememberCoroutineScope(); var enrolled by remember{mutableStateOf(api.enrolled)}
     var page by remember{mutableStateOf("Home")}; var url by remember{mutableStateOf("")};var pair by remember{mutableStateOf("")};var consent by remember{mutableStateOf(false)};var working by remember{mutableStateOf(false)};var msg by remember{mutableStateOf("")};var data by remember{mutableStateOf<JSONObject?>(null)};var draft by remember{mutableStateOf("")}
     var forgetConfirm by remember{mutableStateOf(false)}
-    var menuExpanded by remember{mutableStateOf(false)}
     var diagnostic by remember{mutableStateOf("NOT_CHECKED")}
     var diagnosticVersion by remember{mutableStateOf("")}
     var diagnosticUrl by remember{mutableStateOf("")}
@@ -67,32 +67,47 @@ class MainActivity:ComponentActivity(){
         else->ClientRules.safeFailure(e.code)
     }}catch(e:Exception){lastFailure=networkFailure(e);msg=tr("সংযোগ বা কাজ ব্যর্থ। পুনরায় পাঠানোর আগে Activity ও সংশ্লিষ্ট রেকর্ড যাচাই করুন।","Connection or operation failed. Check Activity and relevant records before retrying.")}finally{enrolled=api.enrolled;if(!enrolled){data=null;draft="";if(page!="Diagnostics")page="Home"};working=false}}}
     val routes=mapOf("Home" to "/dashboard","Accounts" to "/accounts","Groups" to "/groups","Posts" to "/posts","Schedule" to "/schedules","Activity" to "/jobs","Analytics" to "/analytics","Subscription" to "/subscription","Payments" to "/payments","Health" to "/system/health","Templates" to "/templates","Media" to "/media","Schedule history" to "/scheduler/runs")
-    fun load(p:String){if(working)return;setSecure(true);page=p;menuExpanded=false;data=null;if(!enrolled)return;routes[p]?.let{path->run{data=api.call(path)}}}
+    fun load(p:String){if(working)return;setSecure(true);page=p;data=null;if(!enrolled)return;routes[p]?.let{path->run{data=api.call(path)}}}
     LaunchedEffect(Unit){if(api.enrolled)load("Home")}
+    BackHandler(enabled=page!="Home"&&!working){load("Home")}
+    val scroll=rememberScrollState()
+    LaunchedEffect(page){scroll.scrollTo(0)}
+    val names=mapOf("Home" to "হোম","Posts" to "পোস্ট","Schedule" to "শিডিউল","More" to "আরও","Settings" to "সেটিংস","Diagnostics" to "সহায়তা","Profile" to "প্রোফাইল","Accounts" to "অ্যাকাউন্ট","Groups" to "গ্রুপ","Activity" to "অ্যাক্টিভিটি","Analytics" to "বিশ্লেষণ","Subscription" to "সাবস্ক্রিপশন","Payments" to "পেমেন্ট","Health" to "সিস্টেম","Templates" to "টেমপ্লেট","Media" to "মিডিয়া","Schedule history" to "শিডিউল ইতিহাস")
     val dark=theme==2||(theme==0&&isSystemInDarkTheme())
-    val colors=if(dark)darkColorScheme(primary=Color(0xFFADC6FF),secondary=Color(0xFF80D8C3),surface=Color(0xFF101827),surfaceVariant=Color(0xFF222D40)) else lightColorScheme(primary=Color(0xFF2455A6),secondary=Color(0xFF00796B),surface=Color(0xFFF6F8FC),surfaceVariant=Color(0xFFE5ECF8))
-    MaterialTheme(colorScheme=colors){Surface(Modifier.fillMaxSize()){
-        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal=16.dp).verticalScroll(rememberScrollState()).padding(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-            Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer),shape=RoundedCornerShape(24.dp),modifier=Modifier.fillMaxWidth()){
-                Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-                    Text("NATIVE  /  PRO",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text("AutoPoster",style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text(tr("এক মালিক · একটি ডিপ্লয়মেন্ট","One owner · One deployment"),style=MaterialTheme.typography.bodyMedium)
-                    Text(tr("V10.2 · পরীক্ষামূলক · লাইভ যাচাই বাকি","V10.2 · Development · Live validation pending"),style=MaterialTheme.typography.labelMedium)
-                }
-            }
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                OutlinedButton(onClick={bn=!bn},modifier=Modifier.weight(1f)){Text(if(bn)"English" else "বাংলা")}
-                OutlinedButton(onClick={theme=(theme+1)%3},modifier=Modifier.weight(1f)){Text(when(theme){1->tr("লাইট","Light");2->tr("ডার্ক","Dark");else->tr("সিস্টেম","System")})}
-            }
-            if(debug){
-                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    Switch(checked=review,onCheckedChange={setSecure(true);review=it})
-                    Column(Modifier.weight(1f)){Text(tr("UI স্ক্রিনশট","UI screenshots"),fontWeight=FontWeight.SemiBold);Text(tr("শুধু নিরাপদ পর্যালোচনা স্ক্রিন; গোপন তথ্য শেয়ার করবেন না।","Review screens only; never share private information."),style=MaterialTheme.typography.bodySmall)}
-                }
-            }
-            OutlinedButton(enabled=!working,onClick={if(page=="Diagnostics"){load("Home")}else {pair="";load("Diagnostics")}},modifier=Modifier.fillMaxWidth()){Text(if(page=="Diagnostics")tr("হোমে ফিরুন","Back to home") else tr("সহায়তা ও ডায়াগনস্টিকস","Help & diagnostics"))}
-            if(page=="Diagnostics"){
+    val colors=if(dark)darkColorScheme(primary=Color(0xFF9DBBFF),onPrimary=Color(0xFF082354),primaryContainer=Color(0xFF253E6D),onPrimaryContainer=Color(0xFFDCE7FF),secondary=Color(0xFF7FDCC5),background=Color(0xFF0D1422),surface=Color(0xFF141E2D),surfaceVariant=Color(0xFF202D40),onSurface=Color(0xFFE7EDF8),onSurfaceVariant=Color(0xFFB8C6D9)) else lightColorScheme(primary=Color(0xFF2857A5),onPrimary=Color.White,primaryContainer=Color(0xFFDCE8FF),onPrimaryContainer=Color(0xFF102A54),secondary=Color(0xFF087669),background=Color(0xFFF5F7FB),surface=Color.White,surfaceVariant=Color(0xFFE8EEF8),onSurface=Color(0xFF152236),onSurfaceVariant=Color(0xFF465670))
+    MaterialTheme(colorScheme=colors){Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
+        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()){
+            BrandHeader(tr,enrolled,working,{load("Settings")})
+            if(working)LinearProgressIndicator(Modifier.fillMaxWidth())
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            if(msg.isNotBlank())Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant),modifier=Modifier.fillMaxWidth()){Text(msg,modifier=Modifier.padding(12.dp))}
+            if(page=="Settings"){
+                Text(tr("সেটিংস","Settings"),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+                Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                    Text(tr("ভাষা","Language"),fontWeight=FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        FilterChip(selected=bn,onClick={bn=true},label={Text("বাংলা")})
+                        FilterChip(selected=!bn,onClick={bn=false},label={Text("English")})
+                    }
+                    HorizontalDivider()
+                    Text(tr("থিম","Appearance"),fontWeight=FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        listOf(tr("সিস্টেম","System"),tr("লাইট","Light"),tr("ডার্ক","Dark")).forEachIndexed{i,label->
+                            FilterChip(selected=theme==i,onClick={theme=i},label={Text(label)})
+                        }
+                    }
+                    if(debug){
+                        HorizontalDivider()
+                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                            Switch(checked=review,onCheckedChange={setSecure(true);review=it})
+                            Column(Modifier.weight(1f)){Text(tr("UI স্ক্রিনশট","UI screenshots"),fontWeight=FontWeight.SemiBold);Text(tr("শুধু নিরাপদ স্ক্রিন। ব্যক্তিগত তথ্য সুরক্ষিত।","Safe screens only. Private information remains protected."),style=MaterialTheme.typography.bodySmall)}
+                        }
+                    }
+                }}
+                FeatureLink(tr("সহায়তা ও ডায়াগনস্টিকস","Help & diagnostics"),tr("সংযোগ পরীক্ষা ও নিরাপদ রিপোর্ট","Connection test and safe report"),!working){pair="";load("Diagnostics")}
+                if(enrolled)FeatureLink(tr("প্রোফাইল ও সংযোগ","Profile & connection"),tr("ডিভাইস লগআউট ও স্থানীয় সংযোগ","Device logout and local connection"),!working){load("Profile")}
+                OutlinedButton(enabled=!working,onClick={load("Home")}){Text(tr("হোমে ফিরুন","Back to home"))}
+            }else if(page=="Diagnostics"){
                 DiagnosticsPanel(tr,working,enrolled,secure,lastFailure,diagnostic,diagnosticVersion,diagnosticUrl,api.origin,{setSecure(true);diagnosticUrl=it.take(250);diagnostic="NOT_CHECKED";diagnosticVersion=""}, {diagnosticUrl=""}, {
                     run{diagnostic="CHECKING";diagnosticVersion="";try{val result=api.probe(if(enrolled)api.origin else diagnosticUrl);diagnosticVersion=result;diagnostic="API_REACHABLE"}catch(e:CancellationException){throw e}catch(e:Exception){diagnostic=networkFailure(e)}}
                 })
@@ -103,19 +118,18 @@ class MainActivity:ComponentActivity(){
                 Row{Checkbox(checked=consent,onCheckedChange={consent=it},enabled=!working);Text(tr("আমি এই ওয়ার্কস্পেস ব্যবহার করতে সম্মত। এটি লাইভ Telegram অনুমোদন নয়।","I consent to workspace enrollment. This is not live Telegram authorization."))}
                 Button(enabled=consent&&!working&&url.isNotBlank()&&pair.isNotBlank(),onClick={run{try{api.enroll(url,pair)}finally{pair=""};url="";enrolled=true;page="Home";data=api.call("/dashboard")}},modifier=Modifier.fillMaxWidth()){Text(tr("সংযুক্ত করুন","Enroll"))}
             }else{
-                val names=mapOf("Home" to "হোম","Posts" to "পোস্ট","Schedule" to "শিডিউল","Profile" to "প্রোফাইল","Accounts" to "অ্যাকাউন্ট","Groups" to "গ্রুপ","Activity" to "অ্যাক্টিভিটি","Analytics" to "বিশ্লেষণ","Subscription" to "সাবস্ক্রিপশন","Payments" to "পেমেন্ট","Health" to "সিস্টেম","Templates" to "টেমপ্লেট","Media" to "মিডিয়া","Schedule history" to "শিডিউল ইতিহাস")
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    for(p in listOf("Home","Posts","Schedule")){
-                        if(page==p)Button(enabled=!working,onClick={load(p)},modifier=Modifier.weight(1f),contentPadding=PaddingValues(6.dp)){Text(if(bn)names[p]?:p else p)}
-                        else OutlinedButton(enabled=!working,onClick={load(p)},modifier=Modifier.weight(1f),contentPadding=PaddingValues(6.dp)){Text(if(bn)names[p]?:p else p)}
+                if(page=="More"){
+                    Text(tr("আরও ফিচার","More features"),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+                    Text(tr("ব্যক্তিগত ওয়ার্কস্পেস পরিচালনা","Manage your personal workspace"),style=MaterialTheme.typography.bodyMedium)
+                    listOf("Accounts","Groups","Templates","Activity","Analytics","Health","Media","Schedule history","Settings","Profile").forEach{p->
+                        FeatureLink(if(bn)names[p]?:p else p,featureDescription(p,tr),!working){load(p)}
                     }
+                }else{
+                Text(if(bn)names[page]?:page else page,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+                if(page=="Home"){
+                    FeatureLink(tr("সিস্টেম ও Worker","System & worker"),tr("সংযোগ, হার্টবিট ও সিমুলেশন যাচাই","Check connection, heartbeat and simulations"),!working){load("Health")}
                 }
-                OutlinedButton(enabled=!working,onClick={menuExpanded=!menuExpanded},modifier=Modifier.fillMaxWidth()){Text(if(menuExpanded)tr("মেনু বন্ধ","Close menu")else tr("সকল ফিচার","All features"))}
-                if(menuExpanded){
-                    val pages=listOf("Accounts","Groups","Templates","Activity","Analytics","Health","Subscription","Media","Schedule history","Payments","Profile")
-                    pages.chunked(2).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){row.forEach{p->OutlinedButton(enabled=!working,onClick={load(p)},modifier=Modifier.weight(1f)){Text(if(bn)names[p]?:p else p)}};if(row.size==1)Spacer(Modifier.weight(1f))}}
-                }
-                Text(if(bn)names[page]?:page else page,style=MaterialTheme.typography.titleLarge)
+                if(page=="Posts")Text(tr("ড্রাফট সংরক্ষণ → সেটআপ লোড → অ্যাকাউন্ট ও গন্তব্য নির্বাচন → জব তৈরি।","Save draft → load setup → select account and destination → create job."),style=MaterialTheme.typography.bodyMedium)
                 if(page=="Accounts")Text(tr("সাধারণ API ব্যক্তিগত Telegram লগইন গ্রহণ করে না। নিজস্ব Worker-এর আলাদা পরীক্ষা ঐচ্ছিক।","The standard API rejects personal Telegram login. A separate owner worker experiment is optional."))
                 if(page=="Profile"){
                     Text(tr("সংযুক্ত API: ","Connected API: ")+api.origin)
@@ -147,12 +161,16 @@ class MainActivity:ComponentActivity(){
                             MetricTile(tr("গন্তব্য","Destinations"),d.optJSONObject("groups")?.optInt("total")?:0,Modifier.weight(1f))
                         }
                         val jobs=d.optJSONArray("jobs");if(jobs!=null)for(i in 0 until jobs.length()){val j=jobs.optJSONObject(i)?:continue;Text(j.optString("state")+": "+j.optInt("total"))}
-                        Text(tr("লাইভ ডেলিভারি স্বাধীনভাবে যাচাই করা হয়নি।","Live delivery has not been independently verified."))
+                        Text(tr("লাইভ ডেলিভারি স্বাধীনভাবে যাচাই করা হয়নি।","Live delivery has not been independently verified."),style=MaterialTheme.typography.bodySmall)
                     }else if(page=="Analytics"){
                         val items=d.optJSONArray("items");if(items==null||items.length()==0)Text(tr("কোনো জব নেই","No jobs"));if(items!=null)for(i in 0 until items.length()){val j=items.optJSONObject(i)?:continue;Text(j.optString("state")+": "+j.optInt("total"))}
                     }else if(page=="Health"){
                         val q=d.optJSONObject("queue");val scheduler=d.optJSONObject("scheduler")
-                        Text(if(d.optBoolean("worker_online"))tr("Worker অনলাইন","Worker online") else tr("Worker অফলাইন","Worker offline"))
+                        val online=d.optBoolean("worker_online")
+                        Text(if(online)tr("Worker অনলাইন","Worker online") else tr("Worker অফলাইন","Worker offline"),fontWeight=FontWeight.Bold,color=if(online)MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error)
+                        Text(if(d.optBoolean("demo_enabled"))tr("সিমুলেশন মোড · বাস্তব পোস্ট নয়","Simulation mode · not real posting") else tr("সিমুলেশন বন্ধ","Simulation disabled"))
+                        val heartbeat=d.optJSONObject("worker")?.optLong("heartbeat_at")?:0L
+                        if(heartbeat>0)Text(tr("শেষ হার্টবিট: ","Last heartbeat: ")+java.time.Instant.ofEpochSecond(heartbeat).atZone(java.time.ZoneId.of("Asia/Dhaka")).format(java.time.format.DateTimeFormatter.ofPattern("dd MMM, HH:mm:ss")),style=MaterialTheme.typography.bodySmall)
                         Text(tr("অপেক্ষমাণ জব","Due jobs")+": "+(q?.optInt("due")?:0))
                         Text(tr("অনিশ্চিত জব","Uncertain jobs")+": "+(q?.optInt("uncertain")?:0))
                         Text(tr("সিমুলেশন সম্পন্ন (বাস্তব পোস্ট নয়)","Simulations completed (not sent)")+": "+(q?.optInt("simulated")?:0))
@@ -180,8 +198,15 @@ class MainActivity:ComponentActivity(){
                     val items=d.optJSONArray("items");if(items!=null){if(items.length()==0)Text(tr("কোনো তথ্য নেই","No records"));for(i in 0 until items.length()){val item=items.optJSONObject(i)?:continue;Text(item.optString("title",item.optString("name",item.optString("body",item.optString("state",item.optString("status","Record"))))));val status=item.optString("safe_error");if(status.isNotBlank())Text(status,color=MaterialTheme.colorScheme.error);HorizontalDivider()}}else{d.keys().forEach{k->Text("$k: ${d.opt(k)}")}}
                     }
                 }}}
+                if(page=="Home"){
+                    FeatureLink(tr("১. অ্যাকাউন্ট ও ডেমো সিঙ্ক","1. Account & demo sync"),tr("ডেমো অ্যাকাউন্ট তৈরি ও সিঙ্ক করুন","Create and sync a demo account"),!working){load("Accounts")}
+                    FeatureLink(tr("২. গন্তব্য নির্বাচন","2. Choose destination"),tr("ডেমো চ্যানেল অনুমোদন করুন","Enable a demo channel"),!working){load("Groups")}
+                    FeatureLink(tr("৩. পোস্ট তৈরি","3. Create post"),tr("ড্রাফট থেকে পরীক্ষামূলক জব তৈরি","Create a test job from a draft"),!working){load("Posts")}
+                }
+                }
             }
-            if(working)LinearProgressIndicator(Modifier.fillMaxWidth());if(msg.isNotBlank())Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant),modifier=Modifier.fillMaxWidth()){Text(msg,modifier=Modifier.padding(12.dp))}
+            }
+            if(enrolled)PrimaryNavigation(page,tr,!working,::load)
         }
     }}
 }
