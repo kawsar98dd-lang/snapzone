@@ -1,0 +1,89 @@
+name: Staging - Worker heartbeat and mock receipt audit
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/staging-worker-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: staging-worker-audit
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 4
+    steps:
+      - name: Read-only staging database and Worker verification
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os, json, re, time, urllib.request, urllib.error
+          def require(ok, msg):
+              if not ok:
+                  raise SystemExit(msg)
+          aid = os.environ.get('CLOUDFLARE_ACCOUNT_ID','')
+          token = os.environ.get('CLOUDFLARE_API_TOKEN','')
+          require(re.fullmatch(r'[0-9a-fA-F]{32}',aid) and token,'Cloudflare credentials unavailable')
+          base = 'https://api.cloudflare.com/client/v4/accounts/'+aid
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect())
+          def call(path, payload=None):
+              req = urllib.request.Request(base+path, data=None if payload is None else json.dumps(payload).encode(), headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'})
+              try:
+                  with opener.open(req,timeout=20) as r:
+                      result=json.load(r)
+              except urllib.error.HTTPError as exc:
+                  raise SystemExit(f'Cloudflare audit API HTTP {exc.code}') from None
+              except (OSError, ValueError):
+                  raise SystemExit('Cloudflare audit connection or response failure') from None
+              require(result.get('success') is True,'Cloudflare audit API rejected the request')
+              return result['result']
+          databases=call('/d1/database?name=ap-native-staging-db')
+          matches=[d for d in databases if d.get('name')=='ap-native-staging-db']
+          require(len(matches)==1,'Staging database identity ambiguous or missing')
+          db=matches[0]['uuid']
+          require(db=='7f3a5f5b-ac65-4eef-af72-2ad1c272dd4e','Staging database UUID mismatch')
+          def select(sql):
+              require(sql.startswith('SELECT '),'Only static SELECT statements are permitted')
+              result=call('/d1/database/'+db+'/query',{'sql':sql})
+              require(isinstance(result,list) and len(result)==1 and result[0].get('success') is True,'D1 audit query failed')
+              return result[0]['results']
+          require(select('SELECT count(*) AS n FROM d1_migrations')==[{'n':14}],'Migration count mismatch')
+          require(select('SELECT id,mode,paused FROM deployment')==[{'id':'native-staging','mode':'personal','paused':0}],'Workspace not exactly one active personal staging deployment')
+          print('PASS: staging DB identity, 14 migrations and active personal workspace')
+          def lease():
+              rows=select("SELECT heartbeat_at,expires_at,generation FROM worker_lease WHERE deployment_id='native-staging'")
+              if len(rows)!=1: return None
+              row=rows[0]
+              now=int(time.time())
+              if not (0<=now-row['heartbeat_at']<=180 and row['expires_at']>now): return None
+              return row
+          first=lease()
+          require(first is not None,'PENDING: no fresh Worker lease; check hosting and Worker secret')
+          print('PASS: fresh Worker lease exists')
+          second=None
+          for _ in range(8):
+              time.sleep(10)
+              candidate=lease()
+              if candidate and candidate['generation']==first['generation'] and candidate['heartbeat_at']>first['heartbeat_at']:
+                  second=candidate
+                  break
+          require(second is not None,'PENDING: heartbeat advance under the same lease not observed')
+          print('PASS: Worker heartbeat advanced under the same lease generation')
+          rows=select("SELECT count(CASE WHEN safe_error='MOCK_ONLY' AND state='failed' THEN 1 END) AS mock_receipts,count(CASE WHEN state='sent' THEN 1 END) AS real_sent FROM jobs")
+          require(len(rows)==1 and rows[0]['real_sent']==0,'Unexpected live delivery evidence; stop and investigate')
+          print('PASS: no sent job recorded in staging')
+          if rows[0]['mock_receipts']>0:
+              print('PASS: mock-only terminal receipt exists (simulation, not a real post)')
+          else:
+              print('PENDING: no mock-only receipt yet; run one demo job in Android and repeat audit')
+          print('Audit is read-only. Production and live Telegram remain unverified.')
+          PY
