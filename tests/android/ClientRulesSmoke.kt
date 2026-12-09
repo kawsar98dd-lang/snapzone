@@ -26,6 +26,11 @@ fun main() {
     test("safe enrolled pages screenshot allowed") {for(p in listOf("Home","Analytics","Health","Diagnostics"))check(!ClientRules.secureScreen(true,true,true,p,false,false))}
     test("private pages always protected") {for(p in listOf("Accounts","Profile","Payments","Posts","Groups","Media","Templates","Schedule","Activity","Subscription","Schedule history","unknown"))check(ClientRules.secureScreen(true,true,true,p,false,false))}
     test("release and staging fail closed") {for(r in listOf(false,true))for(e in listOf(false,true))for(p in listOf("Home","Accounts","Diagnostics"))check(ClientRules.secureScreen(false,r,e,p,false,false))}
+    test("only owner review can capture all screens") {
+        check(ClientRules.allowAllScreenshots(true,"com.nativeautoposter.pro.review"))
+        check(!ClientRules.allowAllScreenshots(false,"com.nativeautoposter.pro.review"))
+        for(p in listOf("com.nativeautoposter.pro","com.nativeautoposter.pro.dev","com.nativeautoposter.pro.staging","com.nativeautoposter.pro.review.fake"))check(!ClientRules.allowAllScreenshots(true,p))
+    }
     test("review switch off") {check(ClientRules.secureScreen(true,false,false,"Home",false,false))}
     test("input and pending operation protected") {for(e in listOf(false,true))for(p in listOf("Home","Diagnostics")){check(ClientRules.secureScreen(true,true,e,p,true,false));check(ClientRules.secureScreen(true,true,e,p,false,true))}}
     test("safe error codes only") {check(ClientRules.safeFailure("AUTH_EXPIRED")=="AUTH_EXPIRED");check(ClientRules.safeFailure("SECRET_UNKNOWN")=="API_ERROR");check(ClientRules.safeFailure("https://secret.test")=="API_ERROR")}

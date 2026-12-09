@@ -5,6 +5,14 @@ import org.junit.Test
 import java.time.Instant
 
 class ClientRulesTest {
+    @Test fun fullCaptureIsRestrictedToOwnerReviewPackage() {
+        assertTrue(ClientRules.allowAllScreenshots(true,"com.nativeautoposter.pro.review"))
+        assertFalse(ClientRules.allowAllScreenshots(false,"com.nativeautoposter.pro.review"))
+        for(packageName in listOf("com.nativeautoposter.pro","com.nativeautoposter.pro.staging","com.nativeautoposter.pro.dev","com.nativeautoposter.pro.review.fake","")){
+            assertFalse(ClientRules.allowAllScreenshots(true,packageName))
+            assertFalse(ClientRules.allowAllScreenshots(false,packageName))
+        }
+    }
     @Test fun screenshotPolicy() {
         assertFalse(ClientRules.secureScreen(true,true,false,"Home",false,false))
         assertFalse(ClientRules.secureScreen(true,true,true,"Home",false,false))

@@ -27,20 +27,24 @@ import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
 class MainActivity:ComponentActivity(){
+    private val debugBuild: Boolean
+        get() = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    private val captureAll: Boolean
+        get() = ClientRules.allowAllScreenshots(debugBuild, packageName)
+
     private fun secureWindow(secure:Boolean){
-        if(secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if(secure && !captureAll) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
         secureWindow(true)
         if(Build.VERSION.SDK_INT>=33) setRecentsScreenshotEnabled(false)
-        val debug=(applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE)!=0
         val api=Api(SecureStore(this))
-        setContent{App(api,debug,::secureWindow)}
+        setContent{App(api,debugBuild,captureAll,::secureWindow)}
     }
 }
-@Composable fun App(api:Api,debug:Boolean,setSecure:(Boolean)->Unit){
+@Composable fun App(api:Api,debug:Boolean,captureAll:Boolean,setSecure:(Boolean)->Unit){
     val prefs=LocalContext.current.getSharedPreferences("ui_settings",Context.MODE_PRIVATE)
     var bn by remember{mutableStateOf(prefs.getBoolean("bn",true))}
     var theme by remember{mutableStateOf(prefs.getInt("theme_mode",if(prefs.getBoolean("dark",false))2 else 0).coerceIn(0,2))}
@@ -54,7 +58,7 @@ class MainActivity:ComponentActivity(){
     var diagnosticVersion by remember{mutableStateOf("")}
     var diagnosticUrl by remember{mutableStateOf("")}
     var lastFailure by remember{mutableStateOf("NONE")}
-    val secure=ClientRules.secureScreen(debug,review,enrolled,page,(if(page=="Diagnostics")diagnosticUrl.isNotBlank() else !enrolled&&(url.isNotBlank()||pair.isNotBlank())),working||forgetConfirm)
+    val secure=!captureAll && ClientRules.secureScreen(debug,review,enrolled,page,(if(page=="Diagnostics")diagnosticUrl.isNotBlank() else !enrolled&&(url.isNotBlank()||pair.isNotBlank())),working||forgetConfirm)
     SideEffect { if(secure)setSecure(true) }
     // Never clear protection during the same composition that removes sensitive content.
     LaunchedEffect(secure,page,enrolled,working){if(!secure){withFrameNanos{};withFrameNanos{};setSecure(false)}}
@@ -96,7 +100,11 @@ class MainActivity:ComponentActivity(){
                             FilterChip(selected=theme==i,onClick={theme=i},label={Text(label)})
                         }
                     }
-                    if(debug){
+                    if(captureAll){
+                        HorizontalDivider()
+                        Text(tr("স্ক্রিনশট: সব পেজে চালু","Screenshots: allowed on all pages"),fontWeight=FontWeight.SemiBold)
+                        Text(tr("Review সংস্করণে স্ক্রিনশট লক নেই। OTP, পাসওয়ার্ড ও ব্যক্তিগত তথ্য শেয়ার করবেন না।","Review has no screenshot lock. Do not share OTPs, passwords or private information."),style=MaterialTheme.typography.bodySmall)
+                    }else if(debug){
                         HorizontalDivider()
                         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
                             Switch(checked=review,onCheckedChange={setSecure(true);review=it})
