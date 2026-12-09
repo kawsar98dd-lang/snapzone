@@ -1,0 +1,76 @@
+name: Staging API - first deployment (no live posting)
+on:
+  workflow_dispatch:
+    inputs:
+      database_id:
+        description: Existing ap-native-staging-db UUID
+        required: true
+      operation:
+        description: Review first, then explicitly deploy new staging
+        type: choice
+        options:
+          - review
+          - deploy_new_staging
+        default: review
+      workers_subdomain:
+        description: Your workers.dev account subdomain (only the label)
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: native-staging-first-deploy
+  cancel-in-progress: false
+jobs:
+  review:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Generate paused configuration and verify SQLite schema
+        env:
+          DBID: ${{ inputs.database_id }}
+        run: |
+          python scripts/generate_deployment.py --slug native-staging --database-id "$DBID" --ram 512
+          python scripts/staging_first_deploy.py local
+      - name: Bundle Worker without deploying
+        run: npx --yes wrangler@4.169.1 deploy --config generated/wrangler.json --dry-run --outdir /tmp/native-staging-bundle
+  deploy:
+    if: github.ref == 'refs/heads/main' && inputs.operation == 'deploy_new_staging'
+    needs: review
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Generate exact reviewed configuration
+        env:
+          DBID: ${{ inputs.database_id }}
+        run: |
+          python scripts/generate_deployment.py --slug native-staging --database-id "$DBID" --ram 512
+          python scripts/staging_first_deploy.py local
+      - name: Verify unused target, apply migrations and deploy paused API
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WORKERS_SUBDOMAIN: ${{ inputs.workers_subdomain }}
+        run: |
+          set -euo pipefail
+          python scripts/staging_first_deploy.py preflight
+          npx --yes wrangler@4.169.1 d1 migrations apply DB --remote --config generated/wrangler.json
+          npx --yes wrangler@4.169.1 d1 execute DB --remote --config generated/wrangler.json --file generated/bootstrap.sql
+          python scripts/staging_first_deploy.py database
+          npx --yes wrangler@4.169.1 deploy --config generated/wrangler.json
+          python scripts/staging_first_deploy.py health
