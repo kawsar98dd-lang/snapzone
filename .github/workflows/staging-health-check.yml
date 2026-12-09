@@ -1,0 +1,52 @@
+name: Staging API - verify existing deployment (read only)
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/staging-health-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  health:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify existing public HTTPS endpoint without modifying Cloudflare
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, sys, time, urllib.request, urllib.error
+          url = 'https://ap-native-staging-api.kawsar98dd.workers.dev/v1/health'
+          expected = {
+              'version': '10.2.0-ui-review-dev',
+              'status': 'development',
+              'production_ready': False,
+              'live_telegram': False,
+              'bot_pilot_enabled': False,
+              'owner_personal_delivery_enabled': False,
+          }
+          for attempt in range(1, 5):
+              try:
+                  req = urllib.request.Request(url, headers={'Accept': 'application/json', 'User-Agent': 'NativeAutoPoster-Staging-Health/1'})
+                  with urllib.request.urlopen(req, timeout=15) as response:
+                      if response.status != 200 or response.geturl() != url:
+                          raise ValueError('Unexpected HTTP status or redirect')
+                      health = json.loads(response.read(16384))
+                  if not isinstance(health, dict):
+                      raise ValueError('Expected JSON object')
+                  mismatches = [k for k, v in expected.items() if k not in health or type(health[k]) is not type(v) or health[k] != v]
+                  if mismatches:
+                      sys.exit('Health gate failed: unexpected fields: ' + ', '.join(mismatches))
+                  print('HTTP 200; expected development version and disabled live flags verified.')
+                  print('API base URL: ' + url.removesuffix('/v1/health'))
+                  break
+              except urllib.error.HTTPError as exc:
+                  print(f'Attempt {attempt}: HTTP {exc.code}')
+              except (OSError, ValueError) as exc:
+                  print(f'Attempt {attempt}: {type(exc).__name__}: {exc}')
+              if attempt == 4:
+                  sys.exit('Existing endpoint health check failed. Do not redeploy or reset D1.')
+              time.sleep(5)
+          PY
