@@ -26,7 +26,7 @@ class Api:
     def __init__(self,c): self.c=c; self.opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
     async def post(self,path,body):
         def sync():
-            r=urllib.request.Request(self.c.url+'/v1/internal'+path,data=json.dumps(body).encode(),headers={'Authorization':'Bearer '+self.c.secret,'Content-Type':'application/json'},method='POST')
+            r=urllib.request.Request(self.c.url+'/v1/internal'+path,data=json.dumps(body).encode(),headers={'Authorization':'Bearer '+self.c.secret,'Content-Type':'application/json','User-Agent':'NativeAutoPoster-Worker/10.2'},method='POST')
             with self.opener.open(r,timeout=15) as response:
                 raw=response.read(256*1024+1)
                 if len(raw)>256*1024: raise ValueError('API response exceeds limit')
@@ -36,7 +36,7 @@ class Api:
         return await asyncio.to_thread(sync)
     async def media(self,path,body,item):
         def sync():
-            r=urllib.request.Request(self.c.url+'/v1/internal'+path,data=json.dumps(body).encode(),headers={'Authorization':'Bearer '+self.c.secret,'Content-Type':'application/json'},method='POST')
+            r=urllib.request.Request(self.c.url+'/v1/internal'+path,data=json.dumps(body).encode(),headers={'Authorization':'Bearer '+self.c.secret,'Content-Type':'application/json','User-Agent':'NativeAutoPoster-Worker/10.2'},method='POST')
             with self.opener.open(r,timeout=15) as response:
                 if response.headers.get('Content-Type')!=item['mime']:raise ValueError('Attachment type mismatch')
                 raw=response.read(item['size_bytes']+1)

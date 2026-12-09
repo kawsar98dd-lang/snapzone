@@ -94,3 +94,27 @@ class PollDeadlineTests(unittest.TestCase):
     def test_due_refresh_never_busy_spins(self):
         from worker_engine.__main__ import next_poll_delay
         self.assertEqual(next_poll_delay(300,100,[90]),0.1)
+
+
+class CloudflareClientIdentityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_json_and_media_requests_identify_application(self):
+        from worker_engine.__main__ import Api
+        from unittest.mock import MagicMock
+        api=Api(Config('https://example.invalid','a'*64))
+        response=MagicMock()
+        response.__enter__.return_value=response
+        response.read.return_value=b'{"ok":true}'
+        api.opener=MagicMock()
+        api.opener.open.return_value=response
+        self.assertEqual(await api.post('/heartbeat',{}),{'ok':True})
+        response.read.return_value=b'abc'
+        response.headers={'Content-Type':'image/png'}
+        self.assertEqual(await api.media('/jobs/test/media',{}, {'mime':'image/png','size_bytes':3}),b'abc')
+        self.assertEqual(api.opener.open.call_count,2)
+        for call in api.opener.open.call_args_list:
+            req=call.args[0]
+            self.assertEqual(req.get_header('User-agent'),'NativeAutoPoster-Worker/10.2')
+            self.assertEqual(req.get_header('Authorization'),'Bearer '+'a'*64)
+            self.assertEqual(req.get_header('Content-type'),'application/json')
+            self.assertEqual(req.get_method(),'POST')
+            self.assertEqual(call.kwargs['timeout'],15)
