@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
         }
         Column(Modifier.weight(1f)){
             Text("AutoPoster PRO",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-            Text(tr("V10.3 · পরীক্ষামূলক","V10.3 · Development"),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("V10.3.1 · পরীক্ষামূলক","V10.3.1 · Development"),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
             Text(if(enrolled)tr("নিজস্ব ওয়ার্কস্পেস","Personal workspace")else tr("ওয়ার্কস্পেস সংযোগ বাকি","Workspace enrollment pending"),style=MaterialTheme.typography.labelSmall)
         }
         TextButton(enabled=!working,onClick=onSettings){Text(tr("সেটিংস","Settings"))}

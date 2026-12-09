@@ -1,0 +1,71 @@
+name: Stable owner Review APK (development only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: stable-owner-review-signing
+  cancel-in-progress: false
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main' && github.repository == 'kawsar98dd-lang/snapzone'
+    runs-on: ubuntu-latest
+    environment: apk-development
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Verify Android SDK installation
+        run: bash scripts/verify_android_sdk.sh
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+          cache-disabled: true
+      - name: Build unsigned review and verify tests
+        working-directory: android
+        run: gradle :app:assembleReview :app:lintReview :app:testDebugUnitTest --no-daemon
+      - name: Sign with permanent owner review key and verify
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.DEV_APK_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.DEV_APK_STORE_PASSWORD }}
+          EXPECTED_CERT: ${{ vars.DEV_APK_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KEYSTORE_B64:?Set DEV_APK_KEYSTORE_B64 in apk-development}" "${STORE_PASSWORD:?Set DEV_APK_STORE_PASSWORD in apk-development}" "${EXPECTED_CERT:?Set DEV_APK_CERT_SHA256 in apk-development}"
+          [[ "$EXPECTED_CERT" =~ ^[a-f0-9]{64}$ ]]
+          tmp=$(mktemp -d "$RUNNER_TEMP/review-sign.XXXXXXXX")
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$tmp/review.p12"
+          unset KEYSTORE_B64
+          keytool -exportcert -alias native-review -storetype PKCS12 -keystore "$tmp/review.p12" -storepass:env STORE_PASSWORD -file "$tmp/cert.der" >/dev/null 2>&1
+          actual=$(sha256sum "$tmp/cert.der" | cut -d' ' -f1)
+          test "$actual" = "$EXPECTED_CERT"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          shopt -s nullglob
+          candidates=(android/app/build/outputs/apk/review/*-unsigned.apk)
+          test "${#candidates[@]}" = 1
+          "$tools/zipalign" -P 16 -f 4 "${candidates[0]}" "$tmp/aligned.apk"
+          mkdir -p verified-review
+          output=verified-review/NativeAutoPoster-Review.apk
+          "$tools/apksigner" sign --ks "$tmp/review.p12" --ks-type PKCS12 --ks-key-alias native-review --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD --out "$output" "$tmp/aligned.apk"
+          unset STORE_PASSWORD
+          "$tools/zipalign" -c -P 16 4 "$output"
+          "$tools/apksigner" verify --verbose --print-certs "$output" > verified-review/certificates.txt
+          "$tools/aapt" dump badging "$output" > verified-review/badging.txt
+          python3 scripts/check_review_apk.py --apk "$output" --badging verified-review/badging.txt --certificates verified-review/certificates.txt --fingerprint "$EXPECTED_CERT" > verified-review/verification.json
+          (cd verified-review && sha256sum NativeAutoPoster-Review.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stable-signed-review-apk
+          path: verified-review/
+          if-no-files-found: error
+          retention-days: 30

@@ -49,9 +49,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-      - run: gradle :app:assembleDebug :app:lintDebug :app:testDebugUnitTest --no-daemon
+      - run: gradle :app:assembleDebug :app:lintDebug :app:testDebugUnitTest :app:assembleReview :app:lintReview --no-daemon
         working-directory: android
-      - name: Verify review APK and checksum
+      - name: Verify ephemeral CI debug APK and checksum (not for installation)
         shell: bash
         run: |
           set -euo pipefail
@@ -65,9 +65,8 @@ jobs:
           (cd android/app/build/outputs/apk/debug && sha256sum *.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: development-debug-apk
+          name: ci-only-debug-metadata-not-installable
           path: |
-            android/app/build/outputs/apk/debug/*.apk
             android/app/build/outputs/apk/debug/SHA256SUMS.txt
             android/app/build/outputs/apk/debug/badging.txt
           if-no-files-found: error

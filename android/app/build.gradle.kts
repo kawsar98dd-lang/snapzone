@@ -3,12 +3,22 @@ android {
     namespace = "com.nativeautoposter.pro"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
-    defaultConfig { applicationId = "com.nativeautoposter.pro"; minSdk = 26; targetSdk = 35; versionCode = 22; versionName = "10.3.0-navigation-dev" }
+    defaultConfig { applicationId = "com.nativeautoposter.pro"; minSdk = 26; targetSdk = 35; versionCode = 23; versionName = "10.3.1-navigation-dev" }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildTypes {
         debug { applicationIdSuffix = ".dev"; versionNameSuffix = "-debug" }
+        // Stable owner review is a separate install from ephemeral CI debug.
+        // Signed only in the manual owner signing workflow.
+        create("review") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".review"
+            versionNameSuffix = "-review"
+            isDebuggable = true
+            signingConfig = null
+            matchingFallbacks += listOf("debug")
+        }
         release { isMinifyEnabled = false; isDebuggable = false }
         create("staging") {
             initWith(getByName("release"))
