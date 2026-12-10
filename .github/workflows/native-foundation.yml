@@ -116,6 +116,20 @@ jobs:
         run: |
           python -m pip install pip-audit==2.9.0
           python -m pip_audit --strict -r worker-engine/requirements-personal.txt --format json --output audit-evidence/python-audit.json
+      - name: Summarize Python findings (no credentials)
+        if: ${{ !cancelled() }}
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          path = Path("audit-evidence/python-audit.json")
+          if not path.is_file():
+              raise SystemExit("Audit report missing")
+          report = json.loads(path.read_text())
+          for dep in report["dependencies"]:
+              for vuln in dep.get("vulns", []):
+                  print(dep["name"], dep["version"], vuln["id"], "fixed versions:", ", ".join(vuln.get("fix_versions", [])))
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
