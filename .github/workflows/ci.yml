@@ -60,6 +60,9 @@ jobs:
           gradle-version: '8.10.2'
       - run: gradle :app:assembleDebug :app:lintDebug :app:testDebugUnitTest :app:assembleReview :app:lintReview --no-daemon
         working-directory: android
+      - name: Compile isolated customer candidate and lint (no provisioned endpoint)
+        run: gradle :app:assembleCustomerCandidate :app:lintCustomerCandidate --no-daemon
+        working-directory: android
       - name: Verify ephemeral CI debug APK and checksum (not for installation)
         shell: bash
         run: |

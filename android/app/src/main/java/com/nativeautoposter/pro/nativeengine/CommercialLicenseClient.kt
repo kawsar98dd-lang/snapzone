@@ -114,6 +114,16 @@ internal class CommercialLicenseClient(context:Context,private val origin:String
             checkNotNull(registry).accept(verified,received)
         }finally{challenge.fill(0)}
     }
+    /** Read-only local status. Never creates keys or trusts a saved token. */
+    fun status():CommercialLicenseStatus=synchronized(lock){
+        val record=store.loadExisting() ?: return@synchronized CommercialLicenseStatus(EnrollmentPhase.NEW)
+        when {
+            record.pending -> CommercialLicenseStatus(EnrollmentPhase.PENDING)
+            record.binding==null -> CommercialLicenseStatus(EnrollmentPhase.NEW)
+            else -> CommercialLicenseStatus(EnrollmentPhase.BOUND,
+                registry?.takeIf{registryBinding==record.binding}?.view(SystemClock.elapsedRealtime()))
+        }
+    }
     // Deliberately no raw registry, slot reservation, posting or session access until
     // the commercial lifecycle/gate has been integrated and tested.
     companion object{private val lock=Any()}

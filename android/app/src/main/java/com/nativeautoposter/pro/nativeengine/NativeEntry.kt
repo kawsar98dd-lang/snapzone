@@ -19,7 +19,8 @@ import android.content.Context
     var cloud by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val pilot = context.packageName == "com.nativeautoposter.pro.pilot"
-    if (cloud && !pilot) {
+    val customer = CommercialCandidateConfig.isCandidate(context)
+    if (cloud && !pilot && !customer) {
         BackHandler { setSecure(true); cloud = false }
         legacy()
         return
@@ -31,8 +32,8 @@ import android.content.Context
     val colors = if (dark) darkColorScheme(primary=Color(0xFF9DBBFF),background=Color(0xFF0D1422),surface=Color(0xFF141E2D)) else lightColorScheme(primary=Color(0xFF2857A5),background=Color(0xFFF5F7FB),surface=Color.White)
     val tr: (String,String)->String = { b,e -> if(bn)b else e }
     // Activity applies temporary owner-pilot capture exception; production policy unchanged.
-    SideEffect { if(pilot) setSecure(true) }
-    LaunchedEffect(pilot) { if(!pilot) { withFrameNanos {}; withFrameNanos {}; setSecure(false) } }
+    SideEffect { if(pilot || customer) setSecure(true) }
+    LaunchedEffect(pilot,customer) { if(!pilot && !customer) { withFrameNanos {}; withFrameNanos {}; setSecure(false) } }
     MaterialTheme(colorScheme=colors) {
         Surface(Modifier.fillMaxSize(),color=colors.background) {
             Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
@@ -46,9 +47,13 @@ import android.content.Context
                         FilterChip(selected=mode==i,onClick={mode=i; prefs.edit().putInt("theme_mode",i).apply()},label={Text(label)})
                     }
                 }
-                Text(tr("Telegram অ্যাকাউন্ট","Telegram account"),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
-                NativeLoginPanel(bn)
-                if(!pilot) {
+                if(customer) {
+                    CommercialActivationPanel(bn)
+                } else {
+                    Text(tr("Telegram অ্যাকাউন্ট","Telegram account"),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+                    NativeLoginPanel(bn)
+                }
+                if(!pilot && !customer) {
                     HorizontalDivider()
                     Text(tr("আগের ওয়ার্কস্পেস","Existing workspace"),fontWeight=FontWeight.SemiBold)
                     Text(tr("বিদ্যমান ওয়ার্কস্পেস ও ডেটা অপরিবর্তিত।","Existing workspace and data are preserved."))

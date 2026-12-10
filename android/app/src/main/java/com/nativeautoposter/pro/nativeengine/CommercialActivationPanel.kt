@@ -1,0 +1,176 @@
+package com.nativeautoposter.pro.nativeengine
+
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.os.SystemClock
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.nativeautoposter.pro.BuildConfig
+import kotlinx.coroutines.*
+import java.util.Base64
+
+/** Only the separate candidate package can enter this flow. Production endpoint and
+ * public trust root are reviewed release constants, never entered by a customer.
+ * Deliberately empty until provisioning; no example credentials or live endpoint. */
+internal object CommercialCandidateConfig {
+    private const val ORIGIN=""
+    private const val KID=""
+    private const val SPKI=""
+    fun isCandidate(context:Context)=BuildConfig.COMMERCIAL_CANDIDATE &&
+        context.packageName=="com.nativeautoposter.pro.customer" &&
+        context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE==0
+    fun create(context:Context):CommercialLicenseClient? {
+        if(!isCandidate(context)||ORIGIN.isEmpty()||KID.isEmpty()||SPKI.isEmpty())return null
+        val key=Base64.getUrlDecoder().decode(SPKI)
+        require(CommercialDeviceProof.b64(key)==SPKI)
+        return CommercialLicenseClient(context.applicationContext,ORIGIN,mapOf(KID to key))
+    }
+}
+/** Single process owner. Only called on main. IO finishes even if an Activity is
+ * recreated; do not discard an uncertain activation. No work starts in background. */
+private object CustomerLicenseOwner {
+    private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
+    private var client:CommercialLicenseClient?=null
+    private var timer:Job?=null
+    private var initialized=false
+    private var foreground=false
+    private var lastAttempt:Long?=null
+    var configured by mutableStateOf(false);private set
+    var busy by mutableStateOf(false);private set
+    var status by mutableStateOf<CommercialLicenseStatus?>(null);private set
+    var notice by mutableStateOf("NONE");private set
+
+    fun initialize(context:Context){
+        if(initialized)return
+        initialized=true
+        try{client=CommercialCandidateConfig.create(context)}
+        catch(_:Exception){notice="CONFIG";return}
+        configured=client!=null
+        if(!configured)return
+        runAction(false){ c -> statusRead(c) }
+    }
+    private suspend fun statusRead(c:CommercialLicenseClient){
+        status=withContext(Dispatchers.IO){c.status()}
+    }
+    private fun runAction(network:Boolean,action:suspend (CommercialLicenseClient)->Unit){
+        val c=client?:return
+        if(busy||(network&&!foreground))return
+        timer?.cancel();timer=null
+        busy=true;notice="NONE"
+        if(network)lastAttempt=SystemClock.elapsedRealtime()
+        scope.launch {
+            try{action(c)}
+            catch(e:CancellationException){throw e}
+            catch(_:Exception){
+                notice="FAILED"
+                try{statusRead(c)}catch(e:CancellationException){throw e}catch(_:Exception){status=null;notice="STORAGE"}
+            }finally{
+                busy=false
+                if(foreground)plan()
+            }
+        }
+    }
+    fun activate(code:String){
+        if(status?.phase!=EnrollmentPhase.NEW||!CommercialDeviceProof.validCode(code))return
+        runAction(true){ c->
+            withContext(Dispatchers.IO){c.activate(code)}
+            statusRead(c)
+            if(foreground){
+                val ok=withContext(Dispatchers.IO){c.renew()}
+                statusRead(c);notice=if(ok)"VERIFIED" else "FAILED"
+            }
+        }
+    }
+    private fun cooldown():Long {
+        val last=lastAttempt?:return 0L
+        return (CommercialRenewalRules.RETRY_MS-(SystemClock.elapsedRealtime()-last)).coerceAtLeast(0L)
+    }
+    fun renew(){
+        if(status?.phase!=EnrollmentPhase.BOUND||cooldown()>0)return
+        runAction(true){c->
+            val ok=withContext(Dispatchers.IO){c.renew()}
+            statusRead(c);notice=if(ok)"VERIFIED" else "FAILED"
+        }
+    }
+    fun refresh(){
+        runAction(false){c->statusRead(c)}
+    }
+    fun foregroundChanged(value:Boolean){
+        foreground=value;timer?.cancel();timer=null
+        if(value&&configured&&!busy)refresh()
+    }
+    private fun plan(){
+        timer?.cancel();timer=null
+        val current=status?:return
+        if(!foreground||busy||current.phase!=EnrollmentPhase.BOUND)return
+        // Re-read local monotonic lease status at resume/expiry; no network timer in background.
+        val wait=if(CommercialRenewalRules.needsRefresh(current))cooldown()
+            else CommercialRenewalRules.nextDelay(current)?:return
+        timer=scope.launch {
+            delay(wait)
+            timer=null
+            if(foreground&&!busy)renew()
+        }
+    }
+}
+internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
+    if(CommercialCandidateConfig.isCandidate(context))CustomerLicenseOwner.foregroundChanged(foreground)
+}
+@Composable internal fun CommercialActivationPanel(bn:Boolean){
+    val context=LocalContext.current
+    val tr:(String,String)->String={b,e->if(bn)b else e}
+    LaunchedEffect(Unit){CustomerLicenseOwner.initialize(context.applicationContext)}
+    val state=CustomerLicenseOwner.status
+    val working=CustomerLicenseOwner.busy
+    var code by remember{mutableStateOf("")}
+    DisposableEffect(Unit){onDispose{code=""}}
+    Text(tr("লাইসেন্স ও অ্যাক্টিভেশন","License & activation"),style=MaterialTheme.typography.headlineMedium)
+    if(!CustomerLicenseOwner.configured){
+        Text(tr("এই customer build এখনো provision করা হয়নি। কোনো activation বা Telegram login চালু নয়।","This customer build is not provisioned. Activation and Telegram login are locked."),color=MaterialTheme.colorScheme.error)
+        return
+    }
+    if(working)LinearProgressIndicator(Modifier.fillMaxWidth())
+    when(state?.phase){
+        EnrollmentPhase.NEW->{
+            Text(tr("অ্যাডমিন থেকে পাওয়া একবার ব্যবহারযোগ্য Activation Key দিন।","Enter the one-time activation key from the administrator."))
+            OutlinedTextField(value=code,onValueChange={code=it.take(50)},label={Text("Activation Key")},
+                singleLine=true,enabled=!working,visualTransformation=PasswordVisualTransformation(),
+                keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),modifier=Modifier.fillMaxWidth())
+            Button(enabled=!working&&CommercialDeviceProof.validCode(code.trim()),onClick={
+                val value=code.trim();code="";CustomerLicenseOwner.activate(value)
+            },modifier=Modifier.fillMaxWidth()){Text(tr("অ্যাক্টিভেশন যাচাই করুন","Verify activation"))}
+        }
+        EnrollmentPhase.PENDING->Text(tr("আগের অ্যাক্টিভেশনের ফল অনিশ্চিত। নতুন key বা device তৈরি করবেন না; অ্যাডমিনের সহায়তা নিন।","Previous activation is unconfirmed. Do not create a new key or device; contact the administrator."),color=MaterialTheme.colorScheme.error)
+        EnrollmentPhase.BOUND->{
+            val lease=state.lease
+            OutlinedCard(Modifier.fillMaxWidth()){
+                Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    Text(if(lease!=null)tr("যাচাইকৃত অস্থায়ী লাইসেন্স","Verified temporary lease")else tr("অনলাইন যাচাই প্রয়োজন","Online verification required"),style=MaterialTheme.typography.titleMedium)
+                    if(lease!=null){
+                        Text(tr("অ্যাকাউন্ট সীমা: ","Account limit: ")+lease.limit)
+                        Text(tr("বরাদ্দ স্লট: ","Allocated slots: ")+lease.allocated)
+                        Text(tr("এই lease-এর মেয়াদ: ","This lease expires: ")+java.time.Instant.ofEpochSecond(lease.expiresAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime())
+                        Text(tr("এটি সাবস্ক্রিপশনের শেষ তারিখ নয়।","This is not the subscription expiry date."),style=MaterialTheme.typography.bodySmall)
+                    }else Text(tr("মেয়াদ শেষ, নেটওয়ার্ক সমস্যা বা অনুমতি বাতিল হলে নতুন কাজ বন্ধ থাকবে।","Expired, unavailable or revoked authorization blocks new work."))
+                }
+            }
+            OutlinedButton(enabled=!working,onClick={CustomerLicenseOwner.refresh()},modifier=Modifier.fillMaxWidth()){Text(tr("লাইসেন্সের অবস্থা দেখুন","Refresh license status"))}
+            Text(tr("অ্যাপ সামনে থাকলে অনলাইন যাচাই হবে। ব্যর্থ হলে অন্তত ৫ মিনিট পর আবার চেষ্টা করা হবে।","Online renewal runs while foregrounded. Failed attempts have a cooldown of at least five minutes."),style=MaterialTheme.typography.bodySmall)
+        }
+        null->Text(tr("নিরাপদ স্টোরেজ যাচাই প্রয়োজন।","Secure storage must be checked."))
+    }
+    when(CustomerLicenseOwner.notice){
+        "FAILED"->Text(tr("যাচাই ব্যর্থ বা অনিশ্চিত। ফোনের সময় ও ইন্টারনেট দেখুন। প্রয়োজনে অ্যাডমিনের সঙ্গে যোগাযোগ করুন।","Verification failed or is unconfirmed. Check phone time and internet; contact the administrator if needed."),color=MaterialTheme.colorScheme.error)
+        "STORAGE"->Text(tr("স্টোরেজ পড়া যায়নি; অ্যাপের ডেটা মুছবেন না।","Storage could not be read; do not clear app data."),color=MaterialTheme.colorScheme.error)
+        "VERIFIED"->Text(tr("সর্বশেষ লাইসেন্স যাচাই সফল।","Latest license verification succeeded."))
+    }
+    HorizontalDivider()
+    Text(tr("Telegram account login, posting ও schedule এখনো commercial candidate-এ বন্ধ।","Telegram login, posting and scheduling remain locked in this commercial candidate."),style=MaterialTheme.typography.bodySmall)
+}

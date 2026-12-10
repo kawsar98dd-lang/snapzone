@@ -107,6 +107,13 @@ internal class CommercialEnrollmentStore(context:Context) {
         val record=EnrollmentRecord(UUID.randomUUID(),CommercialDeviceProof.fingerprint(pair.public.encoded))
         writeLocked(record);record
     }
+    fun loadExisting():EnrollmentRecord?=synchronized(lock){
+        if(exists())readLocked() else {
+            val store=ks()
+            check(!store.containsAlias(deviceAlias)&&!store.containsAlias(wrapAlias)&&!root.exists()){"STORAGE"}
+            null
+        }
+    }
     fun load():EnrollmentRecord=synchronized(lock){readLocked()}
     fun markPending(expected:EnrollmentRecord):EnrollmentRecord=synchronized(lock){
         check(readLocked()==expected&&!expected.pending&&expected.binding==null){"ENROLLMENT_BLOCKED"}

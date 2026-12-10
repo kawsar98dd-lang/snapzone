@@ -137,6 +137,13 @@ internal class LicensedRegistry(private val registry: AccountRegistry, private v
         return true
     }
     @Synchronized fun invalidate() { lease = null }
+    @Synchronized fun view(elapsed:Long):CommercialLeaseView? {
+        val current=lease ?: return null
+        val now=current.trustedNow(elapsed) ?: return null
+        if(!current.enabled)return null
+        return CommercialLeaseView(current.limit,current.featureMask,current.expiresAt,
+            current.expiresAt-now,registry.snapshot().size)
+    }
     @Synchronized fun reserve(elapsed: Long): AccountSlot? {
         val active = lease ?: return null
         val now = active.trustedNow(elapsed) ?: return null

@@ -23,3 +23,6 @@ Separate direct customer Worker (src/customer-worker.mjs), activation/renewal ro
 
 ## Android enrollment core
 See ../../docs/V11_ANDROID_ENROLLMENT_CORE_BN.md. Device proof, encrypted binding and HTTPS adapter are internal development code only; no customer UI, runtime configuration or live enablement.
+
+## Android candidate lifecycle
+Isolated customerCandidate variant with activation and foreground-only lease renewal UI; no provisioned origin or public trust key, no Telegram access. See ../../docs/V11_CUSTOMER_LICENSE_LIFECYCLE_BN.md.

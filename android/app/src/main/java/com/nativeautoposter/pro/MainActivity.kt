@@ -39,9 +39,11 @@ class MainActivity:ComponentActivity(){
     override fun onStart(){
         super.onStart()
         com.nativeautoposter.pro.nativeengine.nativeOwnerForegroundChanged(this,true)
+        com.nativeautoposter.pro.nativeengine.commercialForegroundChanged(this,true)
     }
     override fun onStop(){
         super.onStop()
+        com.nativeautoposter.pro.nativeengine.commercialForegroundChanged(this,false)
         if(!isChangingConfigurations)com.nativeautoposter.pro.nativeengine.nativeOwnerForegroundChanged(this,false)
     }
     override fun onCreate(savedInstanceState:Bundle?){
