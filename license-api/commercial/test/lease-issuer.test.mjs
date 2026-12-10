@@ -40,10 +40,26 @@ test("actual SQLite issuance and WebCrypto signature, exact NAP1 claims",async t
   assert.deepEqual(claims(token),["NAP1","native-autoposter-license","native-autoposter-android","fixture",q.customer,q.license,q.device,f.fingerprint,q.nonce,"1","15","7","1",String(now),String(now+3600)]);
 });
 test("replay denied, new nonce advances revision and honors downgrade",async t=>{
-  const f=await fixture(t);const q=await f.request();await f.issue(q);
+  const f=await fixture(t);const q=await f.request();
+  const first=claims(await f.issue(q));
+  const before=f.sql.prepare("SELECT revision,nonce FROM commercial_lease_issuances").all();
+  assert.equal(before.length,1);
+  assert.equal(String(before[0].revision),first[9]);
   await assert.rejects(f.issue(q),/LEASE_DENIED/);
+  // SQLite AUTOINCREMENT can consume a sequence value on ON CONFLICT DO NOTHING.
+  // NAP1 requires strictly increasing revisions, not gapless numbering.
+  assert.deepEqual(f.sql.prepare("SELECT revision,nonce FROM commercial_lease_issuances").all(),before);
   f.sql.prepare("UPDATE commercial_licenses SET account_limit=5,feature_mask=1,revision=2 WHERE customer_id=?").run(q.customer);
-  const next=claims(await f.issue(await f.request()));assert.deepEqual(next.slice(9,12),["2","5","1"]);
+  const fresh=await f.request();
+  const next=claims(await f.issue(fresh));
+  assert.ok(Number.isSafeInteger(Number(next[9])) && Number(next[9])>Number(first[9]));
+  assert.deepEqual(next.slice(10,12),["5","1"]);
+  assert.equal(next[8],fresh.nonce);
+  const after=f.sql.prepare("SELECT revision,nonce FROM commercial_lease_issuances ORDER BY revision").all();
+  assert.equal(after.length,2);
+  assert.deepEqual(after[0],before[0]);
+  assert.equal(String(after[1].revision),next[9]);
+  assert.equal(after[1].nonce,fresh.nonce);
 });
 test("concurrent duplicate requests have one issuance",async t=>{
   const f=await fixture(t);const q=await f.request();
