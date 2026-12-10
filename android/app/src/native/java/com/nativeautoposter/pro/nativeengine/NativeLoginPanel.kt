@@ -73,6 +73,7 @@ private object OwnerPilot {
     suspend fun lastPost()=checkNotNull(session).lastPost()
     suspend fun postHistory()=checkNotNull(session).postHistory()
     suspend fun scheduledPosts(id:Long)=checkNotNull(session).scheduledPosts(id)
+    suspend fun controlSchedule(id:Long,row:OwnerScheduledRow,at:Int?)=checkNotNull(session).controlSchedule(id,row,at)
     suspend fun postOwnedChannel(id:Long,text:String,at:Int,media:OwnerMediaInput?)=checkNotNull(session).postOwnedChannel(id,text,at,media)
     fun canStart() = session==null
 }
@@ -118,6 +119,10 @@ private object OwnerPilot {
     var journalReady by remember(state.stage,state.accountId){mutableStateOf(false)}
     var history by remember(state.stage,state.accountId){mutableStateOf<List<OwnerPostRecord>?>(null)}
     var scheduledSnapshot by remember(state.stage,state.accountId,checkedDestination?.chatId){mutableStateOf<OwnerScheduledSnapshot?>(null)}
+    var controlTarget by remember(state.stage,state.accountId,checkedDestination?.chatId){mutableStateOf<OwnerScheduledRow?>(null)}
+    var controlCancel by remember(state.stage,state.accountId,checkedDestination?.chatId){mutableStateOf(false)}
+    var controlTime by remember(state.stage,state.accountId,checkedDestination?.chatId){mutableStateOf("")}
+    var controlStatus by remember(state.stage,state.accountId,checkedDestination?.chatId){mutableStateOf<ScheduleControlOutcome?>(null)}
     var resend by remember(state.stage){mutableStateOf(false)}
     LaunchedEffect(state.stage) {
         if(state.stage==AuthStage.CODE) while(true){resend=OwnerPilot.canResend();delay(1000)}
@@ -288,7 +293,7 @@ private object OwnerPilot {
                 HorizontalDivider()
                 Text(tr("বাস্তব পোস্ট","Real post"),style=MaterialTheme.typography.titleMedium)
                 Text(row.title)
-                OutlinedButton(enabled=enabled,onClick={scheduledSnapshot=null;submit{scheduledSnapshot=OwnerPilot.scheduledPosts(destination.chatId)}},modifier=Modifier.fillMaxWidth()){
+                OutlinedButton(enabled=enabled,onClick={scheduledSnapshot=null;submit{history=OwnerPilot.postHistory();scheduledSnapshot=OwnerPilot.scheduledPosts(destination.chatId)}},modifier=Modifier.fillMaxWidth()){
                     Text(tr("Telegram-এর নির্ধারিত পোস্ট দেখুন","View Telegram scheduled posts"))
                 }
                 scheduledSnapshot?.takeIf{it.accountId==state.accountId && it.chatId==destination.chatId}?.let{snapshot->
@@ -298,8 +303,41 @@ private object OwnerPilot {
                         val time=java.time.Instant.ofEpochSecond(item.sendAt.toLong()).atZone(java.time.ZoneId.systemDefault())
                             .format(java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm"))
                         Text(time+" · ID "+item.messageId+if(item.repeatSeconds>0)tr(" · পুনরাবৃত্তি"," · Recurring")else "")
+                        val eligible=OwnerScheduleControl.eligible(snapshot.accountId,snapshot.chatId,item,history.orEmpty(),System.currentTimeMillis()/1000L)
+                        if(eligible) Row {
+                            TextButton(enabled=enabled,onClick={controlTarget=item;controlCancel=false;controlTime=time;controlStatus=null}){Text(tr("সময় বদলান","Reschedule"))}
+                            TextButton(enabled=enabled,onClick={controlTarget=item;controlCancel=true;controlStatus=null}){Text(tr("বাতিল করুন","Cancel schedule"))}
+                        }
                     }
-                    Text(tr("সম্পাদনা বা বাতিল এখন Telegram অ্যাপ থেকে করুন।","Edit or cancel in the Telegram app for now."),style=MaterialTheme.typography.bodySmall)
+                    Text(tr("শুধু এই অ্যাপের রেকর্ডে থাকা নিজের চ্যানেলের একবারের schedule; অন্যগুলো Telegram-এ পরিচালনা করুন।","Only locally recorded once schedules in your owned channel; manage others in Telegram."),style=MaterialTheme.typography.bodySmall)
+                }
+                controlStatus?.let { status ->
+                    Text(when(status){
+                        ScheduleControlOutcome.UPDATED -> tr("নতুন সময় Telegram-এর তালিকায় নিশ্চিত হয়েছে।","New time confirmed in Telegram's scheduled list.")
+                        ScheduleControlOutcome.CANCEL_ACKNOWLEDGED -> tr("Telegram বাতিলের অনুরোধ গ্রহণ করেছে এবং পোস্টটি schedule তালিকায় নেই। প্রকাশিত হয়েছে কি না Telegram-এ যাচাই করুন।","Telegram acknowledged cancellation and the entry is absent from its schedule list. Check Telegram for publication status.")
+                        ScheduleControlOutcome.UNCONFIRMED -> tr("ফলাফল নিশ্চিত নয়। আবার কাজ করার আগে Telegram-এর তালিকা যাচাই করুন।","Outcome unconfirmed. Inspect Telegram before another action.")
+                    })
+                }
+                controlTarget?.let { target ->
+                    val newAt=if(controlCancel)null else runCatching{
+                        java.time.LocalDateTime.parse(controlTime,java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm").withResolverStyle(java.time.format.ResolverStyle.STRICT))
+                            .atZone(java.time.ZoneId.systemDefault()).toEpochSecond()
+                    }.getOrNull()
+                    val valid=controlCancel || (newAt!=null && newAt in 1..Int.MAX_VALUE.toLong() &&
+                        OwnerScheduleControl.validNewTime(target,newAt.toInt(),System.currentTimeMillis()/1000L))
+                    AlertDialog(onDismissRequest={controlTarget=null},
+                        title={Text(if(controlCancel)tr("নির্ধারিত পোস্ট বাতিল?","Cancel scheduled post?")else tr("পোস্টের সময় পরিবর্তন?","Change scheduled time?"))},
+                        text={Column {
+                            Text(row.title+" · ID "+target.messageId)
+                            if(!controlCancel)OutlinedTextField(controlTime,{controlTime=it.take(16)},label={Text("YYYY-MM-DD HH:MM")},singleLine=true)
+                            Text(tr("শুধু নির্বাচিত পোস্ট। ইতিমধ্যে প্রকাশিত হলে বাতিল নিশ্চিত নয়।","Only the selected post. Cancellation is not guaranteed if already published."))
+                        }},
+                        confirmButton={TextButton(enabled=enabled&&valid,onClick={
+                            val at=if(controlCancel)null else newAt?.toInt()
+                            controlTarget=null;scheduledSnapshot=null;controlStatus=ScheduleControlOutcome.UNCONFIRMED
+                            submit{controlStatus=OwnerPilot.controlSchedule(destination.chatId,target,at)}
+                        }){Text(tr("নিশ্চিত করুন","Confirm"))}},
+                        dismissButton={TextButton(onClick={controlTarget=null}){Text(tr("ফিরুন","Back"))}})
                 }
                 Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                     TextButton(enabled=enabled&&destination.assessment.content.photo,onClick={photoPicker.launch("image/*")}){Text(tr("ছবি","Photo"))}

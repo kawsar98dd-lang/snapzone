@@ -322,6 +322,64 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
             OwnerScheduledSnapshot(account,chatId,rows,result.totalCount>rows.size || result.messages.size>rows.size)
         }
     }
+    /** Explicit one-message mutation, only for a locally recorded schedule in an owned channel.
+     * Never automatically repeat a mutation if the result is uncertain. */
+    suspend fun controlSchedule(chatId:Long,expected:OwnerScheduledRow,newAt:Int?):ScheduleControlOutcome {
+        checkThread()
+        check(!posting && !readBusy)
+        posting=true
+        try {
+            val permission=inspectDestination(chatId)
+            check(permission.ownedChannel)
+            val account=permission.accountId
+            val history=withContext(Dispatchers.IO){journal.history(account)}
+            fun now()=System.currentTimeMillis()/1000L
+            check(OwnerScheduleControl.eligible(account,chatId,expected,history,now()))
+            check(newAt==null || OwnerScheduleControl.validNewTime(expected,newAt,now()))
+            return withReadyRead { read,currentAccount ->
+                check(currentAccount==account && chatId in listedDestinations)
+                val initial=read.call(TdApi.GetChatScheduledMessages(chatId)) as? TdApi.Messages ?: error("SCHEDULE_LIST")
+                val message=initial.messages.singleOrNull{it.chatId==chatId && it.id==expected.messageId}
+                    ?: error("SCHEDULE_CHANGED")
+                val state=message.schedulingState as? TdApi.MessageSchedulingStateSendAtDate ?: error("SCHEDULE_CHANGED")
+                check(message.isOutgoing && message.sendingState==null && message.mediaAlbumId==0L &&
+                    message.forwardInfo==null && message.paidMessageStarCount==0L)
+                check(OwnerScheduleControl.same(expected,OwnerScheduledRow(message.id,state.sendDate,state.repeatPeriod)))
+                val properties=read.call(TdApi.GetMessageProperties(chatId,message.id)) as? TdApi.MessageProperties ?: error("SCHEDULE_PROPERTIES")
+                check(OwnerScheduleControl.eligible(account,chatId,expected,history,now()))
+                check(newAt==null || OwnerScheduleControl.validNewTime(expected,newAt,now()))
+                // Final exact-ID check immediately before mutation, not a local cached history claim.
+                val fresh=read.call(TdApi.GetMessage(chatId,message.id)) as? TdApi.Message ?: error("SCHEDULE_CHANGED")
+                val freshState=fresh.schedulingState as? TdApi.MessageSchedulingStateSendAtDate ?: error("SCHEDULE_CHANGED")
+                check(fresh.chatId==chatId && fresh.id==message.id && fresh.isOutgoing && fresh.sendingState==null &&
+                    fresh.mediaAlbumId==0L && fresh.forwardInfo==null && fresh.paidMessageStarCount==0L &&
+                    OwnerScheduleControl.same(expected,OwnerScheduledRow(fresh.id,freshState.sendDate,freshState.repeatPeriod)))
+                check(OwnerScheduleControl.eligible(account,chatId,expected,history,now()))
+                check(newAt==null || OwnerScheduleControl.validNewTime(expected,newAt,now()))
+                val command=if(newAt==null) {
+                    check(properties.canBeDeletedForAllUsers)
+                    TdApi.DeleteMessages(chatId,longArrayOf(message.id),true)
+                } else {
+                    check(properties.canEditSchedulingState)
+                    TdApi.EditMessageSchedulingState(chatId,message.id,TdApi.MessageSchedulingStateSendAtDate(newAt,0))
+                }
+                val ack=read.call(command)
+                if(ack !is TdApi.Ok) return@withReadyRead ScheduleControlOutcome.UNCONFIRMED
+                val after=read.call(TdApi.GetChatScheduledMessages(chatId)) as? TdApi.Messages
+                    ?: return@withReadyRead ScheduleControlOutcome.UNCONFIRMED
+                val updated=after.messages.filter{it.chatId==chatId && it.id==message.id}
+                if(newAt==null) {
+                    if(updated.isEmpty() && after.totalCount==after.messages.size) ScheduleControlOutcome.CANCEL_ACKNOWLEDGED
+                    else ScheduleControlOutcome.UNCONFIRMED
+                } else {
+                    val item=updated.singleOrNull()
+                    val next=item?.schedulingState as? TdApi.MessageSchedulingStateSendAtDate
+                    if(item?.isOutgoing==true && item.sendingState==null && next?.sendDate==newAt && next.repeatPeriod==0)
+                        ScheduleControlOutcome.UPDATED else ScheduleControlOutcome.UNCONFIRMED
+                }
+            }
+        } finally {posting=false}
+    }
     /** Owner-only acceptance action, one explicit text post to a channel owned by this account.
      * No batch, background, retry, group sends, paid messages or scheduling.
      */
