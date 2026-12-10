@@ -32,7 +32,9 @@ private object OwnerPilot {
         try { created.start() }
         catch(e:Exception) { session=null; snapshot=AuthSnapshot(AuthStage.BLOCKED,error="NATIVE_ERROR"); throw e }
     }
-    suspend fun parameters(id:Int,hash:String) { checkNotNull(session).parameters(id,hash) }
+    suspend fun parameters(id:Int,hash:String,rememberConfig:Boolean) { checkNotNull(session).parameters(id,hash,rememberConfig) }
+    suspend fun restoreParameters() = checkNotNull(session).restoreParameters()
+    fun configurationStatus() = session?.configurationStatus() ?: "NONE"
     fun phone(value:String) { checkNotNull(session).phone(value) }
     fun code(value:String) { checkNotNull(session).code(value) }
     fun password(value:String) { checkNotNull(session).password(value) }
@@ -57,10 +59,12 @@ private object OwnerPilot {
     val state=OwnerPilot.snapshot
     val lastClosure=OwnerPilot.lastClosure
     val scope=rememberCoroutineScope()
-    // No rememberSaveable, persistence, analytics or logging for any credential.
+    // No saved-state, analytics or logging; optional API configuration is encrypted after GetMe.
     var apiId by remember(state.stage){ mutableStateOf("") }
     var apiHash by remember(state.stage){ mutableStateOf("") }
     var input by remember(state.stage){ mutableStateOf("") }
+    var rememberConfig by remember(state.stage){ mutableStateOf(true) }
+    var noSavedConfig by remember(state.stage){ mutableStateOf(false) }
     var consent by remember{mutableStateOf(false)}
     var submitting by remember{mutableStateOf(false)}
     var error by remember(state.stage){mutableStateOf(false)}
@@ -94,12 +98,15 @@ private object OwnerPilot {
             } else Text(tr("Telegram-এর উত্তর অপেক্ষমাণ।","Awaiting Telegram response."))
         }
         AuthStage.PARAMETERS -> {
-            Text(tr("নিজের API তথ্য দিন। পুনরায় চালুর সময় আবার প্রয়োজন হতে পারে।","Enter your own API credentials. They may be required again after restart."))
+            Text(tr("আগে সংরক্ষণ করে থাকলে সেটি ব্যবহার করুন, নতুবা নিজের API তথ্য দিন।","Use saved API configuration if available, or enter your own credentials."))
+            OutlinedButton(enabled=enabled,onClick={submit{noSavedConfig=!OwnerPilot.restoreParameters()}},modifier=Modifier.fillMaxWidth()){Text(tr("সংরক্ষিত সংযোগ পুনরুদ্ধার","Restore saved connection"))}
+            if(noSavedConfig)Text(tr("সংরক্ষিত API তথ্য পাওয়া যায়নি।","No saved API configuration found."))
             OutlinedTextField(apiId,{apiId=it.filter(Char::isDigit).take(10)},label={Text("API ID")},singleLine=true,enabled=enabled,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
             OutlinedTextField(apiHash,{apiHash=it.take(32)},label={Text("API Hash")},singleLine=true,enabled=enabled,visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),modifier=Modifier.fillMaxWidth())
+            Row { Checkbox(checked=rememberConfig,onCheckedChange={rememberConfig=it},enabled=enabled); Text(tr("পরিচয় যাচাই হলে API তথ্য এই ফোনে এনক্রিপ্ট করে রাখুন।","Encrypt API configuration on this phone after identity verification.")) }
             Button(enabled=enabled&&(apiId.toIntOrNull()?:0)>0&&apiHash.matches(Regex("[0-9a-fA-F]{32}")),onClick={
-                val id=apiId.toInt();val hash=apiHash;apiId="";apiHash=""
-                submit{OwnerPilot.parameters(id,hash)}
+                val id=apiId.toInt();val hash=apiHash;val save=rememberConfig;apiId="";apiHash=""
+                submit{OwnerPilot.parameters(id,hash,save)}
             },modifier=Modifier.fillMaxWidth()){Text(tr("চালিয়ে যান","Continue"))}
         }
         AuthStage.PHONE,AuthStage.CODE,AuthStage.PASSWORD -> {
@@ -122,6 +129,10 @@ private object OwnerPilot {
         AuthStage.VERIFY_IDENTITY -> Text(tr("Telegram পরিচয় যাচাই হচ্ছে।","Verifying Telegram identity."))
         AuthStage.READY -> {
             Text(tr("Telegram পরিচয় যাচাই হয়েছে।","Telegram identity verified."),style=MaterialTheme.typography.titleLarge)
+            when(OwnerPilot.configurationStatus()) {
+                "SAVED" -> Text(tr("API তথ্য নিরাপদে সংরক্ষিত হয়েছে।","API configuration saved securely."))
+                "SAVE_FAILED" -> Text(tr("API তথ্য সংরক্ষণ করা যায়নি। বর্তমান লগইন আলাদাভাবে যাচাই হয়েছে।","API configuration save failed. Current login was verified separately."),color=MaterialTheme.colorScheme.error)
+            }
             Text(tr("পোস্টিং ও বাণিজ্যিক লাইসেন্স এই pilot-এ চালু নয়।","Posting and commercial licensing are not enabled in this pilot."))
             HorizontalDivider()
             Text(tr("গ্রুপ ও চ্যানেল","Groups & channels"),style=MaterialTheme.typography.titleMedium)

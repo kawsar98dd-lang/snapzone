@@ -22,9 +22,11 @@ internal class NativeVault(context: Context, scope: AccountScope? = null) {
         MessageDigest.getInstance("SHA-256").digest(scope.namespace().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
     private val blob = AtomicFile(File(root, "database-key.v1"))
     private val binding = AtomicFile(File(root, "account-id.v1"))
+    private val apiConfig = AtomicFile(File(root, "api-config.v1"))
     private val aad = (if (scope == null) "NAP/TDLIB/DBKEY/1" else "NAP/TDLIB/DBKEY/2/" + scope.namespace()).toByteArray(Charsets.UTF_8)
     private val scoped = scope != null
     private val identityAad = aad + "/IDENTITY".toByteArray(Charsets.UTF_8)
+    private val configAad = aad + "/API_CONFIG/1".toByteArray(Charsets.UTF_8)
     private fun store() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     private fun key(existing: Boolean): SecretKey {
         val ks = store()
@@ -87,6 +89,53 @@ internal class NativeVault(context: Context, scope: AccountScope? = null) {
         val stream = binding.startWrite()
         try { stream.write(data); binding.finishWrite(stream) } catch (e: Exception) { binding.failWrite(stream); throw e }
         finally { data.fill(0) }
+    }
+    private fun configExists() = apiConfig.baseFile.exists() || File(root,"api-config.v1.bak").exists()
+    fun savedApiConfig(): SavedApiConfig? = synchronized(lock) {
+        if (!configExists()) {
+            check(!File(root,"api-config.v1.new").exists()) { "STORAGE" }
+            return null
+        }
+        val id = checkNotNull(boundId()) { "STORAGE" }
+        check(blob.baseFile.exists() || File(root,"database-key.v1.bak").exists()) { "STORAGE" }
+        val bytes = apiConfig.openRead().use { input ->
+            val limit = ApiConfigCodec.SIZE+30
+            val result=java.io.ByteArrayOutputStream()
+            val buffer=ByteArray(128)
+            while(result.size()<limit) {
+                val count=input.read(buffer,0,minOf(buffer.size,limit-result.size()))
+                if(count<0) break
+                check(count>0) { "STORAGE" }
+                result.write(buffer,0,count)
+            }
+            result.toByteArray()
+        }
+        check(bytes.size==ApiConfigCodec.SIZE+29 && bytes[0]==1.toByte()) { "STORAGE" }
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE,key(true),GCMParameterSpec(128,bytes.copyOfRange(1,13)))
+        cipher.updateAAD(configAad)
+        val plain=cipher.doFinal(bytes.copyOfRange(13,bytes.size))
+        try { return ApiConfigCodec.decode(plain,id) } finally { plain.fill(0); bytes.fill(0) }
+    }
+    /** Call only after the provider returned a verified matching GetMe identity. */
+    fun saveApiConfig(config:SavedApiConfig,identity:Long):Unit = synchronized(lock) {
+        check(boundId()==identity && identity>0) { "STORAGE" }
+        check(blob.baseFile.exists() || File(root,"database-key.v1.bak").exists()) { "STORAGE" }
+        // Never overwrite an unreadable previous configuration.
+        if(configExists()) savedApiConfig()
+        else check(!File(root,"api-config.v1.new").exists()) { "STORAGE" }
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE,key(true)); cipher.updateAAD(configAad)
+        check(cipher.iv.size==12)
+        val plain=ApiConfigCodec.encode(config,identity)
+        val data=try { byteArrayOf(1)+cipher.iv+cipher.doFinal(plain) } finally { plain.fill(0) }
+        try {
+            val stream=apiConfig.startWrite()
+            try { stream.write(data); stream.fd.sync(); apiConfig.finishWrite(stream) }
+            catch(e:Exception) { apiConfig.failWrite(stream); throw e }
+            val actual=checkNotNull(savedApiConfig())
+            check(actual.apiId==config.apiId && actual.apiHash==config.apiHash) { "STORAGE" }
+        } finally { data.fill(0) }
     }
     companion object { private val lock = Any() }
 }

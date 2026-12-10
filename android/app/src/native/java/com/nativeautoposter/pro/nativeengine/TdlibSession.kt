@@ -27,6 +27,8 @@ internal class TdlibSession(private val context: Context, private val publish: (
     private var closeWatch: Runnable? = null
     private var logoutObserved = false
     private var closureKind = "NONE"
+    private var pendingConfig: SavedApiConfig? = null
+    private var configurationStatus = "NONE"
     private val vault = NativeVault(context)
     private var client: Client? = null
     private var nextResendAt = Long.MAX_VALUE
@@ -50,7 +52,7 @@ internal class TdlibSession(private val context: Context, private val publish: (
         // Explicit compile-time lock: enabling credentials requires a separately reviewed pilot commit.
         check(REAL_AUTH_ACCEPTED && context.packageName == "com.nativeautoposter.pro.pilot" && context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) { "PILOT_LOCKED" }
         check(client == null && owner == null)
-        gate.reset(); logoutObserved = false; closureKind = "NONE"; emit()
+        gate.reset(); logoutObserved = false; closureKind = "NONE"; pendingConfig=null; configurationStatus="NONE"; emit()
         configureLogging()
         owner = this
         val current = ++epoch
@@ -89,13 +91,14 @@ internal class TdlibSession(private val context: Context, private val publish: (
         if (stage == AuthStage.CLOSED) {
             closeWatch?.let { main.removeCallbacks(it) }; closeWatch = null
             closureKind = if (logoutObserved) "LOGOUT_STATE_AND_CLOSED" else "CLOSED_ONLY"
+            pendingConfig=null
             client = null; epoch++; tasks.cancel(); if(owner === this) owner = null
         }
         watchClosing()
         emit()
         if (gate.state.stage == AuthStage.VERIFY_IDENTITY) request(AuthAction.IDENTITY, TdApi.GetMe())
     }
-    suspend fun parameters(apiId: Int, apiHash: String) {
+    suspend fun parameters(apiId: Int, apiHash: String, rememberConfig:Boolean=false) {
         checkThread(); require(apiId > 0 && apiHash.matches(Regex("[0-9a-fA-F]{32}")))
         if (gate.state.stage != AuthStage.PARAMETERS || gate.state.busy) return
         val current = epoch
@@ -122,11 +125,22 @@ internal class TdlibSession(private val context: Context, private val publish: (
                 systemLanguageCode = "bn"
                 deviceModel = "Android"
                 systemVersion = Build.VERSION.RELEASE
-                applicationVersion = "11.1.1"
+                applicationVersion = "11.1.2"
             }
-            request(AuthAction.PARAMETERS, p)
+            pendingConfig=if(rememberConfig) SavedApiConfig(apiId,apiHash) else null
+            if(!request(AuthAction.PARAMETERS, p)) pendingConfig=null
         } finally { temporary?.fill(0) }
     }
+    suspend fun restoreParameters():Boolean {
+        checkThread()
+        check(gate.state.stage==AuthStage.PARAMETERS && !gate.state.busy)
+        val current=epoch
+        val config=withContext(Dispatchers.IO) { vault.savedApiConfig() } ?: return false
+        if(current!=epoch || gate.state.stage!=AuthStage.PARAMETERS || gate.state.busy) return false
+        parameters(config.apiId,config.apiHash,false)
+        return true
+    }
+    fun configurationStatus():String = configurationStatus
     fun phone(number: String) { checkThread(); require(number.matches(Regex("\\+[1-9][0-9]{6,14}"))); request(AuthAction.PHONE, TdApi.SetAuthenticationPhoneNumber(number, null)) }
     fun code(value: String) { checkThread(); require(value.length in 1..32); request(AuthAction.CODE, TdApi.CheckAuthenticationCode(value)) }
     fun password(value: String) { checkThread(); require(value.isNotEmpty() && value.length <= 256); request(AuthAction.PASSWORD, TdApi.CheckAuthenticationPassword(value)) }
@@ -135,7 +149,7 @@ internal class TdlibSession(private val context: Context, private val publish: (
         if (!canResend || android.os.SystemClock.elapsedRealtime() < nextResendAt) return
         if (request(AuthAction.RESEND, TdApi.ResendAuthenticationCode(null))) canResend = false
     }
-    fun close() { checkThread(); request(AuthAction.CLOSE, TdApi.Close()) }
+    fun close() { checkThread(); pendingConfig=null; request(AuthAction.CLOSE, TdApi.Close()) }
     fun logout() { checkThread(); request(AuthAction.LOGOUT, TdApi.LogOut()) }
     /** User-triggered single-account snapshot, not a full synchronized chat index.
      * Only bounded read queries, no message history, sending, joining or member enumeration.
@@ -194,13 +208,15 @@ internal class TdlibSession(private val context: Context, private val publish: (
         val ticket = gate.begin(action) ?: return false
         val current = epoch
         emit()
-        val timeout = Runnable { if (epoch == current) { gate.timeout(ticket); emit() } }
+        val timeout = Runnable { if (epoch == current && gate.isPending(ticket)) { pendingConfig=null; gate.timeout(ticket); emit() } }
         main.postDelayed(timeout, 45_000L)
         try {
             active.send(function) { value -> main.post {
                 if (epoch != current || !gate.isPending(ticket)) { main.removeCallbacks(timeout); return@post }
                 if (action == AuthAction.IDENTITY && value is TdApi.User) {
                     val id = value.id
+                    val config=pendingConfig
+                    pendingConfig=null
                     tasks.launch {
                         try {
                             val bound = withContext(Dispatchers.IO) {
@@ -208,8 +224,17 @@ internal class TdlibSession(private val context: Context, private val publish: (
                                 if (id > 0 && (existing == null || existing == id)) vault.bind(id)
                                 existing
                             }
-                            if (epoch == current && gate.isPending(ticket))
-                                gate.complete(ticket, identity = id, boundIdentity = bound)
+                            if (epoch == current && gate.isPending(ticket)) {
+                                if(id>0 && (bound==null || bound==id) && config!=null) {
+                                    configurationStatus=try {
+                                        withContext(Dispatchers.IO) { vault.saveApiConfig(config,id) }
+                                        "SAVED"
+                                    } catch(e:CancellationException) { throw e }
+                                    catch(_:Exception) { "SAVE_FAILED" }
+                                }
+                                if(epoch==current && gate.isPending(ticket))
+                                    gate.complete(ticket, identity = id, boundIdentity = bound)
+                            }
                         } catch (e: CancellationException) { throw e }
                         catch (_: Exception) {
                             if (epoch == current) gate.complete(ticket,error="STORAGE")
@@ -222,6 +247,7 @@ internal class TdlibSession(private val context: Context, private val publish: (
                 }
                 main.removeCallbacks(timeout)
                 if (value is TdApi.Error) {
+                    if(action==AuthAction.PARAMETERS) pendingConfig=null
                     gate.complete(ticket, error = when (value.code) { 429 -> "RATE_LIMIT"; in 500..599 -> "NETWORK"; else -> "REJECTED" })
                 } else if (action == AuthAction.IDENTITY) gate.complete(ticket, error = "NATIVE_ERROR")
                 else gate.complete(ticket, error = if (value is TdApi.Ok) null else "NATIVE_ERROR")
