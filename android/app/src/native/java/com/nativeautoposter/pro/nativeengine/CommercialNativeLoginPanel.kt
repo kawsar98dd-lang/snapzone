@@ -32,11 +32,30 @@ private class CommercialNativeSession(
     private var closed=false
     private var parameterStarted=false
     private var closeTimer:Runnable?=null
+    private var expiryTimer:Runnable?=null
+    private var ioInFlight=0
+    private var releasedOnce=false
+    private fun releaseIfFinished(){
+        if(!closed||ioInFlight!=0||releasedOnce)return
+        releasedOnce=true
+        CustomerLicenseOwner.disconnected(scope)
+        released()
+        jobs.cancel()
+    }
+    private fun trackIo(block:suspend ()->Unit){
+        ioInFlight++
+        jobs.launch {
+            try{block()}finally{ioInFlight--;releaseIfFinished()}
+        }
+    }
     private fun allowed()=!closed&&!stopping&&CustomerLicenseOwner.allows(scope)
     private fun emit()=publish(gate.state)
     fun start(){
         check(CommercialCandidateConfig.appConfig(context)!=null&&allowed())
         gate.reset();emit()
+        val remaining=CustomerLicenseOwner.remainingMillis(scope)
+        if(remaining<=0){closed=true;releaseIfFinished();return}
+        val expiry=Runnable{close()};expiryTimer=expiry;main.postDelayed(expiry,remaining)
         try{
             TdlibSession.configureLogging()
             client=Client.create({u->main.post{if(!closed)update(u)}},
@@ -60,8 +79,8 @@ private class CommercialNativeSession(
         }
         if(stage==AuthStage.CLOSED){
             closed=true;stopping=true;client=null;closeTimer?.let{main.removeCallbacks(it)}
-            gate.update(AuthStage.CLOSED);jobs.cancel()
-            CustomerLicenseOwner.disconnected(scope);emit();released();return
+            expiryTimer?.let{main.removeCallbacks(it)}
+            gate.update(AuthStage.CLOSED);CustomerLicenseOwner.disconnected(scope);emit();releaseIfFinished();return
         }
         if(stopping){if(stage==AuthStage.CLOSING){gate.update(stage);emit()};return}
         if(!allowed()){close();return}
@@ -75,18 +94,18 @@ private class CommercialNativeSession(
         }
     }
     private fun parameters(){
-        jobs.launch {
+        trackIo {
             var key:ByteArray?=null
             try{
-                key=withContext(Dispatchers.IO){
-                    val k=vault.databaseKey()
+                withContext(Dispatchers.IO){
+                    val k=vault.databaseKey();key=k
                     try{
                         check(vault.database.isDirectory||vault.database.mkdirs())
                         check(vault.files.isDirectory||vault.files.mkdirs())
                         k
                     }catch(e:Exception){k.fill(0);throw e}
                 }
-                if(!allowed()){close();return@launch}
+                if(!allowed()){close();return@trackIo}
                 val p=TdApi.SetTdlibParameters().apply {
                     useTestDc=false;databaseDirectory=vault.database.absolutePath;filesDirectory=vault.files.absolutePath
                     databaseEncryptionKey=checkNotNull(key);useFileDatabase=true;useChatInfoDatabase=true
@@ -116,7 +135,7 @@ private class CommercialNativeSession(
                 if(!allowed()){main.removeCallbacks(timeout);close();return@post}
                 if(action==AuthAction.IDENTITY&&result is TdApi.User){
                     val id=result.id
-                    jobs.launch {
+                    trackIo {
                         try{
                             val verified=CustomerLicenseOwner.verifyNativeIdentity(scope,id)
                             if(!stopping&&allowed()&&gate.isPending(ticket)){
@@ -124,7 +143,7 @@ private class CommercialNativeSession(
                                 else gate.complete(ticket,error="STORAGE")
                                 emit()
                                 if(!verified)close()
-                            }else close()
+                            }else {CustomerLicenseOwner.disconnected(scope);close()}
                         }catch(e:CancellationException){throw e}
                         catch(_:Exception){close()}
                         finally{main.removeCallbacks(timeout)}
@@ -143,6 +162,7 @@ private class CommercialNativeSession(
     fun close(){
         if(closed||stopping)return
         stopping=true
+        expiryTimer?.let{main.removeCallbacks(it)}
         CustomerLicenseOwner.disconnected(scope)
         gate.update(AuthStage.BLOCKED);emit()
         val active=client?:return

@@ -157,6 +157,12 @@ internal class CommercialLicenseClient(context:Context,private val origin:String
      * against session startup. No network or Keystore reads on the main thread. */
     fun eligibleSlots():List<AccountSlot> = registry?.eligibleSlots(SystemClock.elapsedRealtime())?:emptyList()
     fun canStart(scope:AccountScope):Boolean = registry?.canStart(scope,SystemClock.elapsedRealtime())==true
+    fun remainingMillis(scope:AccountScope):Long {
+        val r=registry?:return 0
+        val now=SystemClock.elapsedRealtime()
+        if(!r.canStart(scope,now))return 0
+        return (r.view(now)?.secondsRemaining?:0L)*1000L
+    }
     /** Native GetMe only, on IO. Binding and registry must match; vault mismatch fails closed.
      * No old owner catalog or legacy session is adopted. */
     fun verifyNativeIdentity(scope:AccountScope,id:Long):Boolean=synchronized(lock){
@@ -170,7 +176,9 @@ internal class CommercialLicenseClient(context:Context,private val origin:String
         if(!r.verifyIdentity(scope,id,SystemClock.elapsedRealtime()))return@synchronized false
         try{
             vault.bind(id)
-            r.canStart(scope,SystemClock.elapsedRealtime())
+            val allowed=r.canStart(scope,SystemClock.elapsedRealtime())
+            if(!allowed)r.disconnect(scope)
+            allowed
         }catch(e:Exception){r.disconnect(scope);throw e}
     }
     fun disconnect(scope:AccountScope){registry?.disconnect(scope)}

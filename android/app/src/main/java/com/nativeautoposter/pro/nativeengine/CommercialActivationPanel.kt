@@ -59,6 +59,7 @@ internal object CustomerLicenseOwner {
     var slots by mutableStateOf<List<AccountSlot>>(emptyList());private set
     fun allows(scope:AccountScope):Boolean =
         foreground&&!busy&&client?.canStart(scope)==true
+    fun remainingMillis(scope:AccountScope):Long = if(allows(scope))client?.remainingMillis(scope)?:0L else 0L
     suspend fun verifyNativeIdentity(scope:AccountScope,id:Long):Boolean {
         val c=client ?: return false
         return withContext(Dispatchers.IO){c.verifyNativeIdentity(scope,id)}
