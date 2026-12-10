@@ -38,7 +38,7 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
     private var listedDestinations: Set<Long> = emptySet()
     private var readBusy = false
     private var posting = false
-    private val attemptsThisConnection=mutableSetOf<UUID>()
+    private var attemptStartedThisConnection=false
     private val journal=OwnerPostJournal(context,slot)
     private data class SendReceipt(val oldId:Long,val state:OwnerPostState,val finalId:Long)
     private class SendWatch(val chat:Long,val scheduledAt:Int) {
@@ -203,6 +203,12 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
         if (!canResend || android.os.SystemClock.elapsedRealtime() < nextResendAt) return
         if (request(AuthAction.RESEND, TdApi.ResendAuthenticationCode(null))) canResend = false
     }
+    /** Background resource release only; never logs out or cancels scheduled messages. */
+    fun closeIfIdle():Boolean {
+        checkThread()
+        if(client==null || !OwnerIdlePolicy.mayClose(gate.state.stage,gate.state.busy,posting,readBusy,restoringConfig)) return false
+        return request(AuthAction.CLOSE,TdApi.Close())
+    }
     fun close() { checkThread(); check(!posting); pendingConfig=null; request(AuthAction.CLOSE, TdApi.Close()) }
     fun logout() { checkThread(); check(!posting); request(AuthAction.LOGOUT, TdApi.LogOut()) }
     /** User-triggered single-account snapshot, not a full synchronized chat index.
@@ -323,7 +329,7 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
         val account=checkNotNull(gate.state.accountId)
         check(gate.state.stage==AuthStage.READY && !gate.state.busy && !posting && !readBusy && sendWatch==null)
         // A new client must have been explicitly opened after the original attempt.
-        check(expected.attempt !in attemptsThisConnection)
+        check(!attemptStartedThisConnection)
         check(expected.accountId==account && confirmed)
         posting=true
         try {
@@ -436,8 +442,8 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
             fun valid()=epoch==current && client===active && gate.state.stage==AuthStage.READY &&
                 gate.state.accountId==account && !gate.state.busy
             check(valid())
+            attemptStartedThisConnection=true
             val record=withContext(NonCancellable+Dispatchers.IO){journal.begin(account,chatId,scheduledAt)}
-            attemptsThisConnection.add(record.attempt)
             // No retry after dispatch starts; local validation errors before dispatch are distinct.
             val watch=SendWatch(chatId,scheduledAt)
             var dispatchStarted=false

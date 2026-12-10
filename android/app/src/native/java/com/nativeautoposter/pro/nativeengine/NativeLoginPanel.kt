@@ -3,6 +3,8 @@ package com.nativeautoposter.pro.nativeengine
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -27,6 +29,12 @@ private object OwnerPilot {
     var snapshot by mutableStateOf(AuthSnapshot()); private set
     private var session: TdlibSession? = null
     private var catalog:OwnerSlotStore?=null
+    private val idleHandler=Handler(Looper.getMainLooper())
+    private val idleTask=Runnable { session?.closeIfIdle(); Unit }
+    fun foregroundChanged(foreground:Boolean,closeIdle:Boolean) {
+        idleHandler.removeCallbacks(idleTask)
+        if(!foreground && closeIdle)idleHandler.postDelayed(idleTask,OwnerIdlePolicy.GRACE_MS)
+    }
     var slots by mutableStateOf<List<UUID>>(emptyList()); private set
     var selected by mutableStateOf(OwnerSlotRules.LEGACY); private set
     suspend fun initialize(context:Context) {
@@ -79,6 +87,13 @@ private object OwnerPilot {
     fun canStart() = session==null
 }
 
+internal fun nativeOwnerForegroundChanged(context:Context,foreground:Boolean) {
+    if(!TdlibSession.REAL_AUTH_ACCEPTED || context.packageName!="com.nativeautoposter.pro.pilot" ||
+        context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE!=0) return
+    val enabled=context.getSharedPreferences("ui_settings",Context.MODE_PRIVATE).getBoolean("owner_close_idle",false)
+    OwnerPilot.foregroundChanged(foreground,enabled)
+}
+
 @Composable internal fun NativeLoginPanel(bn:Boolean) {
     val context=LocalContext.current
     val tr:(String,String)->String={b,e->if(bn)b else e}
@@ -93,6 +108,8 @@ private object OwnerPilot {
     val selected=OwnerPilot.selected
     val slots=OwnerPilot.slots
     val scope=rememberCoroutineScope()
+    val uiPrefs=context.getSharedPreferences("ui_settings",Context.MODE_PRIVATE)
+    var closeIdle by remember{mutableStateOf(uiPrefs.getBoolean("owner_close_idle",false))}
     // No saved-state, analytics or logging; optional API configuration is encrypted after GetMe.
     var apiId by remember(state.stage){ mutableStateOf("") }
     var apiHash by remember(state.stage){ mutableStateOf("") }
@@ -113,10 +130,11 @@ private object OwnerPilot {
     var dateText by remember(state.stage,state.accountId,checkedDestination?.chatId){mutableStateOf("")}
     val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){ uri:Uri? -> if(uri!=null)media=OwnerMediaInput(uri,OwnerMediaKind.PHOTO) }
     val videoPicker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){ uri:Uri? -> if(uri!=null)media=OwnerMediaInput(uri,OwnerMediaKind.VIDEO) }
-    val parsedDate=if(schedule)runCatching{
-        java.time.LocalDateTime.parse(dateText,java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm").withResolverStyle(java.time.format.ResolverStyle.STRICT))
-            .atZone(java.time.ZoneId.systemDefault()).toEpochSecond()
-    }.getOrNull() else 0L
+    val parsedDate=if(schedule)OwnerSchedulePlanner.parseOnce(dateText,java.time.ZoneId.systemDefault()) else 0L
+    var plannerTime by remember(state.stage,state.accountId,checkedDestination?.chatId){mutableStateOf("09:00")}
+    var plannerWeekday by remember(state.stage,state.accountId,checkedDestination?.chatId){mutableStateOf<java.time.DayOfWeek?>(null)}
+    var plannerOpen by remember(state.stage,state.accountId,checkedDestination?.chatId){mutableStateOf(false)}
+    var plannerInvalid by remember(state.stage,state.accountId,checkedDestination?.chatId){mutableStateOf(false)}
     var lastPost by remember(state.stage,state.accountId){mutableStateOf<OwnerPostRecord?>(null)}
     var journalReady by remember(state.stage,state.accountId){mutableStateOf(false)}
     var reviewTarget by remember(state.stage,state.accountId){mutableStateOf<OwnerPostRecord?>(null)}
@@ -173,6 +191,11 @@ private object OwnerPilot {
         }
         Text(tr("প্রথম অ্যাকাউন্ট যাচাইয়ের পর নতুন স্লট যোগ করুন। স্লট মানেই লগইন করা অ্যাকাউন্ট নয়।","Verify the first account before adding slots. A slot is not a signed-in account."),style=MaterialTheme.typography.bodySmall)
     }
+    Row {
+        Checkbox(checked=closeIdle,onCheckedChange={closeIdle=it;uiPrefs.edit().putBoolean("owner_close_idle",it).apply()})
+        Text(tr("Background-এ ২ মিনিট নিষ্ক্রিয় থাকলে সংযোগ বন্ধ করুন (ঐচ্ছিক)।","Optionally disconnect an idle client after 2 minutes in background."))
+    }
+    if(closeIdle)Text(tr("চলমান কাজ বা authentication বন্ধ হবে না। ফিরে এলে আবার সংযোগ খুলতে হতে পারে; Telegram-এ গৃহীত schedule বাতিল হবে না।","Active operations and authentication are not interrupted. Reconnect when returning; accepted Telegram schedules are not cancelled."),style=MaterialTheme.typography.bodySmall)
     Text(tr("এটি বিক্রির জন্য প্রস্তুত নয়। OTP ও 2FA শুধু এই ফোনে দিন; কখনো কারও কাছে পাঠাবেন না।","Not ready for sale. Enter OTP and 2FA only on this phone; never share them."))
     Text(tr("ব্যক্তিগত পরীক্ষার জন্য স্ক্রিনশট চালু। ছবি শেয়ারের আগে OTP, API hash, 2FA ও ব্যক্তিগত তথ্য ঢেকে দিন।","Screenshots enabled for private troubleshooting. Redact OTP, API hash, 2FA and private information before sharing."),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
     if(lastClosure=="LOGOUT_STATE_AND_CLOSED") Text(tr("Telegram logout state ও Closed নিশ্চিত হয়েছে। Telegram Settings → Devices থেকে session বাতিল হয়েছে কি না যাচাই করুন।","Telegram reported logout state and Closed. Confirm session removal in Telegram Settings → Devices."))
@@ -351,10 +374,7 @@ private object OwnerPilot {
                     })
                 }
                 controlTarget?.let { target ->
-                    val newAt=if(controlCancel)null else runCatching{
-                        java.time.LocalDateTime.parse(controlTime,java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm").withResolverStyle(java.time.format.ResolverStyle.STRICT))
-                            .atZone(java.time.ZoneId.systemDefault()).toEpochSecond()
-                    }.getOrNull()
+                    val newAt=if(controlCancel)null else OwnerSchedulePlanner.parseOnce(controlTime,java.time.ZoneId.systemDefault())
                     val valid=controlCancel || (newAt!=null && newAt in 1..Int.MAX_VALUE.toLong() &&
                         OwnerScheduleControl.validNewTime(target,newAt.toInt(),System.currentTimeMillis()/1000L))
                     AlertDialog(onDismissRequest={controlTarget=null},
@@ -381,6 +401,28 @@ private object OwnerPilot {
                 if(schedule) {
                     OutlinedTextField(dateText,{dateText=it.take(16)},label={Text("YYYY-MM-DD HH:MM")},singleLine=true,enabled=enabled,modifier=Modifier.fillMaxWidth())
                     Text(tr("ফোনের স্থানীয় সময় · ৫ মিনিট থেকে ৭ দিনের মধ্যে।","Phone local time · 5 minutes to 7 days ahead."))
+                    Text(tr("পরবর্তী Daily/Weekly সময় বেছে নিন (একটি schedule মাত্র)।","Choose the next daily/weekly time (one schedule only)."),style=MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(plannerTime,{plannerTime=it.take(5);plannerInvalid=false},label={Text("HH:MM")},singleLine=true,enabled=enabled)
+                    Box {
+                        TextButton(enabled=enabled,onClick={plannerOpen=true}) {
+                            Text(plannerWeekday?.getDisplayName(java.time.format.TextStyle.FULL,if(bn)java.util.Locale.forLanguageTag("bn-BD")else java.util.Locale.ENGLISH)?:tr("প্রতিদিন","Daily"))
+                        }
+                        DropdownMenu(expanded=plannerOpen,onDismissRequest={plannerOpen=false}) {
+                            DropdownMenuItem(text={Text(tr("প্রতিদিন","Daily"))},onClick={plannerWeekday=null;plannerOpen=false;plannerInvalid=false})
+                            java.time.DayOfWeek.values().forEach { day ->
+                                DropdownMenuItem(text={Text(day.getDisplayName(java.time.format.TextStyle.FULL,if(bn)java.util.Locale.forLanguageTag("bn-BD")else java.util.Locale.ENGLISH))},
+                                    onClick={plannerWeekday=day;plannerOpen=false;plannerInvalid=false})
+                            }
+                        }
+                    }
+                    OutlinedButton(enabled=enabled,onClick={
+                        val zone=java.time.ZoneId.systemDefault()
+                        val next=OwnerSchedulePlanner.next(plannerTime,plannerWeekday,System.currentTimeMillis()/1000L,zone)
+                        plannerInvalid=next==null
+                        if(next!=null)dateText=OwnerSchedulePlanner.display(next,zone)
+                    }){Text(tr("পরবর্তী সময় বসান","Fill next occurrence"))}
+                    if(plannerInvalid)Text(tr("এই সময়সীমায় দ্ব্যর্থহীন বৈধ সময় পাওয়া যায়নি।","No unambiguous valid time in the allowed window."),color=MaterialTheme.colorScheme.error)
+                    Text(tr("এটি calendar সহায়তা। নিজে নিশ্চিত না করলে schedule তৈরি হবে না; স্বয়ংক্রিয় repeat নয়।","Calendar assistance only. Nothing is scheduled without confirmation; no automatic repeat."),style=MaterialTheme.typography.bodySmall)
                 }
                 val permitted=when(media?.kind){null->destination.assessment.content.text;OwnerMediaKind.PHOTO->destination.assessment.content.photo;OwnerMediaKind.VIDEO->destination.assessment.content.video}
                 val textValid=if(media==null)OwnerPostRules.validText(postText)else postText.length<=1024

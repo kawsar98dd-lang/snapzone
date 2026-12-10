@@ -36,6 +36,14 @@ class MainActivity:ComponentActivity(){
         if(secure && !captureAll) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
+    override fun onStart(){
+        super.onStart()
+        com.nativeautoposter.pro.nativeengine.nativeOwnerForegroundChanged(this,true)
+    }
+    override fun onStop(){
+        super.onStop()
+        if(!isChangingConfigurations)com.nativeautoposter.pro.nativeengine.nativeOwnerForegroundChanged(this,false)
+    }
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
         secureWindow(true)
