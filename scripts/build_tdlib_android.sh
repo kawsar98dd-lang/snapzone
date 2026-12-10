@@ -6,7 +6,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 ndk=28.2.13676358
 cmake=3.22.1
 td=13dc0eb1222c037858df722cb0141ec436bb23b2
-ssl=67b5686b4419b4cb8caa502711c41815f5279751
+ssl=938b2b47eb2a7c2d12fd0f23aa14b560249883ca
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export CMAKE_BUILD_PARALLEL_LEVEL=2
@@ -26,7 +26,7 @@ for abi in arm64-v8a x86_64; do
     mkdir "$work/build-$abi"
     (
         cd "$work/build-$abi"
-        "$work/openssl/Configure" "$target" no-shared no-tests -D__ANDROID_API__=26 --prefix="$work/ssl/$abi" --libdir=lib
+        "$work/openssl/Configure" "$target" no-shared no-tests -U__ANDROID_API__ -D__ANDROID_API__=26 --prefix="$work/ssl/$abi" --libdir=lib
         make -j2 build_libs
         make install_dev
     )
@@ -37,6 +37,7 @@ done
     bash build-tdlib.sh "$ANDROID_HOME" "$ndk" "$work/ssl" c++_static Java 26 "arm64-v8a x86_64"
 )
 out="$root/android/app/generated/tdlib"
+rm -rf "$out.new"
 mkdir -p "$out.new"
 cp -r "$work/td/example/android/tdlib/java" "$out.new/"
 mkdir -p "$out.new/libs"

@@ -1,9 +1,10 @@
 name: Native Foundation CI
 on:
   push:
-    paths: ['android/**', 'scripts/build_tdlib_android.sh', 'scripts/verify_tdlib_apk.py', '.github/workflows/native-foundation.yml']
+    branches: ['main']
+    paths: ['android/**', 'scripts/**', 'tests/**', 'edge-api/**', 'worker-engine/**', '.github/workflows/native-foundation.yml']
   pull_request:
-    paths: ['android/**', 'scripts/build_tdlib_android.sh', 'scripts/verify_tdlib_apk.py', '.github/workflows/native-foundation.yml']
+    paths: ['android/**', 'scripts/**', 'tests/**', 'edge-api/**', 'worker-engine/**', '.github/workflows/native-foundation.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,10 +31,18 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-      - name: Native compile and lint (no real credentials)
+      - name: Native compile and unit tests (no real credentials)
+        id: native_compile
         working-directory: android
-        run: gradle -PnativeTdlib=true :app:assembleDebug :app:lintDebug :app:lintRelease :app:testDebugUnitTest :app:assembleDebugAndroidTest --no-daemon
+        run: gradle -PnativeTdlib=true :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest --no-daemon
+      - name: Native lint (full checks, larger generated-source limit)
+        if: ${{ !cancelled() && steps.native_compile.outcome == 'success' }}
+        working-directory: android
+        env:
+          JAVA_TOOL_OPTIONS: '-Didea.max.intellisense.filesize=32768 -Didea.max.content.load.filesize=32768'
+        run: gradle -PnativeTdlib=true :app:lintDebug :app:lintRelease --continue --no-daemon
       - name: Verify ABI and ELF/APK page size
+        if: ${{ !cancelled() && steps.native_compile.outcome == 'success' }}
         run: |
           set -euo pipefail
           apk=$(find android/app/build/outputs/apk/debug -name '*.apk' -type f)
@@ -41,17 +50,35 @@ jobs:
           python3 scripts/verify_tdlib_apk.py "$apk"
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 "$apk"
       - name: Enable KVM
+        id: kvm
+        if: ${{ !cancelled() && steps.native_compile.outcome == 'success' }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        if: ${{ !cancelled() && steps.kvm.outcome == 'success' }}
         with:
           api-level: 35
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: cd android && gradle -PnativeTdlib=true :app:connectedDebugAndroidTest --no-daemon
+          script: test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 4096 && cd android && gradle -PnativeTdlib=true :app:connectedDebugAndroidTest --no-daemon
+      - uses: reactivecircus/android-emulator-runner@v2
+        if: ${{ !cancelled() && steps.kvm.outcome == 'success' }}
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis_ps16k
+          disable-animations: true
+          script: test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 16384 && cd android && gradle -PnativeTdlib=true :app:connectedDebugAndroidTest --no-daemon
+      - name: Android runtime dependency inventory and OSV scan
+        if: ${{ !cancelled() && steps.native_compile.outcome == 'success' }}
+        run: |
+          cd android
+          gradle -PnativeTdlib=true :app:nativeDependencyInventory --no-daemon
+          cd ..
+          python3 scripts/audit_maven_runtime.py android/app/build/reports/security/maven-runtime.tsv android/app/build/reports/security/maven-osv.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -61,4 +88,32 @@ jobs:
             android/app/generated/tdlib/SHA256SUMS.txt
             android/app/generated/tdlib/*LICENSE.txt
             android/app/build/reports/
+            android/app/build/outputs/androidTest-results/
           if-no-files-found: warn
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare audit output
+        run: mkdir -p audit-evidence
+      - name: Node dependency audit (including dev dependencies)
+        working-directory: edge-api
+        run: npm audit --json > ../audit-evidence/npm-audit.json
+      - name: Python dependency audit (including transitive dependencies)
+        if: ${{ !cancelled() }}
+        run: |
+          python -m pip install pip-audit==2.9.0
+          python -m pip_audit --strict -r worker-engine/requirements-personal.txt --format json --output audit-evidence/python-audit.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-audit-evidence
+          path: audit-evidence/
+          if-no-files-found: error

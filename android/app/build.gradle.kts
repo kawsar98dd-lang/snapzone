@@ -1,4 +1,5 @@
 import java.security.MessageDigest
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 val nativeTdlib = providers.gradleProperty("nativeTdlib").orNull == "true"
 val tdlibRoot = layout.projectDirectory.dir("generated/tdlib")
@@ -7,7 +8,7 @@ if (nativeTdlib) {
         check(tdlibRoot.file(it).asFile.isFile) { "Native TDLib artifact missing: $it. Run scripts/build_tdlib_android.sh." }
     }
     val provenance = tdlibRoot.file("PROVENANCE.txt").asFile.readLines()
-    check("TDLib=13dc0eb1222c037858df722cb0141ec436bb23b2" in provenance && "OpenSSL=67b5686b4419b4cb8caa502711c41815f5279751" in provenance)
+    check("TDLib=13dc0eb1222c037858df722cb0141ec436bb23b2" in provenance && "OpenSSL=938b2b47eb2a7c2d12fd0f23aa14b560249883ca" in provenance)
     val hashes = tdlibRoot.file("SHA256SUMS.txt").asFile.readLines().associate { it.substringAfter("  ") to it.substringBefore("  ") }
     val generated = listOf("java/org/drinkless/tdlib/Client.java", "java/org/drinkless/tdlib/TdApi.java", "libs/arm64-v8a/libtdjni.so", "libs/x86_64/libtdjni.so")
     generated.forEach { path ->
@@ -21,6 +22,7 @@ if (nativeTdlib) {
 }
 android {
     if (nativeTdlib) {
+        ndkVersion = "28.2.13676358"
         sourceSets.getByName("main").java.srcDirs("src/native/java", tdlibRoot.dir("java"))
         sourceSets.getByName("main").jniLibs.srcDir(tdlibRoot.dir("libs"))
         sourceSets.getByName("androidTest").java.srcDir("src/nativeAndroidTest/java")
@@ -30,6 +32,7 @@ android {
     compileSdk = 35
     buildToolsVersion = "35.0.0"
     defaultConfig { applicationId = "com.nativeautoposter.pro"; minSdk = 26; targetSdk = 35; versionCode = 27; versionName = "11.0.0-native-foundation-dev"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
+    lint { abortOnError = true; textReport = true; xmlReport = true }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
@@ -68,4 +71,18 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.ui:ui")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
+}
+
+/** Resolved Maven runtime coordinates, not merely declared direct dependencies. */
+tasks.register("nativeDependencyInventory") {
+    val report = layout.buildDirectory.file("reports/security/maven-runtime.tsv")
+    outputs.file(report)
+    outputs.upToDateWhen { false }
+    doLast {
+        val coordinates = listOf("debugRuntimeClasspath", "releaseRuntimeClasspath")
+            .flatMap { name -> configurations.getByName(name).incoming.resolutionResult.allComponents.mapNotNull { it.id as? ModuleComponentIdentifier } }
+            .map { "${it.group}:${it.module}\t${it.version}" }.distinct().sorted()
+        check(coordinates.isNotEmpty()) { "No resolved runtime dependencies" }
+        report.get().asFile.apply { parentFile.mkdirs(); writeText(coordinates.joinToString("\n", postfix = "\n")) }
+    }
 }
