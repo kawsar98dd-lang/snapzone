@@ -476,7 +476,7 @@ internal fun nativeOwnerForegroundChanged(context:Context,foreground:Boolean) {
                 Text(tr("এই Telegram পরিচয় অন্য স্লটে আছে অথবা এই স্লটের আগের পরিচয়ের সাথে মেলে না। নতুন সংযোগ ব্যবহার করা যাবে না।","This Telegram identity is already assigned elsewhere or differs from this slot's identity. This connection cannot be used."))
                 OutlinedButton(enabled=enabled,onClick={confirmLogout=true}){Text(tr("এই সংযোগ লগআউট","Log out this connection"))}
             }
-            if(OwnerPilot.canStart()) TextButton(enabled=enabled&&consent&&slots.isNotEmpty(),onClick={submit{OwnerPilot.start(context)}}){Text(tr("পুনরায় সংযোগ","Reconnect"))}
+            if(OwnerPilot.canStart()) TextButton(enabled=enabled&&consent&&slots.isNotEmpty(),onClick={submit{OwnerPilot.start(context,restoreSaved)}}){Text(tr("পুনরায় সংযোগ","Reconnect"))}
         }
         AuthStage.CLOSING -> Text(tr("Telegram সংযোগ বন্ধ হওয়ার অপেক্ষায়।","Waiting for Telegram to close the connection."))
     }
