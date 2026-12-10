@@ -166,4 +166,31 @@ class LicenseVerifierTest {
         assertTrue(gate.eligibleSlots(61_000).isEmpty())
         gate.invalidate();assertTrue(gate.eligibleSlots(2000).isEmpty())
     }
+
+    @Test fun operationRequiresEveryFeatureAndFreshIdentity(){
+        val r=AccountRegistry(binding.customer,binding.license)
+        val gate=LicensedRegistry(r,binding)
+        assertTrue(gate.accept(verify(token(payload(mask=5)))!!,2000))
+        val slot=gate.reserve(2000)!!.scope
+        assertFalse(gate.permitsOperation(slot,CommercialOperation.ONCE_TEXT,2000))
+        assertTrue(gate.verifyIdentity(slot,99,2000))
+        assertTrue(gate.permitsOperation(slot,CommercialOperation.TEXT,2000))
+        assertTrue(gate.permitsOperation(slot,CommercialOperation.ONCE_TEXT,2000))
+        assertFalse(gate.permitsOperation(slot,CommercialOperation.PHOTO,2000))
+        assertFalse(gate.permitsOperation(slot,CommercialOperation.ONCE_VIDEO,2000))
+        assertTrue(gate.accept(verify(token(payload(revision=2,mask=2)))!!,2000))
+        assertTrue(gate.permitsOperation(slot,CommercialOperation.PHOTO,2000))
+        assertFalse(gate.permitsOperation(slot,CommercialOperation.ONCE_PHOTO,2000))
+        assertFalse(gate.permitsOperation(slot,CommercialOperation.TEXT,2000))
+        assertFalse(gate.permitsOperation(slot,CommercialOperation.PHOTO,61000))
+        gate.disconnect(slot)
+        assertFalse(gate.permitsOperation(slot,CommercialOperation.PHOTO,2000))
+    }
+    @Test fun operationMasksExhaustive(){
+        for(mask in 0..31)for(op in CommercialOperation.entries){
+            val expected=op.features.fold(0){a,f->a or f.bit}
+            assertEquals((mask and expected)==expected,CommercialOperationRules.allows(mask,op))
+        }
+        assertFalse(CommercialOperationRules.allows(32,CommercialOperation.TEXT))
+    }
 }

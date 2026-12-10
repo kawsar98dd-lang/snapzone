@@ -182,6 +182,9 @@ internal class CommercialLicenseClient(context:Context,private val origin:String
         }catch(e:Exception){r.disconnect(scope);throw e}
     }
     fun disconnect(scope:AccountScope){registry?.disconnect(scope)}
+    /** Future dispatch authorization only. No provider send or schedule is implemented. */
+    fun permitsOperation(scope:AccountScope,operation:CommercialOperation):Boolean =
+        registry?.permitsOperation(scope,operation,SystemClock.elapsedRealtime())==true
     // No customer posting, scheduling or group operations exposed by this batch.
     companion object{private val lock=Any()}
 }

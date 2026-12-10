@@ -59,6 +59,8 @@ internal object CustomerLicenseOwner {
     var slots by mutableStateOf<List<AccountSlot>>(emptyList());private set
     fun allows(scope:AccountScope):Boolean =
         foreground&&!busy&&client?.canStart(scope)==true
+    fun permitsOperation(scope:AccountScope,operation:CommercialOperation):Boolean =
+        foreground&&!busy&&client?.permitsOperation(scope,operation)==true
     fun remainingMillis(scope:AccountScope):Long = if(allows(scope))client?.remainingMillis(scope)?:0L else 0L
     suspend fun verifyNativeIdentity(scope:AccountScope,id:Long):Boolean {
         val c=client ?: return false
@@ -99,11 +101,12 @@ internal object CustomerLicenseOwner {
         }
     }
     fun activate(code:String){
-        if(status?.phase!=EnrollmentPhase.NEW||!CommercialDeviceProof.validCode(code))return
+        if(status?.phase!=EnrollmentPhase.NEW||cooldown()>0||!CommercialDeviceProof.validCode(code))return
         runAction(true){ c->
             withContext(Dispatchers.IO){c.activate(code)}
             statusRead(c)
             if(foreground){
+                lastAttempt=SystemClock.elapsedRealtime()
                 val ok=withContext(Dispatchers.IO){c.renew()}
                 statusRead(c);notice=if(ok)"VERIFIED" else "FAILED"
             }
@@ -115,6 +118,7 @@ internal object CustomerLicenseOwner {
             withContext(Dispatchers.IO){c.recover()}
             statusRead(c)
             if(foreground){
+                lastAttempt=SystemClock.elapsedRealtime()
                 val ok=withContext(Dispatchers.IO){c.renew()}
                 statusRead(c);notice=if(ok)"VERIFIED" else "FAILED"
             }

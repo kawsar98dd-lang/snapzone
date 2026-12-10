@@ -1,7 +1,7 @@
 name: Native Foundation CI
 on:
   push:
-    branches: ['main']
+    branches: ['main', 'verification/v11-commercial-native-audit']
     paths: ['android/**', 'scripts/**', 'tests/**', 'edge-api/**', 'worker-engine/**', '.github/workflows/native-foundation.yml']
   pull_request:
     paths: ['android/**', 'scripts/**', 'tests/**', 'edge-api/**', 'worker-engine/**', '.github/workflows/native-foundation.yml']
@@ -37,13 +37,13 @@ jobs:
       - name: Native compile and unit tests (no real credentials)
         id: native_compile
         working-directory: android
-        run: gradle -PnativeTdlib=true -PownerLivePilot=true :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest :app:assembleOwnerPilot --no-daemon
+        run: gradle -PnativeTdlib=true -PownerLivePilot=true :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest :app:assembleOwnerPilot :app:assembleCustomerCandidate --no-daemon
       - name: Native lint (full checks, larger generated-source limit)
         if: ${{ !cancelled() && steps.native_compile.outcome == 'success' }}
         working-directory: android
         env:
           JAVA_TOOL_OPTIONS: '-Didea.max.intellisense.filesize=32768 -Didea.max.content.load.filesize=32768'
-        run: gradle -PnativeTdlib=true -PownerLivePilot=true :app:lintDebug :app:lintRelease :app:lintOwnerPilot --continue --no-daemon
+        run: gradle -PnativeTdlib=true -PownerLivePilot=true :app:lintDebug :app:lintRelease :app:lintOwnerPilot :app:lintCustomerCandidate --continue --no-daemon
       - name: Verify ABI and ELF/APK page size
         if: ${{ !cancelled() && steps.native_compile.outcome == 'success' }}
         run: |
@@ -66,6 +66,21 @@ jobs:
           grep -F "package: name='com.nativeautoposter.pro.pilot'" "$report"
           if grep -q '^application-debuggable' "$report"; then exit 1; fi
           python3 scripts/verify_tdlib_apk.py "${apks[0]}"
+      - name: Verify unsigned customer candidate package (metadata only)
+        if: ${{ !cancelled() && steps.native_compile.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(android/app/build/outputs/apk/customerCandidate/*-unsigned.apk)
+          test "${#apks[@]}" = 1
+          mkdir -p android/app/build/reports/security/customer-candidate
+          report=android/app/build/reports/security/customer-candidate/badging.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "${apks[0]}" > "$report"
+          grep -F "package: name='com.nativeautoposter.pro.customer'" "$report"
+          if grep -q '^application-debuggable' "$report"; then exit 1; fi
+          python3 scripts/verify_tdlib_apk.py "${apks[0]}"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 "${apks[0]}"
       - name: Enable KVM
         id: kvm
         if: ${{ !cancelled() && steps.native_compile.outcome == 'success' }}

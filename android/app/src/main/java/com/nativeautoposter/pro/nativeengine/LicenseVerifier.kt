@@ -166,6 +166,11 @@ internal class LicensedRegistry(private val registry: AccountRegistry, private v
         val now = active.trustedNow(elapsed) ?: return false
         return registry.verifyIdentity(scope,id,now)
     }
+    @Synchronized fun permitsOperation(scope:AccountScope,operation:CommercialOperation,elapsed:Long):Boolean {
+        val active=lease ?: return false
+        val now=active.trustedNow(elapsed) ?: return false
+        return active.enabled&&CommercialOperationRules.allows(active.featureMask,operation)&&registry.canOperate(scope,now)
+    }
     @Synchronized fun permits(scope: AccountScope, feature: PostingFeature, elapsed: Long): Boolean {
         val active = lease ?: return false
         val now = active.trustedNow(elapsed) ?: return false

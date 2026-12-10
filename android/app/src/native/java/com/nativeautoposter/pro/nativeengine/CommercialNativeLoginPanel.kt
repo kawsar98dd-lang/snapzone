@@ -51,7 +51,7 @@ private class CommercialNativeSession(
     private fun allowed()=!closed&&!stopping&&CustomerLicenseOwner.allows(scope)
     private fun emit()=publish(gate.state)
     fun start(){
-        check(CommercialCandidateConfig.appConfig(context)!=null&&allowed())
+        if(CommercialCandidateConfig.appConfig(context)==null||!allowed()){closed=true;releaseIfFinished();return}
         gate.reset();emit()
         val remaining=CustomerLicenseOwner.remainingMillis(scope)
         if(remaining<=0){closed=true;releaseIfFinished();return}
@@ -62,7 +62,7 @@ private class CommercialNativeSession(
                 {main.post{if(!closed)close()}},{main.post{if(!closed)close()}})
         }catch(_:Exception){
             // Do not release the process owner on ambiguous Client.create failure.
-            stopping=true;gate.update(AuthStage.BLOCKED);emit()
+            stopping=true;expiryTimer?.let{main.removeCallbacks(it)};gate.update(AuthStage.BLOCKED);emit()
         }
     }
     private fun update(value:TdApi.Object){
@@ -219,6 +219,7 @@ internal fun nativeCommercialStop(){CommercialNativeOwner.close()}
         return
     }
     // Recheck when the foreground lease status is refreshed. Network or app stop also closes.
+    // No commercial provider operations are enabled by this audit.
     LaunchedEffect(session,CustomerLicenseOwner.status,CustomerLicenseOwner.busy){
         if(!CustomerLicenseOwner.allows(session.scope))CommercialNativeOwner.close()
     }
