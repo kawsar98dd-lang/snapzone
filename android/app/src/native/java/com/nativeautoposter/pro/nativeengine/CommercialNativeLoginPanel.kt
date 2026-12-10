@@ -13,12 +13,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
+import kotlin.coroutines.resume
 import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
 
 /** Login-only commercial adapter. One native client per process, quarantine on
  * ambiguous creation/closure. Only direct explicit user authentication.
- * No owner catalog, message sending, chat discovery, auto resend, or background login. */
+ * No owner catalog, public discovery, bulk sending, auto resend, or background login.
+ * Single owned-channel text path is separately release-locked. */
 private class CommercialNativeSession(
     private val context:Context,val scope:AccountScope,private val config:SavedApiConfig,
     private val publish:(AuthSnapshot)->Unit,private val released:()->Unit
@@ -31,6 +33,147 @@ private class CommercialNativeSession(
     private var stopping=false
     private var closed=false
     private var parameterStarted=false
+    private val journal=OwnerPostJournal(context,scope.slot)
+    var channelRows by mutableStateOf<List<LiveChatRow>>(emptyList());private set
+    var destination by mutableStateOf<LiveDestinationPermission?>(null);private set
+    var lastRecord by mutableStateOf<OwnerPostRecord?>(null);private set
+    var operationBusy by mutableStateOf(false);private set
+    var operationNotice by mutableStateOf("");private set
+    private var listedIds:Set<Long> = emptySet()
+    private data class Receipt(val oldId:Long,val state:OwnerPostState,val id:Long)
+    private class Watch(val chat:Long,val at:Int){
+        var temporary:Long?=null
+        val early=LinkedHashMap<Long,Receipt>()
+        val done=CompletableDeferred<Receipt>()
+        fun add(r:Receipt){
+            if(temporary==r.oldId)done.complete(r)
+            else if(temporary==null&&early.size<16)early[r.oldId]=r
+        }
+        fun match(id:Long){temporary=id;early[id]?.let{done.complete(it)};early.clear()}
+    }
+    private var watch:Watch?=null
+    private fun scheduleMatches(m:TdApi.Message,at:Int):Boolean {
+        val s=m.schedulingState
+        return if(at==0)s==null else s is TdApi.MessageSchedulingStateSendAtDate&&s.sendDate==at&&s.repeatPeriod==0
+    }
+    private fun ready(account:Long):Boolean =
+        allowed()&&gate.state.stage==AuthStage.READY&&!gate.state.busy&&gate.state.accountId==account
+    private suspend fun provider(account:Long,f:TdApi.Function<*>):TdApi.Object {
+        check(ready(account))
+        val active=checkNotNull(client)
+        val result=withTimeout(10_000L){
+            suspendCancellableCoroutine<TdApi.Object>{c->active.send(f){r->if(c.isActive)c.resume(r)}}
+        }
+        check(ready(account)&&client===active)
+        if(result is TdApi.Error&&result.code==429){close();error("RATE_LIMIT")}
+        return result
+    }
+    private fun perform(block:suspend (Long)->Unit){
+        val account=gate.state.accountId?:return
+        if(!ready(account)||operationBusy)return
+        operationBusy=true;operationNotice=""
+        trackIo {
+            try{block(account)}
+            catch(e:CancellationException){throw e}
+            catch(_:Exception){operationNotice="UNCONFIRMED";destination=null}
+            finally{operationBusy=false}
+        }
+    }
+    /** Explicit local chat search only. No public search, membership enumeration or join. */
+    fun findChannels(query:String){
+        if(!LiveChatRules.validSearch(query))return
+        perform { account->
+            channelRows=emptyList();listedIds=emptySet();destination=null
+            val result=withTimeout(60_000L){
+                val list=provider(account,TdApi.SearchChats(query.trim(),null,LiveChatRules.LIMIT)) as? TdApi.Chats?:error("CHAT_LIST")
+                val rows=mutableListOf<LiveChatRow>()
+                for(id in LiveChatRules.boundedIds(list.chatIds)){
+                    val chat=provider(account,TdApi.GetChat(id)) as? TdApi.Chat?:continue
+                    val type=chat.type as? TdApi.ChatTypeSupergroup?:continue
+                    if(chat.id==id&&type.isChannel)rows.add(LiveChatRow(id,LiveChatRules.title(chat.title),LiveChatKind.CHANNEL))
+                }
+                rows.toList()
+            }
+            check(ready(account));channelRows=result;listedIds=result.map{it.id}.toSet()
+        }
+    }
+    private suspend fun freshOwnership(account:Long,chatId:Long):LiveDestinationPermission {
+        check(chatId in listedIds)
+        fun denied()=LiveDestinationPermission(chatId,account,DestinationAssessment(DestinationPermissionState.UNKNOWN))
+        val chat=provider(account,TdApi.GetChat(chatId)) as? TdApi.Chat?:return denied()
+        val type=chat.type as? TdApi.ChatTypeSupergroup?:return denied()
+        if(chat.id!=chatId||!type.isChannel)return denied()
+        val group=provider(account,TdApi.GetSupergroup(type.supergroupId)) as? TdApi.Supergroup?:return denied()
+        if(group.id!=type.supergroupId||!group.isChannel||group.isForum||group.isDirectMessagesGroup||
+            group.isBroadcastGroup||group.paidMessageStarCount!=0L||group.restrictionInfo!=null)return denied()
+        val member=provider(account,TdApi.GetChatMember(chatId,TdApi.MessageSenderUser(account))) as? TdApi.ChatMember?:return denied()
+        val sender=member.memberId as? TdApi.MessageSenderUser?:return denied()
+        val status=member.status as? TdApi.ChatMemberStatusCreator?:return denied()
+        if(sender.userId!=account||!status.isMember)return denied()
+        val facts=DestinationFacts(LiveChatKind.CHANNEL,DestinationRole.OWNER)
+        return LiveDestinationPermission(chatId,account,DestinationPermissionRules.assess(facts),true)
+    }
+    fun inspectChannel(chatId:Long){
+        perform { account->
+            destination=null
+            check(chatId in listedIds)
+            val result=freshOwnership(account,chatId)
+            val last=withContext(Dispatchers.IO){journal.last(account)}
+            check(ready(account));lastRecord=last;destination=result
+        }
+    }
+    /** Single user-confirmed text, no media, no repeat, no automatic retry.
+     * No dispatch before durable marker, fresh provider ownership and current lease.
+     * Remains hard-locked until actual native and physical acceptance. */
+    fun postText(chatId:Long,text:String,at:Int,confirmed:Boolean){
+        if(!confirmed||!CommercialCandidateConfig.ownedTextEnabled(context))return
+        if(!CommercialTextRules.valid(text,at,System.currentTimeMillis()/1000L))return
+        perform { account->
+            val op=CommercialTextRules.operation(at)
+            fun permitted()=ready(account)&&CustomerLicenseOwner.permitsOperation(scope,op)
+            check(permitted()&&chatId in listedIds)
+            check(CommercialTextRules.permits(checkNotNull(destination),account,chatId))
+            val record=withContext(NonCancellable+Dispatchers.IO){journal.begin(account,chatId,at)}
+            lastRecord=record
+            var invoked=false
+            val w=Watch(chatId,at);watch=w
+            try{
+                check(permitted())
+                check(CommercialTextRules.permits(freshOwnership(account,chatId),account,chatId))
+                check(permitted()&&CommercialTextRules.valid(text,at,System.currentTimeMillis()/1000L))
+                val active=checkNotNull(client)
+                val options=TdApi.MessageSendOptions().apply{
+                    disableNotification=true;allowPaidBroadcast=false;paidMessageStarCount=0;onlyPreview=false
+                    if(at>0)schedulingState=TdApi.MessageSchedulingStateSendAtDate(at,0)
+                }
+                val input=TdApi.InputMessageText(TdApi.FormattedText(text,emptyArray<TdApi.TextEntity>()),
+                    TdApi.LinkPreviewOptions(true,"",false,false,false),false)
+                val response=withTimeout(30_000L){
+                    suspendCancellableCoroutine<TdApi.Object>{c->
+                        check(permitted()&&client===active)
+                        invoked=true
+                        active.send(TdApi.SendMessage(chatId,null,null,options,null,input)){r->if(c.isActive)c.resume(r)}
+                    }
+                }
+                check(permitted()&&client===active)
+                if(response is TdApi.Error&&response.code==429){close();error("RATE_LIMIT")}
+                val msg=response as? TdApi.Message?:error("UNCONFIRMED")
+                check(msg.chatId==chatId&&msg.isOutgoing&&msg.id!=0L&&scheduleMatches(msg,at))
+                val receipt=when(msg.sendingState){
+                    null->Receipt(msg.id,CommercialTextRules.receiptState(at),msg.id)
+                    is TdApi.MessageSendingStateFailed->Receipt(msg.id,OwnerPostState.FAILED,0)
+                    is TdApi.MessageSendingStatePending->{w.match(msg.id);withTimeout(45_000L){w.done.await()}}
+                    else->error("UNCONFIRMED")
+                }
+                check(permitted())
+                lastRecord=withContext(NonCancellable+Dispatchers.IO){journal.finish(record,receipt.state,receipt.id)}
+                operationNotice=lastRecord?.state?.name?:"UNCONFIRMED"
+            }catch(e:Exception){
+                if(!invoked)lastRecord=withContext(NonCancellable+Dispatchers.IO){journal.finish(record,OwnerPostState.NOT_DISPATCHED,0)}
+                throw e
+            }finally{watch=null}
+        }
+    }
     private var closeTimer:Runnable?=null
     private var expiryTimer:Runnable?=null
     private var pauseTimer:Runnable?=null
@@ -89,6 +232,17 @@ private class CommercialNativeSession(
         }
     }
     private fun update(value:TdApi.Object){
+        if(value is TdApi.UpdateMessageSendSucceeded){
+            val w=watch;val m=value.message
+            if(w!=null&&m.chatId==w.chat&&m.isOutgoing&&m.id!=0L&&m.sendingState==null&&scheduleMatches(m,w.at))
+                w.add(Receipt(value.oldMessageId,CommercialTextRules.receiptState(w.at),m.id))
+            return
+        }
+        if(value is TdApi.UpdateMessageSendFailed){
+            val w=watch;val m=value.message
+            if(w!=null&&m.chatId==w.chat&&m.isOutgoing)w.add(Receipt(value.oldMessageId,OwnerPostState.FAILED,0))
+            return
+        }
         if(value !is TdApi.UpdateAuthorizationState)return
         val stage=when(value.authorizationState){
             is TdApi.AuthorizationStateWaitTdlibParameters->AuthStage.PARAMETERS
@@ -101,7 +255,7 @@ private class CommercialNativeSession(
             else->AuthStage.BLOCKED
         }
         if(stage==AuthStage.CLOSED){
-            closed=true;stopping=true;client=null;closeTimer?.let{main.removeCallbacks(it)}
+            closed=true;stopping=true;client=null;watch?.done?.cancel();closeTimer?.let{main.removeCallbacks(it)}
             expiryTimer?.let{main.removeCallbacks(it)};clearPause()
             gate.update(AuthStage.CLOSED);CustomerLicenseOwner.disconnected(scope);emit();releaseIfFinished();return
         }
@@ -191,6 +345,7 @@ private class CommercialNativeSession(
     fun close(){
         if(closed||stopping)return
         stopping=true
+        watch?.done?.cancel();destination=null;listedIds=emptySet();channelRows=emptyList()
         clearPause()
         expiryTimer?.let{main.removeCallbacks(it)}
         CustomerLicenseOwner.disconnected(scope)
@@ -283,7 +438,10 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
                 when(state.stage){AuthStage.PHONE->session.phone(v);AuthStage.CODE->session.code(v);AuthStage.PASSWORD->session.password(v);else->Unit}
             },modifier=Modifier.fillMaxWidth()){Text(tr("যাচাই করুন","Verify"))}
         }
-        AuthStage.READY->Text(tr("Telegram পরিচয় যাচাই হয়েছে। পোস্টিং এখনো বন্ধ।","Telegram identity verified. Posting remains locked."))
+        AuthStage.READY->{
+            Text(tr("Telegram পরিচয় যাচাই হয়েছে।","Telegram identity verified."))
+            CommercialOwnedChannelPanel(session,bn,enabled)
+        }
         AuthStage.BLOCKED->Text(tr("সংযোগ বন্ধ বা অনিশ্চিত। প্রয়োজনে অ্যাপ প্রক্রিয়া পুনরায় শুরু করুন।","Connection blocked or uncertain. Restart the app process if necessary."),color=MaterialTheme.colorScheme.error)
         else->Unit
     }
@@ -291,4 +449,60 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     OutlinedButton(onClick={input="";CommercialNativeOwner.close()},modifier=Modifier.fillMaxWidth()){
         Text(tr("সংযোগ বন্ধ করুন (লগআউট নয়)","Close connection (not logout)"))
     }
+}
+
+@Composable private fun CommercialOwnedChannelPanel(session:CommercialNativeSession,bn:Boolean,enabled:Boolean){
+    val context=LocalContext.current
+    val tr:(String,String)->String={b,e->if(bn)b else e}
+    var query by remember(session){mutableStateOf("")}
+    var text by remember(session){mutableStateOf("")}
+    var once by remember(session){mutableStateOf(false)}
+    var date by remember(session){mutableStateOf("")}
+    var confirmation by remember(session){mutableStateOf(false)}
+    val available=enabled&&!session.operationBusy
+    val permission=session.destination
+    val owned=permission!=null&&CommercialTextRules.permits(permission,permission.accountId,permission.chatId)
+    val releaseEnabled=CommercialCandidateConfig.ownedTextEnabled(context)
+    val parsed=if(!once)0 else OwnerSchedulePlanner.parseOnce(date,java.time.ZoneId.systemDefault())
+        ?.takeIf{OwnerPostRules.validSchedule(it,System.currentTimeMillis()/1000L)}?.toInt()
+    val record=session.lastRecord
+    HorizontalDivider()
+    Text(tr("নিজের চ্যানেল যাচাই","Verify an owned channel"),style=MaterialTheme.typography.titleLarge)
+    OutlinedTextField(query,{query=it.take(80)},label={Text(tr("পরিচিত চ্যানেলের নাম","Known channel name"))},singleLine=true,enabled=available,modifier=Modifier.fillMaxWidth())
+    OutlinedButton(enabled=available&&LiveChatRules.validSearch(query),onClick={session.findChannels(query)},modifier=Modifier.fillMaxWidth()){
+        Text(tr("লোকাল চ্যানেল খুঁজুন","Find known channels"))
+    }
+    if(session.operationBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
+    session.channelRows.forEach{row->
+        OutlinedButton(enabled=available,onClick={session.inspectChannel(row.id)},modifier=Modifier.fillMaxWidth()){
+            Text(row.title+" · "+row.id)
+        }
+    }
+    if(permission!=null)Text(if(owned)tr("মালিকানা যাচাই হয়েছে।","Channel ownership verified.") else tr("মালিকানা নিশ্চিত নয়; পোস্ট বন্ধ।","Ownership not confirmed; posting denied."))
+    if(record!=null)Text(tr("সর্বশেষ রেকর্ড: ","Last record: ")+record.state.name)
+    if(record?.state==OwnerPostState.IN_FLIGHT)
+        Text(tr("আগের ফল অনিশ্চিত; নতুন পোস্ট বন্ধ। Telegram-এ যাচাই করুন।","Previous result unconfirmed; new sends blocked. Verify in Telegram."),color=MaterialTheme.colorScheme.error)
+    if(owned){
+        OutlinedTextField(text,{text=it.take(OwnerPostRules.MAX_TEXT)},label={Text(tr("একটি টেক্সট পোস্ট","One text post"))},enabled=available,modifier=Modifier.fillMaxWidth(),minLines=3)
+        Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+            Checkbox(checked=once,onCheckedChange={once=it},enabled=available)
+            Text(tr("একবার নির্ধারিত সময়ে","Schedule once"))
+        }
+        if(once)OutlinedTextField(date,{date=it.take(16)},label={Text("YYYY-MM-DD HH:mm")},singleLine=true,enabled=available,modifier=Modifier.fillMaxWidth())
+        if(!releaseEnabled)Text(tr("চ্যানেল যাচাই ও পোস্ট প্রস্তুতি মাত্র; এই build-এ প্রেরণ বন্ধ।","Channel verification and preparation only; sending is locked in this build."),style=MaterialTheme.typography.bodySmall)
+        val op=CommercialTextRules.operation(parsed?:0)
+        Button(enabled=available&&releaseEnabled&&parsed!=null&&OwnerPostRules.validText(text)&&
+            record?.state!=OwnerPostState.IN_FLIGHT&&CustomerLicenseOwner.permitsOperation(session.scope,op),
+            onClick={confirmation=true},modifier=Modifier.fillMaxWidth()){Text(tr("একটি পোস্ট নিশ্চিত করুন","Confirm one post"))}
+        if(confirmation&&permission!=null&&parsed!=null)AlertDialog(
+            onDismissRequest={confirmation=false},
+            title={Text(tr("একটি পোস্ট পাঠাবেন?","Send one post?"))},
+            text={Text(tr("চ্যানেল: ","Channel: ")+permission.chatId+"\n"+text)},
+            confirmButton={TextButton(onClick={
+                confirmation=false;session.postText(permission.chatId,text,parsed,true);text=""
+            }){Text(tr("নিশ্চিত","Confirm"))}},
+            dismissButton={TextButton(onClick={confirmation=false}){Text(tr("বাতিল","Cancel"))}}
+        )
+    }
+    if(session.operationNotice.isNotEmpty())Text(session.operationNotice,style=MaterialTheme.typography.bodySmall)
 }

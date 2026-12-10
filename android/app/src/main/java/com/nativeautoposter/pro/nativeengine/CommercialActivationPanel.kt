@@ -26,6 +26,8 @@ internal object CommercialCandidateConfig {
     // Release gates: product's own registered Telegram application credentials;
     // never prompt customers for API credentials. No sample or borrowed pair.
     private const val NATIVE_LOGIN_ENABLED=false
+    private const val OWNED_TEXT_ENABLED=false
+    fun ownedTextEnabled(context:Context)=OWNED_TEXT_ENABLED&&appConfig(context)!=null
     private const val TELEGRAM_API_ID=0
     private const val TELEGRAM_API_HASH=""
     fun appConfig(context:Context):SavedApiConfig? {
