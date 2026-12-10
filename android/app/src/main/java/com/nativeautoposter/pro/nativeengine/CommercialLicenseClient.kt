@@ -182,6 +182,7 @@ internal class CommercialLicenseClient(context:Context,private val origin:String
         }catch(e:Exception){r.disconnect(scope);throw e}
     }
     fun disconnect(scope:AccountScope){registry?.disconnect(scope)}
+    fun invalidate(){registry?.invalidate()}
     /** Future dispatch authorization only. No provider send or schedule is implemented. */
     fun permitsOperation(scope:AccountScope,operation:CommercialOperation):Boolean =
         registry?.permitsOperation(scope,operation,SystemClock.elapsedRealtime())==true

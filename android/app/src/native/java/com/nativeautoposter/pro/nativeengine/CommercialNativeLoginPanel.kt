@@ -33,6 +33,29 @@ private class CommercialNativeSession(
     private var parameterStarted=false
     private var closeTimer:Runnable?=null
     private var expiryTimer:Runnable?=null
+    private var pauseTimer:Runnable?=null
+    private var pauseDeadline:Long?=null
+    private fun clearPause(){
+        pauseTimer?.let{main.removeCallbacks(it)}
+        pauseTimer=null;pauseDeadline=null
+    }
+    /** Called immediately before foreground authorization is withdrawn. */
+    fun pauseForCode():Boolean {
+        if(!allowed()||client==null||pauseDeadline!=null)return false
+        val now=android.os.SystemClock.elapsedRealtime()
+        val deadline=CommercialAuthPauseRules.deadline(gate.state.stage,gate.state.busy,ioInFlight,
+            now,CustomerLicenseOwner.remainingMillis(scope))?:return false
+        pauseDeadline=deadline
+        val timer=Runnable{close()};pauseTimer=timer
+        main.postDelayed(timer,(deadline-now).coerceAtLeast(0L))
+        return true
+    }
+    fun resumePaused():Boolean {
+        val ok=CommercialAuthPauseRules.canResume(pauseDeadline,android.os.SystemClock.elapsedRealtime(),allowed())
+        clearPause()
+        if(!ok)close()
+        return ok
+    }
     private var ioInFlight=0
     private var releasedOnce=false
     private fun releaseIfFinished(){
@@ -79,10 +102,16 @@ private class CommercialNativeSession(
         }
         if(stage==AuthStage.CLOSED){
             closed=true;stopping=true;client=null;closeTimer?.let{main.removeCallbacks(it)}
-            expiryTimer?.let{main.removeCallbacks(it)}
+            expiryTimer?.let{main.removeCallbacks(it)};clearPause()
             gate.update(AuthStage.CLOSED);CustomerLicenseOwner.disconnected(scope);emit();releaseIfFinished();return
         }
         if(stopping){if(stage==AuthStage.CLOSING){gate.update(stage);emit()};return}
+        if(pauseDeadline!=null){
+            // While paused only an unchanged waiting-state notification is tolerated.
+            // Any transition requires explicit foreground reconnection, not background authentication.
+            if(stage!=gate.state.stage||android.os.SystemClock.elapsedRealtime()>=checkNotNull(pauseDeadline))close()
+            return
+        }
         if(!allowed()){close();return}
         if(stage==AuthStage.VERIFY_IDENTITY&&gate.state.stage==AuthStage.READY)return
         gate.update(stage);emit()
@@ -162,6 +191,7 @@ private class CommercialNativeSession(
     fun close(){
         if(closed||stopping)return
         stopping=true
+        clearPause()
         expiryTimer?.let{main.removeCallbacks(it)}
         CustomerLicenseOwner.disconnected(scope)
         gate.update(AuthStage.BLOCKED);emit()
@@ -186,6 +216,8 @@ private object CommercialNativeOwner{
     fun close(){session?.close()}
 }
 internal fun nativeCommercialStop(){CommercialNativeOwner.close()}
+internal fun nativeCommercialPauseForCode():Boolean=CommercialNativeOwner.session?.pauseForCode()==true
+internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.session?.resumePaused()==true
 @Composable internal fun CommercialNativeLoginPanel(bn:Boolean){
     val context=LocalContext.current
     val tr:(String,String)->String={b,e->if(bn)b else e}
@@ -195,8 +227,8 @@ internal fun nativeCommercialStop(){CommercialNativeOwner.close()}
     val configured=CommercialCandidateConfig.appConfig(context)!=null
     var selected by remember{mutableStateOf<AccountScope?>(null)}
     var expanded by remember{mutableStateOf(false)}
-    var input by remember(state.stage,session){mutableStateOf("")}
-    val enabled=!state.busy&&!CustomerLicenseOwner.busy
+    var input by remember(state.stage,session,CustomerLicenseOwner.isForeground){mutableStateOf("")}
+    val enabled=CustomerLicenseOwner.isForeground&&!state.busy&&!CustomerLicenseOwner.busy
     Text(tr("Telegram অ্যাকাউন্ট","Telegram account"),style=MaterialTheme.typography.titleLarge)
     if(!configured){Text(tr("অ্যাপের নিজস্ব Telegram API configuration ও release অনুমোদন এখনো বাকি।","Registered app API configuration and release approval are pending."));return}
     // A snapshot is display-only; every start/action rechecks live monotonic lease.
@@ -221,9 +253,23 @@ internal fun nativeCommercialStop(){CommercialNativeOwner.close()}
     // Recheck when the foreground lease status is refreshed. Network or app stop also closes.
     // No commercial provider operations are enabled by this audit.
     LaunchedEffect(session,CustomerLicenseOwner.status,CustomerLicenseOwner.busy){
-        if(!CustomerLicenseOwner.allows(session.scope))CommercialNativeOwner.close()
+        if(CustomerLicenseOwner.isForeground&&!CustomerLicenseOwner.allows(session.scope))CommercialNativeOwner.close()
     }
-    Text(state.stage.name,style=MaterialTheme.typography.labelLarge)
+    val stageLabel=when(state.stage){
+        AuthStage.START->tr("সংযোগ শুরু হচ্ছে","Connecting")
+        AuthStage.PARAMETERS->tr("অ্যাপ পরিচয় যাচাই","Checking app configuration")
+        AuthStage.PHONE->tr("ফোন নম্বর যাচাই","Phone verification")
+        AuthStage.CODE->tr("OTP প্রয়োজন","OTP required")
+        AuthStage.PASSWORD->tr("2FA প্রয়োজন","2FA required")
+        AuthStage.VERIFY_IDENTITY->tr("অ্যাকাউন্ট পরিচয় যাচাই","Verifying account identity")
+        AuthStage.READY->tr("অ্যাকাউন্ট সংযুক্ত","Account connected")
+        AuthStage.BLOCKED->tr("সংযোগ আটকে আছে","Connection blocked")
+        AuthStage.CLOSING->tr("সংযোগ বন্ধ হচ্ছে","Closing connection")
+        AuthStage.CLOSED->tr("সংযোগ বন্ধ","Disconnected")
+    }
+    Text(stageLabel,style=MaterialTheme.typography.titleMedium)
+    if(state.stage==AuthStage.CODE||state.stage==AuthStage.PASSWORD)
+        Text(tr("কোড দেখতে অন্য অ্যাপে গেলে সর্বোচ্চ ৯০ সেকেন্ডের বিরতি পাওয়া যেতে পারে। ফিরে এসে নিজে যাচাই করুন।","You may switch apps to read your code for up to 90 seconds. Return and verify it yourself."),style=MaterialTheme.typography.bodySmall)
     when(state.stage){
         AuthStage.PHONE,AuthStage.CODE,AuthStage.PASSWORD->{
             val phone=state.stage==AuthStage.PHONE

@@ -50,7 +50,8 @@ internal object CustomerLicenseOwner {
     private var client:CommercialLicenseClient?=null
     private var timer:Job?=null
     private var initialized=false
-    private var foreground=false
+    var isForeground by mutableStateOf(false);private set
+    private val foreground get()=isForeground
     private var lastAttempt:Long?=null
     var configured by mutableStateOf(false);private set
     var busy by mutableStateOf(false);private set
@@ -58,9 +59,9 @@ internal object CustomerLicenseOwner {
     var notice by mutableStateOf("NONE");private set
     var slots by mutableStateOf<List<AccountSlot>>(emptyList());private set
     fun allows(scope:AccountScope):Boolean =
-        foreground&&!busy&&client?.canStart(scope)==true
+        foreground&&!busy&&status?.lease!=null&&client?.canStart(scope)==true
     fun permitsOperation(scope:AccountScope,operation:CommercialOperation):Boolean =
-        foreground&&!busy&&client?.permitsOperation(scope,operation)==true
+        foreground&&!busy&&status?.lease!=null&&client?.permitsOperation(scope,operation)==true
     fun remainingMillis(scope:AccountScope):Long = if(allows(scope))client?.remainingMillis(scope)?:0L else 0L
     suspend fun verifyNativeIdentity(scope:AccountScope,id:Long):Boolean {
         val c=client ?: return false
@@ -78,8 +79,17 @@ internal object CustomerLicenseOwner {
         runAction(false){ c -> statusRead(c) }
     }
     private suspend fun statusRead(c:CommercialLicenseClient){
-        val result=withContext(Dispatchers.IO){c.status() to c.eligibleSlots()}
-        status=result.first;slots=result.second
+        try{
+            val result=withContext(Dispatchers.IO){
+                val current=c.status()
+                if(current.lease==null)c.invalidate()
+                current to if(current.lease!=null)c.eligibleSlots() else emptyList()
+            }
+            status=result.first;slots=result.second
+        }catch(e:Exception){
+            c.invalidate();status=null;slots=emptyList()
+            throw e
+        }
     }
     private fun runAction(network:Boolean,action:suspend (CommercialLicenseClient)->Unit){
         val c=client?:return
@@ -93,7 +103,7 @@ internal object CustomerLicenseOwner {
             catch(e:CancellationException){throw e}
             catch(_:Exception){
                 notice="FAILED"
-                try{statusRead(c)}catch(e:CancellationException){throw e}catch(_:Exception){status=null;notice="STORAGE"}
+                try{statusRead(c)}catch(e:CancellationException){throw e}catch(_:Exception){c.invalidate();status=null;slots=emptyList();notice="STORAGE"}
             }finally{
                 busy=false
                 if(foreground)plan()
@@ -101,7 +111,8 @@ internal object CustomerLicenseOwner {
         }
     }
     fun activate(code:String){
-        if(status?.phase!=EnrollmentPhase.NEW||cooldown()>0||!CommercialDeviceProof.validCode(code))return
+        if(status?.phase!=EnrollmentPhase.NEW||!CommercialDeviceProof.validCode(code))return
+        if(cooldown()>0){notice="COOLDOWN";return}
         runAction(true){ c->
             withContext(Dispatchers.IO){c.activate(code)}
             statusRead(c)
@@ -113,7 +124,8 @@ internal object CustomerLicenseOwner {
         }
     }
     fun recover(){
-        if(status?.phase!=EnrollmentPhase.PENDING||cooldown()>0)return
+        if(status?.phase!=EnrollmentPhase.PENDING)return
+        if(cooldown()>0){notice="COOLDOWN";return}
         runAction(true){c->
             withContext(Dispatchers.IO){c.recover()}
             statusRead(c)
@@ -146,9 +158,19 @@ internal object CustomerLicenseOwner {
         runAction(false){c->statusRead(c)}
     }
     fun foregroundChanged(value:Boolean){
-        foreground=value;timer?.cancel();timer=null
-        if(!value)nativeCommercialStop()
-        if(value&&configured&&!busy)refresh()
+        if(value==foreground)return
+        timer?.cancel();timer=null
+        if(!value){
+            val retained=!busy&&nativeCommercialPauseForCode()
+            isForeground=false
+            if(!retained)nativeCommercialStop()
+        }else{
+            isForeground=true
+            val resumed=nativeCommercialResumePaused()
+            if(configured&&!busy){
+                if(resumed)plan() else refresh()
+            }
+        }
     }
     private fun plan(){
         timer?.cancel();timer=null
@@ -173,7 +195,7 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
     LaunchedEffect(Unit){CustomerLicenseOwner.initialize(context.applicationContext)}
     val state=CustomerLicenseOwner.status
     val working=CustomerLicenseOwner.busy
-    var code by remember{mutableStateOf("")}
+    var code by remember(CustomerLicenseOwner.isForeground){mutableStateOf("")}
     DisposableEffect(Unit){onDispose{code=""}}
     Text(tr("লাইসেন্স ও অ্যাক্টিভেশন","License & activation"),style=MaterialTheme.typography.headlineMedium)
     if(!CustomerLicenseOwner.configured){
@@ -206,6 +228,12 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
                     if(lease!=null){
                         Text(tr("অ্যাকাউন্ট সীমা: ","Account limit: ")+lease.limit)
                         Text(tr("বরাদ্দ স্লট: ","Allocated slots: ")+lease.allocated)
+                        Text(tr("লাইসেন্সে অনুমোদিত ফিচার","License entitlements"),style=MaterialTheme.typography.titleSmall)
+                        val features=listOf(PostingFeature.TEXT to tr("টেক্সট","Text"),PostingFeature.MEDIA to tr("মিডিয়া","Media"),PostingFeature.ONCE to tr("একবারের শিডিউল","Once scheduling"))
+                        features.forEach { (feature,label) ->
+                            Text(label+" · "+if(FeaturePolicy.allows(lease.featureMask,feature))tr("অনুমোদিত","Allowed") else tr("বন্ধ","Disabled"),style=MaterialTheme.typography.bodySmall)
+                        }
+                        Text(tr("এটি লাইসেন্সের অনুমতি; বাস্তব customer posting এখনো চালু নয়।","These are entitlements; live customer posting is not enabled."),style=MaterialTheme.typography.bodySmall)
                         Text(tr("বরাদ্দের জন্য অবশিষ্ট: ","Remaining allocation: ")+(lease.limit-lease.allocated).coerceAtLeast(0))
                         if(lease.allocated>lease.limit)Text(tr("নিষ্ক্রিয় অতিরিক্ত স্লট: ","Parked slots: ")+(lease.allocated-lease.limit))
                         Button(enabled=!working&&lease.allocated<lease.limit,onClick={CustomerLicenseOwner.reserveSlot()},modifier=Modifier.fillMaxWidth()){
@@ -225,6 +253,7 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
     when(CustomerLicenseOwner.notice){
         "FAILED"->Text(tr("যাচাই ব্যর্থ বা অনিশ্চিত। ফোনের সময় ও ইন্টারনেট দেখুন। প্রয়োজনে অ্যাডমিনের সঙ্গে যোগাযোগ করুন।","Verification failed or is unconfirmed. Check phone time and internet; contact the administrator if needed."),color=MaterialTheme.colorScheme.error)
         "STORAGE"->Text(tr("স্টোরেজ পড়া যায়নি; অ্যাপের ডেটা মুছবেন না।","Storage could not be read; do not clear app data."),color=MaterialTheme.colorScheme.error)
+        "COOLDOWN"->Text(tr("আগের অনুরোধের পর অন্তত ৫ মিনিট অপেক্ষা করে পুনরায় চেষ্টা করুন।","Wait at least five minutes after the previous request before retrying."),color=MaterialTheme.colorScheme.error)
         "RESERVED"->Text(tr("খালি স্লট বরাদ্দ হয়েছে।","Empty slot allocated."))
         "SLOT_DENIED"->Text(tr("স্লট সীমা বা লাইসেন্স অনুমতি নেই।","Slot limit or license authorization denied."),color=MaterialTheme.colorScheme.error)
         "VERIFIED"->Text(tr("সর্বশেষ লাইসেন্স যাচাই সফল।","Latest license verification succeeded."))
