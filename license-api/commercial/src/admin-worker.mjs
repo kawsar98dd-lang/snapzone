@@ -1,0 +1,117 @@
+// Directly Access-protected Worker only. No static-assets router, service binding,
+// public customer routes, dev identity override, or header-based authentication.
+import {createCustomer,changeCustomer,listCustomers} from "./admin-core.mjs";
+import {createActivationGrant} from "./activation.mjs";
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const MAX_BODY=4096;
+const headers={
+  "Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store, private",
+  "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
+  "Content-Security-Policy":"default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+  "X-Frame-Options":"DENY"
+};
+const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers});
+const exact=(x,keys)=>x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+const error=(status,code)=>reply(status,{error:code});
+function configured(env) {
+  if(env.ADMIN_ENABLED!=="true" || typeof env.ADMIN_ORIGIN!=="string" ||
+    typeof env.ADMIN_AUD!=="string"||!/^[a-f0-9]{64}$/.test(env.ADMIN_AUD)||
+    typeof env.ADMIN_EMAIL!=="string"||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(env.ADMIN_EMAIL)||
+    !env.COMMERCIAL_DB) return false;
+  try {const url=new URL(env.ADMIN_ORIGIN);return url.protocol==="https:"&&url.origin===env.ADMIN_ORIGIN;}
+  catch{return false;}
+}
+async function authenticated(ctx,env){
+  try {
+    // ctx.access is created by the Cloudflare runtime, not by HTTP headers.
+    const access=ctx?.access;
+    if(!access||access.aud!==env.ADMIN_AUD||typeof access.getIdentity!=="function")return false;
+    const identity=await access.getIdentity();
+    return typeof identity?.email==="string" && identity.email.toLowerCase()===env.ADMIN_EMAIL.toLowerCase();
+  }catch{return false;}
+}
+async function jsonBody(request){
+  if(request.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase()!=="application/json")throw Error("BODY");
+  const size=request.headers.get("Content-Length");
+  if(size!==null&&(!/^\d+$/.test(size)||Number(size)>MAX_BODY))throw Error("BODY");
+  if(!request.body)throw Error("BODY");
+  const reader=request.body.getReader();
+  let bytes=0;const parts=[];
+  try{
+    while(true){
+      const {value,done}=await reader.read();
+      if(done)break;
+      bytes+=value.byteLength;
+      if(bytes>MAX_BODY){await reader.cancel();throw Error("BODY");}
+      parts.push(value);
+    }
+  }finally{reader.releaseLock();}
+  const all=new Uint8Array(bytes);let offset=0;
+  for(const part of parts){all.set(part,offset);offset+=part.length;}
+  return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(all));
+}
+async function activationKey(env){
+  // 256-bit random server-only key, hex encoded. No fallback or test key.
+  const s=env.ACTIVATION_HMAC_HEX;
+  if(typeof s!=="string"||!/^[a-f0-9]{64}$/.test(s))throw Error("CONFIG");
+  const bytes=Uint8Array.from(s.match(/../g),x=>parseInt(x,16));
+  try{return await crypto.subtle.importKey("raw",bytes,{name:"HMAC",hash:"SHA-256"},false,["sign"]);}
+  finally{bytes.fill(0);}
+}
+function listQuery(url) {
+  const names=[...url.searchParams.keys()];
+  if(names.some(n=>!["after","limit"].includes(n))||new Set(names).size!==names.length)throw Error("QUERY");
+  const after=url.searchParams.get("after"),raw=url.searchParams.get("limit");
+  if(raw!==null&&!/^[1-9][0-9]?$/.test(raw))throw Error("QUERY");
+  const limit=raw===null?25:Number(raw);
+  if(limit>50||(after!==null&&!UUID.test(after)))throw Error("QUERY");
+  return {after,limit};
+}
+async function deviceList(db,customer,license){
+  const result=await db.prepare("SELECT device_id,enrolled_at,revoked_at FROM commercial_devices WHERE customer_id=? AND license_id=? AND revoked_at IS NULL LIMIT 2").bind(customer,license).all();
+  if(!Array.isArray(result?.results)||result.results.length>1)throw Error("STORAGE");
+  return {devices:result.results};
+}
+async function auditList(db,customer){
+  const result=await db.prepare("SELECT event_id,action,created_at FROM commercial_audit WHERE customer_id=? ORDER BY created_at DESC,event_id DESC LIMIT 51").bind(customer).all();
+  if(!Array.isArray(result?.results))throw Error("STORAGE");
+  return {events:result.results.slice(0,50),partial:result.results.length>50};
+}
+export default {
+  async fetch(request,env,ctx){
+    if(!configured(env))return error(503,"ADMIN_UNAVAILABLE");
+    const url=new URL(request.url);
+    if(url.origin!==env.ADMIN_ORIGIN)return error(403,"ACCESS_DENIED");
+    if(!await authenticated(ctx,env))return error(403,"ACCESS_DENIED");
+    const method=request.method,path=url.pathname,db=env.COMMERCIAL_DB;
+    // No CORS. Mutations require exact same-origin browser request, JSON and custom header.
+    if(method==="POST"&&(request.headers.get("Origin")!==env.ADMIN_ORIGIN||
+      request.headers.get("X-NAP-Admin")!=="1"||
+      (request.headers.has("Sec-Fetch-Site")&&request.headers.get("Sec-Fetch-Site")!=="same-origin")))
+      return error(403,"ACCESS_DENIED");
+    try {
+      if(method==="GET"&&path==="/admin/v1/session"&&!url.search)return reply(200,{authenticated:true});
+      if(method==="GET"&&path==="/admin/v1/customers")return reply(200,await listCustomers(db,listQuery(url)));
+      const deviceMatch=path.match(/^\/admin\/v1\/customers\/([a-f0-9-]{36})\/licenses\/([a-f0-9-]{36})\/devices$/);
+      if(method==="GET"&&!url.search&&deviceMatch&&UUID.test(deviceMatch[1])&&UUID.test(deviceMatch[2]))
+        return reply(200,await deviceList(db,deviceMatch[1],deviceMatch[2]));
+      const auditMatch=path.match(/^\/admin\/v1\/customers\/([a-f0-9-]{36})\/audit$/);
+      if(method==="GET"&&!url.search&&auditMatch&&UUID.test(auditMatch[1]))return reply(200,await auditList(db,auditMatch[1]));
+      if(method==="POST"&&!url.search&&["/admin/v1/customers","/admin/v1/commands","/admin/v1/activation-grants"].includes(path)){
+        let input;
+        try{input=await jsonBody(request);}catch{return error(400,"INVALID_BODY");}
+        if(path==="/admin/v1/customers")return reply(201,await createCustomer(db,input));
+        if(path==="/admin/v1/commands")return reply(200,await changeCustomer(db,input));
+        if(!exact(input,["customer","license"])||![input.customer,input.license].every(x=>typeof x==="string"&&UUID.test(x)))
+          return error(400,"INVALID_BODY");
+        let key;
+        try{key=await activationKey(env);}catch{return error(503,"ACTIVATION_UNAVAILABLE");}
+        return reply(201,await createActivationGrant(db,key,input.customer,input.license));
+      }
+      return error(404,"NOT_FOUND");
+    }catch {
+      // Do not expose DB errors, labels, request bodies, grants, stack traces or credentials.
+      return error(409,"COMMAND_REJECTED_OR_UNCONFIRMED");
+    }
+  }
+};

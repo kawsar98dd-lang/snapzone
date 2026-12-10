@@ -11,3 +11,6 @@ Internal activation grant and redemption core, migration 0003, seven local SQLit
 
 ## 0004 trusted admin core
 Atomic command/audit receipts, customer and package management, renewal, suspend/resume, revoke and bounded listing. Internal only; no authenticated HTTP gateway yet. See ../../docs/V11_COMMERCIAL_ADMIN_CORE_BN.md.
+
+## Admin gateway (development only)
+Direct Access-authenticated Worker entry src/admin-worker.mjs, explicit enable/origin/audience/owner settings and runtime secret, no deployment configuration yet. Six local gateway tests. See ../../docs/V11_COMMERCIAL_ADMIN_GATEWAY_BN.md. Do not deploy before real Access/MFA and D1 verification.
