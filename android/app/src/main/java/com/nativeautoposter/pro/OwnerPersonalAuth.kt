@@ -1,6 +1,11 @@
 package com.nativeautoposter.pro
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -83,27 +88,31 @@ private class OwnerTransport(raw:String, fingerprint:String) {
 }
 
 @Composable
-fun OwnerPersonalAuth(working:Boolean,tr:(String,String)->String,run:(suspend ()->Unit)->Unit){
-    var expanded by remember{mutableStateOf(false)}
-    var origin by remember{mutableStateOf("")};var fingerprint by remember{mutableStateOf("")}
-    var invitation by remember{mutableStateOf("")};var phone by remember{mutableStateOf("")}
+fun OwnerPersonalAuth(working:Boolean,tr:(String,String)->String,run:(suspend ()->Unit)->Unit,onClose:()->Unit){
+    var setup by remember{mutableStateOf("")}
+    var phone by remember{mutableStateOf("")}
     var consent by remember{mutableStateOf(false)};var secret by remember{mutableStateOf("")}
     var state by remember{mutableStateOf("new")};var challenge by remember{mutableStateOf("")}
     var transport by remember{mutableStateOf<OwnerTransport?>(null)}
     var message by remember{mutableStateOf("")}
-    fun clear(){secret="";invitation="";phone="";challenge="";transport=null;consent=false}
-    OutlinedButton(enabled=!working,onClick={if(expanded){clear();state="new"};expanded=!expanded}){Text(tr("নিজস্ব Worker সংযোগ পরীক্ষা (পরীক্ষামূলক)","Owner worker connection test (experimental)"))}
-    if(!expanded)return
-    Text(tr("শুধু নিজের অ্যাকাউন্ট ও নিজের নিয়ন্ত্রিত Worker। OTP/2FA Cloudflare-এ যায় না। Worker সেশন ব্যবহার করতে পারে। সংযোগ সফল হলেও পোস্টিং চালু হবে না।","Only your own account and worker. OTP/2FA is not sent to Cloudflare. The worker can use the saved session. A successful connection does not enable posting."),color=MaterialTheme.colorScheme.error)
+    fun clear(){secret="";setup="";phone="";challenge="";transport=null;consent=false}
+    val canClose=!working&&state in setOf("new","failed","connected")
+    Dialog(onDismissRequest={},properties=DialogProperties(dismissOnBackPress=false,dismissOnClickOutside=false,securePolicy=SecureFlagPolicy.SecureOn,usePlatformDefaultWidth=false)){
+        Surface(modifier=Modifier.fillMaxWidth().padding(16.dp),shape=MaterialTheme.shapes.large){
+            Column(Modifier.fillMaxWidth().heightIn(max=600.dp).verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+    Text(tr("Telegram অ্যাকাউন্ট যুক্ত করুন","Connect Telegram account"),style=MaterialTheme.typography.headlineSmall)
+    Text(tr("নিজের অনুমোদিত Worker-এর Setup Code ব্যবহার করুন। OTP/2FA সরাসরি Worker-এ যায়। সংযোগ মানেই পোস্টিং চালু নয়।","Use a setup code from your authorized worker. OTP/2FA goes directly to that worker. Connecting does not enable posting."),style=MaterialTheme.typography.bodySmall)
+    Text(when(state){"code"->tr("ধাপ ২ · Telegram কোড","Step 2 · Telegram code");"password"->tr("ধাপ ৩ · 2FA","Step 3 · 2FA");"connected"->tr("সেশন সংরক্ষিত","Session stored");"failed"->tr("সংযোগ যাচাই বাকি","Connection not confirmed");else->tr("ধাপ ১ · সেটআপ","Step 1 · Setup")},style=MaterialTheme.typography.titleMedium)
     if(state=="new"){
-        val valid=ClientRules.ownerAuthInput(origin,fingerprint,invitation,phone)
-        OutlinedTextField(origin,{origin=it.take(250)},label={Text("Owner HTTPS worker URL")},singleLine=true,modifier=Modifier.fillMaxWidth(),enabled=!working)
-        OutlinedTextField(fingerprint,{fingerprint=it.take(95)},label={Text("TLS certificate SHA-256")},singleLine=true,modifier=Modifier.fillMaxWidth(),enabled=!working)
-        OutlinedTextField(invitation,{invitation=it.take(128)},label={Text(tr("একবারের Owner invitation","One-time owner invitation"))},visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),enabled=!working)
-        OutlinedTextField(phone,{phone=it.take(16)},label={Text(tr("নিজের ফোন নম্বর","Own phone number"))},enabled=!working)
+        val config=runCatching{ClientRules.ownerSetup(setup)}.getOrNull()
+        val valid=config!=null&&ClientRules.ownerAuthInput(config.origin,config.pin,config.invitation,phone)
+        OutlinedTextField(setup,{setup=it.take(600)},label={Text(tr("একবারের Setup Code","One-time setup code"))},singleLine=true,modifier=Modifier.fillMaxWidth(),visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),enabled=!working,isError=setup.isNotBlank()&&config==null)
+        if(config!=null)Text(tr("নির্ধারিত Worker: ","Configured worker: ")+config.origin,style=MaterialTheme.typography.bodySmall)
+        else Text(tr("Worker প্রস্তুত হলে ব্যক্তিগত Setup Code পাবেন।","Get a private setup code after the worker is prepared."),style=MaterialTheme.typography.bodySmall)
+        OutlinedTextField(phone,{phone=it.take(16)},label={Text(tr("নিজের ফোন নম্বর (+880...)","Own phone number (+...)"))},singleLine=true,modifier=Modifier.fillMaxWidth(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone),enabled=!working)
         Row{Checkbox(consent,{consent=it},enabled=!working);Text(tr("নিজের Worker-এ সেশন সংরক্ষণে সম্মত।","I consent to session storage on my own worker."))}
         Button(enabled=!working&&consent&&valid,onClick={run{
-            try{val t=OwnerTransport(origin,fingerprint);val r=t.request("begin",invitation,JSONObject().put("phone",phone).put("consent",true));require(r.getString("state")=="code");challenge=r.getString("challenge");transport=t;state="code";message=""}catch(e:Exception){clear();state="failed";message=ownerFailure(e,tr)}finally{invitation="";phone=""}
+            try{val c=requireNotNull(config);val t=OwnerTransport(c.origin,c.pin);val r=t.request("begin",c.invitation,JSONObject().put("phone",phone).put("consent",true));require(r.getString("state")=="code");challenge=r.getString("challenge");transport=t;state="code";message=""}catch(e:Exception){clear();state="failed";message=ownerFailure(e,tr)}finally{setup="";phone=""}
         }}){Text(tr("কোড অনুরোধ","Request code"))}
     }else if(state=="code"||state=="password"){
         OutlinedTextField(secret,{secret=it.take(if(state=="code")8 else 256)},label={Text(if(state=="code")tr("Telegram কোড","Telegram code") else "2FA")},visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),enabled=!working)
@@ -114,5 +123,9 @@ fun OwnerPersonalAuth(working:Boolean,tr:(String,String)->String,run:(suspend ()
     }
     if(state=="failed"||state=="connected")Text(tr("Telegram → Settings → Devices থেকে সেশন যাচাই বা বাতিল করুন।","Verify or revoke the session in Telegram → Settings → Devices."))
     if(message.isNotBlank())Text(message)
-    if(state=="failed")TextButton(enabled=!working,onClick={clear();state="new";message=""}){Text(tr("নতুন অনুমোদিত সেশন প্রস্তুত করুন","Prepare a new authorized session"))}
+    if(state=="failed")TextButton(enabled=!working,onClick={clear();state="new";message=""}){Text(tr("নতুন Setup Code ব্যবহার করুন","Use a new setup code"))}
+    if(canClose)TextButton(onClick={clear();onClose()}){Text(tr("বন্ধ করুন","Close"))}
+            }
+        }
+    }
 }

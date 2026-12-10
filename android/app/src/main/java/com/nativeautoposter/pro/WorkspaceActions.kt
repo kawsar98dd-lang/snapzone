@@ -100,8 +100,8 @@ fun WorkspaceActions(page:String,api:Api,data:JSONObject?,working:Boolean,tr:(St
             Text(tr("ডেমো পরীক্ষার জন্য নাম দিন, অ্যাকাউন্ট তৈরি করুন, তারপর ডেমো সিঙ্ক চাপুন।","For a simulation, enter a name, create a demo account, then tap Demo sync."),style=MaterialTheme.typography.bodyMedium)
             if((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0){
                 var authExpanded by remember(page){mutableStateOf(false)}
-                OutlinedButton(enabled=!working,onClick={authExpanded=!authExpanded}){Text(if(authExpanded)tr("পরীক্ষামূলক লগইন বন্ধ করুন","Hide experimental login")else tr("পরীক্ষামূলক ব্যক্তিগত লগইন","Experimental personal login"))}
-                if(authExpanded)OwnerPersonalAuth(working,tr,run)
+                Button(enabled=!working&&!authExpanded,onClick={authExpanded=true},modifier=Modifier.fillMaxWidth()){Text(tr("Telegram অ্যাকাউন্ট যুক্ত করুন (পরীক্ষামূলক)","Connect Telegram account (experimental)"))}
+                if(authExpanded)OwnerPersonalAuth(working,tr,run,onClose={authExpanded=false})
             }
             Text(tr("নিজস্ব একটি চ্যানেলে ব্যক্তিগত পোস্টিং পাইলট ঐচ্ছিক; লাইভ যাচাই বাকি।","Optional single owned-channel personal posting pilot; live validation pending."))
             OutlinedButton(enabled=!working,onClick={run{readiness=api.call("/accounts/connection-readiness")}}){Text(tr("সংযোগের অবস্থা যাচাই","Check connection readiness"))}

@@ -102,8 +102,8 @@ class MainActivity:ComponentActivity(){
                     }
                     if(captureAll){
                         HorizontalDivider()
-                        Text(tr("স্ক্রিনশট: সব পেজে চালু","Screenshots: allowed on all pages"),fontWeight=FontWeight.SemiBold)
-                        Text(tr("Review সংস্করণে স্ক্রিনশট লক নেই। OTP, পাসওয়ার্ড ও ব্যক্তিগত তথ্য শেয়ার করবেন না।","Review has no screenshot lock. Do not share OTPs, passwords or private information."),style=MaterialTheme.typography.bodySmall)
+                        Text(tr("স্ক্রিনশট: সাধারণ পেজে চালু","Screenshots: allowed on regular pages"),fontWeight=FontWeight.SemiBold)
+                        Text(tr("শুধু ব্যক্তিগত লগইনের গোপন ইনপুটের ডায়ালগ সুরক্ষিত। অন্য পেজে আগের মতো স্ক্রিনশট নিতে পারবেন।","Only the personal login credential dialog is protected. Other pages retain Review screenshot access."),style=MaterialTheme.typography.bodySmall)
                     }else if(debug){
                         HorizontalDivider()
                         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){

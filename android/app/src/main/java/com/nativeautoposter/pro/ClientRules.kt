@@ -18,6 +18,18 @@ internal object ClientRules {
         if(!debug || !review || busy || inputPresent) return true
         return if(enrolled) page !in setOf("Home","Analytics","Health","Diagnostics","More","Settings") else page !in setOf("Home","Diagnostics","Settings")
     }
+    // Never store or log this one-time owner credential.
+    class OwnerSetup(val origin:String,val pin:String,val invitation:String)
+    fun ownerSetup(raw:String):OwnerSetup {
+        require(raw.length<=600)
+        val parts=raw.trim().split('|')
+        require(parts.size==4 && parts[0]=="AP1")
+        val url=origin(parts[1])
+        val pin=parts[2].lowercase()
+        require(pin.matches(Regex("[0-9a-f]{64}")))
+        require(parts[3].matches(Regex("[A-Za-z0-9_-]{43,128}")))
+        return OwnerSetup(url,pin,parts[3])
+    }
     fun ownerAuthError(code:String):String = if(code in setOf("DENIED","EXPIRED","TELEGRAM_CODE_UNAVAILABLE","CODE_REJECTED_OR_UNAVAILABLE","PASSWORD_REJECTED_OR_UNAVAILABLE","ACCOUNT_ALREADY_CONNECTED","ACCOUNT_QUARANTINED","SESSION_SAVE_FAILED_REVOKE_IN_TELEGRAM","AUTHORIZATION_NOT_CONFIRMED","INVALID_STATE"))code else "INVALID_OR_UNAVAILABLE"
     fun ownerAuthInput(url:String,pin:String,invite:String,phone:String):Boolean =
         runCatching{origin(url)}.isSuccess && pin.replace(":","").matches(Regex("[0-9a-fA-F]{64}")) && invite.matches(Regex("[A-Za-z0-9_-]{43,128}")) && phone.matches(Regex("[+][1-9][0-9]{6,14}"))

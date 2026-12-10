@@ -38,6 +38,17 @@ class ClientRulesTest {
         assertEquals("EXPIRED",ClientRules.ownerAuthError("EXPIRED"))
         assertEquals("INVALID_OR_UNAVAILABLE",ClientRules.ownerAuthError("raw private error"))
     }
+    @Test fun ownerSetupCodeValidation() {
+        val pin="a".repeat(64);val invite="B".repeat(43)
+        val c=ClientRules.ownerSetup("AP1|https://example.test:8443|$pin|$invite")
+        assertEquals("https://example.test:8443",c.origin)
+        assertEquals(pin,c.pin)
+        assertEquals(invite,c.invitation)
+        assertFalse(c.toString().contains(invite))
+        for (bad in listOf("AP2|https://example.test|$pin|$invite","AP1|http://example.test|$pin|$invite","AP1|https://example.test/path|$pin|$invite","AP1|https://example.test|bad|$invite","AP1|https://example.test|$pin|short","AP1|https://example.test|$pin|$invite|extra","x".repeat(601))) {
+            assertTrue(runCatching{ClientRules.ownerSetup(bad)}.isFailure)
+        }
+    }
     @Test fun originValidation() {
         assertEquals("https://example.test", ClientRules.origin("https://example.test/"))
         for (value in listOf("http://example.test", "https://u:p@example.test", "https://example.test/path", "https://example.test:99999")) {
