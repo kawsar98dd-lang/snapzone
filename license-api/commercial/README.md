@@ -8,3 +8,6 @@ Apply 0002 after 0001 only on the separate commercial database. Internal Workers
 
 ## 0003 activation foundation
 Internal activation grant and redemption core, migration 0003, seven local SQLite/WebCrypto tests. See ../../docs/V11_COMMERCIAL_ACTIVATION_BN.md. No public routes or admin credentials; do not deploy without remaining gates.
+
+## 0004 trusted admin core
+Atomic command/audit receipts, customer and package management, renewal, suspend/resume, revoke and bounded listing. Internal only; no authenticated HTTP gateway yet. See ../../docs/V11_COMMERCIAL_ADMIN_CORE_BN.md.
