@@ -54,6 +54,16 @@ internal class OwnerSlotStore(context:Context) {
     fun boundSlots():Set<UUID> = synchronized(lock){
         readLocked().filter { NativeVault(app,OwnerSlotRules.scope(it)).boundId()!=null }.toSet()
     }
+    /** Only the owner pilot, on explicit connection restore. Does not copy session data. */
+    fun apiConfigForSlot(id:UUID):ApiConfigChoice?=synchronized(lock) {
+        check(id in readLocked()) { "STORAGE" }
+        val selected=NativeVault(app,OwnerSlotRules.scope(id))
+        ApiConfigReuse.choose(
+            local={selected.savedApiConfig()},
+            isNewSlot={id!=OwnerSlotRules.LEGACY && selected.boundId()==null},
+            first={NativeVault(app).savedApiConfig()}
+        )
+    }
     fun requireSlot(id:UUID) = synchronized(lock){check(id in readLocked()) { "STORAGE" }}
     fun add():List<UUID> = synchronized(lock) {
         val ids=readLocked()

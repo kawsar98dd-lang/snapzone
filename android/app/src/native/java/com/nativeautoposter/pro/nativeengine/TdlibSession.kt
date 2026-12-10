@@ -147,9 +147,9 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
         emit()
         if (gate.state.stage == AuthStage.VERIFY_IDENTITY) request(AuthAction.IDENTITY, TdApi.GetMe())
     }
-    suspend fun parameters(apiId: Int, apiHash: String, rememberConfig:Boolean=false) {
+    suspend fun parameters(apiId: Int, apiHash: String, rememberConfig:Boolean=false):Boolean {
         checkThread(); require(apiId > 0 && apiHash.matches(Regex("[0-9a-fA-F]{32}")))
-        if (gate.state.stage != AuthStage.PARAMETERS || gate.state.busy) return
+        if (gate.state.stage != AuthStage.PARAMETERS || gate.state.busy) return false
         val current = epoch
         var temporary: ByteArray? = null
         try {
@@ -161,7 +161,7 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
                 check(vault.files.isDirectory || vault.files.mkdirs())
                 k
             }
-            if (current != epoch || gate.state.stage != AuthStage.PARAMETERS || gate.state.busy) return
+            if (current != epoch || gate.state.stage != AuthStage.PARAMETERS || gate.state.busy) return false
             val p = TdApi.SetTdlibParameters().apply {
                 useTestDc = false
                 databaseDirectory = vault.database.absolutePath
@@ -178,7 +178,9 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
                 applicationVersion = "11.2.1"
             }
             pendingConfig=if(rememberConfig) SavedApiConfig(apiId,apiHash) else null
-            if(!request(AuthAction.PARAMETERS, p)) pendingConfig=null
+            val started=request(AuthAction.PARAMETERS, p)
+            if(!started)pendingConfig=null
+            return started
         } finally { temporary?.fill(0) }
     }
     suspend fun restoreParameters():Boolean {
@@ -189,10 +191,10 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
         checkThread()
         check(gate.state.stage==AuthStage.PARAMETERS && !gate.state.busy)
         val current=epoch
-        val config=withContext(Dispatchers.IO) { vault.savedApiConfig() } ?: return false
+        val choice=withContext(Dispatchers.IO) { checkNotNull(catalog).apiConfigForSlot(slot) } ?: return false
         if(current!=epoch || gate.state.stage!=AuthStage.PARAMETERS || gate.state.busy) return false
-        parameters(config.apiId,config.apiHash,false)
-        return true
+        // Inherited app credentials are saved to the new isolated slot only after GetMe.
+        return parameters(choice.config.apiId,choice.config.apiHash,choice.inherited)
     }
     fun configurationStatus():String = configurationStatus
     fun phone(number: String) { checkThread(); require(number.matches(Regex("\\+[1-9][0-9]{6,14}"))); request(AuthAction.PHONE, TdApi.SetAuthenticationPhoneNumber(number, null)) }

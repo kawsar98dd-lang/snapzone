@@ -25,3 +25,18 @@ internal object ApiConfigCodec {
         finally { hash.fill(0) }
     }
 }
+
+/** Application credentials may be reused; account identity/session keys never are.
+ * A previously bound slot without its own saved configuration requires manual recovery,
+ * because it may have used a different API pair in an earlier pilot. */
+internal class ApiConfigChoice(val config:SavedApiConfig,val inherited:Boolean) {
+    override fun toString()="ApiConfigChoice(redacted)"
+}
+internal object ApiConfigReuse {
+    fun choose(local:()->SavedApiConfig?,isNewSlot:()->Boolean,first:()->SavedApiConfig?):ApiConfigChoice? {
+        val own=local()
+        if(own!=null)return ApiConfigChoice(own,false)
+        if(!isNewSlot())return null
+        return first()?.let {ApiConfigChoice(it,true)}
+    }
+}

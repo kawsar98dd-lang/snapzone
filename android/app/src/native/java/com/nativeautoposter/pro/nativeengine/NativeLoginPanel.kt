@@ -121,7 +121,7 @@ internal fun nativeOwnerForegroundChanged(context:Context,foreground:Boolean) {
     var apiId by remember(state.stage){ mutableStateOf("") }
     var apiHash by remember(state.stage){ mutableStateOf("") }
     var input by remember(state.stage){ mutableStateOf("") }
-    var rememberConfig by remember(state.stage){ mutableStateOf(false) }
+    var rememberConfig by remember(state.stage){ mutableStateOf(true) }
     var noSavedConfig by remember(state.stage){ mutableStateOf(false) }
     var consent by remember(selected){mutableStateOf(false)}
     var restoreSaved by remember(selected){mutableStateOf(true)}
@@ -217,18 +217,18 @@ internal fun nativeOwnerForegroundChanged(context:Context,foreground:Boolean) {
         AuthStage.START,AuthStage.CLOSED -> {
             if(OwnerPilot.canStart()) {
                 Row{Checkbox(checked=consent,onCheckedChange={consent=it});Text(tr("আমি নিজের অ্যাকাউন্টে এই পরীক্ষা অনুমোদন করছি।","I authorize this test on my own account."))}
-                Row {Checkbox(checked=restoreSaved,onCheckedChange={restoreSaved=it},enabled=enabled);Text(tr("সংরক্ষিত API তথ্য থাকলে এই সংযোগে একবার ব্যবহার করুন।","Use saved API configuration once for this connection, if available."))}
+                Row {Checkbox(checked=restoreSaved,onCheckedChange={restoreSaved=it},enabled=enabled);Text(tr("সংরক্ষিত API তথ্য ব্যবহার করুন; নতুন স্লটে প্রথম স্লটের API তথ্য ব্যবহার ও পরিচয় যাচাইয়ের পরে সংরক্ষণ করুন।","Use saved API configuration; for a new slot reuse the first slot’s app credentials and save them after identity verification."))}
                 Button(enabled=consent&&enabled&&slots.isNotEmpty(),onClick={submit{OwnerPilot.start(context,restoreSaved)}},modifier=Modifier.fillMaxWidth()){Text(tr("বাস্তব সংযোগ শুরু","Start real connection"))}
             } else Text(tr("Telegram-এর উত্তর অপেক্ষমাণ।","Awaiting Telegram response."))
         }
         AuthStage.PARAMETERS -> {
-            Text(tr("আগে সংরক্ষণ করে থাকলে সেটি ব্যবহার করুন, নতুবা নিজের API তথ্য দিন।","Use saved API configuration if available, or enter your own credentials."))
-            OutlinedButton(enabled=enabled,onClick={submit{noSavedConfig=!OwnerPilot.restoreParameters()}},modifier=Modifier.fillMaxWidth()){Text(tr("সংরক্ষিত সংযোগ পুনরুদ্ধার","Restore saved connection"))}
-            if(noSavedConfig || OwnerPilot.configurationStatus()=="NO_SAVED_CONFIG")Text(tr("সংরক্ষিত API তথ্য পাওয়া যায়নি।","No saved API configuration found."))
+            Text(tr("API ID ও Hash অ্যাপের তথ্য, Telegram অ্যাকাউন্টের নয়। প্রথম স্লটে সংরক্ষিত থাকলে নতুন স্লটে আবার লিখতে হবে না।","API ID and hash identify the app, not the Telegram account. New slots can reuse the first slot’s saved configuration."))
+            OutlinedButton(enabled=enabled,onClick={submit{noSavedConfig=!OwnerPilot.restoreParameters()}},modifier=Modifier.fillMaxWidth()){Text(tr("সংরক্ষিত API তথ্য ব্যবহার","Use saved API configuration"))}
+            if(noSavedConfig || OwnerPilot.configurationStatus()=="NO_SAVED_CONFIG")Text(tr("এই স্লটের জন্য API তথ্য পাওয়া যায়নি। প্রথম স্লটে সংরক্ষণ করুন অথবা এখানে দিন।","No eligible saved API configuration. Save it in the first slot or enter it here."))
             if(OwnerPilot.configurationStatus()=="RESTORE_FAILED")Text(tr("সংরক্ষিত তথ্য পড়া যায়নি। পুরোনো session মুছবেন না।","Saved configuration could not be read. Do not erase the existing session."),color=MaterialTheme.colorScheme.error)
             OutlinedTextField(apiId,{apiId=it.filter(Char::isDigit).take(10)},label={Text("API ID")},singleLine=true,enabled=enabled,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
             OutlinedTextField(apiHash,{apiHash=it.take(32)},label={Text("API Hash")},singleLine=true,enabled=enabled,visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),modifier=Modifier.fillMaxWidth())
-            Row { Checkbox(checked=rememberConfig,onCheckedChange={rememberConfig=it},enabled=enabled); Text(tr("পরিচয় যাচাই হলে API তথ্য এই ফোনে এনক্রিপ্ট করে রাখুন।","Encrypt API configuration on this phone after identity verification.")) }
+            Row { Checkbox(checked=rememberConfig,onCheckedChange={rememberConfig=it},enabled=enabled); Text(tr("পরিচয় যাচাই হলে API তথ্য এই ফোনে এনক্রিপ্ট করে রাখুন। প্রথম স্লটে রাখলে নতুন স্লটেও ব্যবহার করা যাবে।","Save encrypted app credentials on this phone after identity verification. Saving in the first slot enables reuse by new slots.")) }
             Button(enabled=enabled&&(apiId.toIntOrNull()?:0)>0&&apiHash.matches(Regex("[0-9a-fA-F]{32}")),onClick={
                 val id=apiId.toInt();val hash=apiHash;val save=rememberConfig;apiId="";apiHash=""
                 submit{OwnerPilot.parameters(id,hash,save)}
