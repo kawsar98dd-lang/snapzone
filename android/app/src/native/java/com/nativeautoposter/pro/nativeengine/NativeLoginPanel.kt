@@ -2,6 +2,9 @@ package com.nativeautoposter.pro.nativeengine
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -68,7 +71,7 @@ private object OwnerPilot {
     suspend fun readGroups() = checkNotNull(session).readMainGroups()
     suspend fun inspectDestination(id:Long) = checkNotNull(session).inspectDestination(id)
     suspend fun lastPost()=checkNotNull(session).lastPost()
-    suspend fun postOwnedChannel(id:Long,text:String)=checkNotNull(session).postOwnedChannel(id,text)
+    suspend fun postOwnedChannel(id:Long,text:String,at:Int,media:OwnerMediaInput?)=checkNotNull(session).postOwnedChannel(id,text,at,media)
     fun canStart() = session==null
 }
 
@@ -100,6 +103,15 @@ private object OwnerPilot {
     var checkedDestination by remember(state.stage,state.accountId){mutableStateOf<LiveDestinationPermission?>(null)}
     var postText by remember(state.stage,state.accountId,checkedDestination?.chatId){mutableStateOf("")}
     var confirmPost by remember(state.stage,state.accountId){mutableStateOf(false)}
+    var media by remember(state.stage,state.accountId,checkedDestination?.chatId){mutableStateOf<OwnerMediaInput?>(null)}
+    var schedule by remember(state.stage,state.accountId,checkedDestination?.chatId){mutableStateOf(false)}
+    var dateText by remember(state.stage,state.accountId,checkedDestination?.chatId){mutableStateOf("")}
+    val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){ uri:Uri? -> if(uri!=null)media=OwnerMediaInput(uri,OwnerMediaKind.PHOTO) }
+    val videoPicker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){ uri:Uri? -> if(uri!=null)media=OwnerMediaInput(uri,OwnerMediaKind.VIDEO) }
+    val parsedDate=if(schedule)runCatching{
+        java.time.LocalDateTime.parse(dateText,java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm").withResolverStyle(java.time.format.ResolverStyle.STRICT))
+            .atZone(java.time.ZoneId.systemDefault()).toEpochSecond()
+    }.getOrNull() else 0L
     var lastPost by remember(state.stage,state.accountId){mutableStateOf<OwnerPostRecord?>(null)}
     var journalReady by remember(state.stage,state.accountId){mutableStateOf(false)}
     var resend by remember(state.stage){mutableStateOf(false)}
@@ -198,9 +210,10 @@ private object OwnerPilot {
                 "SAVED" -> Text(tr("API তথ্য নিরাপদে সংরক্ষিত হয়েছে।","API configuration saved securely."))
                 "SAVE_FAILED" -> Text(tr("API তথ্য সংরক্ষণ করা যায়নি। বর্তমান লগইন আলাদাভাবে যাচাই হয়েছে।","API configuration save failed. Current login was verified separately."),color=MaterialTheme.colorScheme.error)
             }
-            Text(tr("নিজের চ্যানেলে একটি করে পরীক্ষামূলক বাস্তব টেক্সট পোস্ট। স্বয়ংক্রিয় পোস্টিং ও বাণিজ্যিক লাইসেন্স এখনো চালু নয়।","One explicit real text post at a time to your own channel. Automated posting and commercial licensing are not enabled."))
+            Text(tr("নিজের চ্যানেলে একটি করে বাস্তব পোস্ট বা একবারের schedule। পুনরাবৃত্তি ও বাণিজ্যিক লাইসেন্স এখনো চালু নয়।","One explicit real post to your own channel. Once scheduling is supported; recurring automation and commercial licensing are not enabled."))
             lastPost?.let { r -> Text(when(r.state) {
                 OwnerPostState.SENT -> tr("শেষ পোস্ট: Telegram নিশ্চিত করেছে","Last post: confirmed by Telegram")
+                OwnerPostState.SCHEDULED -> tr("শেষ পোস্ট: Telegram schedule গ্রহণ করেছে; এখনো প্রকাশিত নয়","Last post: Telegram accepted schedule; not yet published")
                 OwnerPostState.FAILED -> tr("শেষ পোস্ট: Telegram ব্যর্থ জানিয়েছে","Last post: Telegram reported failure")
                 OwnerPostState.IN_FLIGHT -> tr("শেষ পোস্ট: ফলাফল অনিশ্চিত। পুনরায় পাঠানো বন্ধ; Telegram-এ যাচাই করুন।","Last post: uncertain. Further sends blocked; inspect Telegram.")
             }) }
@@ -246,26 +259,40 @@ private object OwnerPilot {
                     }
                 }
             }
-            val destination=checkedDestination?.takeIf{it.ownedChannel && it.assessment.content.text && it.accountId==state.accountId}
+            val destination=checkedDestination?.takeIf{it.ownedChannel && it.assessment.content.any() && it.accountId==state.accountId}
             val row=chatSnapshot?.rows?.firstOrNull{it.id==destination?.chatId}
             if(row!=null && destination!=null) {
                 HorizontalDivider()
-                Text(tr("বাস্তব টেক্সট পোস্ট","Real text post"),style=MaterialTheme.typography.titleMedium)
+                Text(tr("বাস্তব পোস্ট","Real post"),style=MaterialTheme.typography.titleMedium)
                 Text(row.title)
-                OutlinedTextField(postText,{postText=it.take(OwnerPostRules.MAX_TEXT)},
+                Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                    TextButton(enabled=enabled&&destination.assessment.content.photo,onClick={photoPicker.launch("image/*")}){Text(tr("ছবি","Photo"))}
+                    TextButton(enabled=enabled&&destination.assessment.content.video,onClick={videoPicker.launch("video/mp4")}){Text(tr("ভিডিও","Video"))}
+                    TextButton(enabled=enabled&&media!=null,onClick={media=null}){Text(tr("সরান","Remove"))}
+                }
+                media?.let{Text(if(it.kind==OwnerMediaKind.PHOTO)tr("ছবি নির্বাচিত · JPEG/PNG ≤ 10 MB","Photo selected · JPEG/PNG ≤ 10 MB")else tr("ভিডিও নির্বাচিত · H.264 MP4 ≤ 50 MB","Video selected · H.264 MP4 ≤ 50 MB"))}
+                Row{Checkbox(checked=schedule,onCheckedChange={schedule=it},enabled=enabled);Text(tr("একবার নির্ধারিত সময়ে","Schedule once"))}
+                if(schedule) {
+                    OutlinedTextField(dateText,{dateText=it.take(16)},label={Text("YYYY-MM-DD HH:MM")},singleLine=true,enabled=enabled,modifier=Modifier.fillMaxWidth())
+                    Text(tr("ফোনের স্থানীয় সময় · ৫ মিনিট থেকে ৭ দিনের মধ্যে।","Phone local time · 5 minutes to 7 days ahead."))
+                }
+                val permitted=when(media?.kind){null->destination.assessment.content.text;OwnerMediaKind.PHOTO->destination.assessment.content.photo;OwnerMediaKind.VIDEO->destination.assessment.content.video}
+                val textValid=if(media==null)OwnerPostRules.validText(postText)else postText.length<=1024
+                val dateValid=!schedule || (parsedDate!=null && OwnerPostRules.validSchedule(parsedDate,System.currentTimeMillis()/1000L))
+                OutlinedTextField(postText,{postText=it.take(if(media==null)OwnerPostRules.MAX_TEXT else 1024)},
                     label={Text(tr("পোস্টের লেখা","Post text"))},enabled=enabled,
                     modifier=Modifier.fillMaxWidth(),minLines=3)
-                Button(enabled=enabled&&journalReady&&OwnerPostRules.canStart(lastPost)&&OwnerPostRules.validText(postText),
+                Button(enabled=enabled&&journalReady&&OwnerPostRules.canStart(lastPost)&&permitted&&textValid&&dateValid,
                     onClick={confirmPost=true},modifier=Modifier.fillMaxWidth()){Text(tr("পোস্ট যাচাই ও নিশ্চিত করুন","Review and confirm post"))}
                 if(confirmPost) AlertDialog(onDismissRequest={confirmPost=false},
                     title={Text(tr("বাস্তব পোস্ট পাঠাবেন?","Send a real post?"))},
-                    text={Column {Text(row.title);Text(postText);Text(tr("নিজের চ্যানেলে এখনই একটি পোস্ট যাবে।","One post will be sent now to your own channel."))}},
+                    text={Column {Text(row.title);Text(postText);Text(if(schedule)tr("নিজের চ্যানেলে নির্ধারিত সময়ে একটি পোস্টের অনুরোধ যাবে: ","One scheduled post request to your own channel: ")+dateText else tr("নিজের চ্যানেলে এখনই একটি পোস্ট যাবে।","One post will be sent now to your own channel."))}},
                     confirmButton={TextButton(onClick={
                         confirmPost=false
-                        val body=postText;val id=destination.chatId
+                        val body=postText;val id=destination.chatId;val at=parsedDate?.toInt() ?: return@TextButton;val chosen=media
                         submit{
                             journalReady=false
-                            try {lastPost=OwnerPilot.postOwnedChannel(id,body);postText=""}
+                            try {lastPost=OwnerPilot.postOwnedChannel(id,body,at,chosen);postText="";media=null}
                             finally {
                                 lastPost=OwnerPilot.lastPost()
                                 journalReady=true

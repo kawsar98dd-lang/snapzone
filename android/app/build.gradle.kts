@@ -34,7 +34,7 @@ android {
     namespace = "com.nativeautoposter.pro"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
-    defaultConfig { applicationId = "com.nativeautoposter.pro"; minSdk = 26; targetSdk = 35; versionCode = 30; versionName = "11.1.2-owner-live"; buildConfigField("boolean", "OWNER_LIVE_PILOT", "false"); testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
+    defaultConfig { applicationId = "com.nativeautoposter.pro"; minSdk = 26; targetSdk = 35; versionCode = 31; versionName = "11.2.0-owner-live"; buildConfigField("boolean", "OWNER_LIVE_PILOT", "false"); testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     lint { abortOnError = true; textReport = true; xmlReport = true }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

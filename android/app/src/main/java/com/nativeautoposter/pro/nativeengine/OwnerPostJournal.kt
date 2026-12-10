@@ -39,9 +39,9 @@ internal class OwnerPostJournal(context:Context,slot:UUID) {
     fun last(account:Long):OwnerPostRecord?=synchronized(lock){
         readLocked()?.also { check(it.accountId==account) { "STORAGE" } }
     }
-    fun begin(account:Long,chat:Long):OwnerPostRecord=synchronized(lock){
+    fun begin(account:Long,chat:Long,scheduledAt:Int=0):OwnerPostRecord=synchronized(lock){
         check(OwnerPostRules.canStart(last(account))) { "UNRESOLVED_POST" }
-        OwnerPostRecord(UUID.randomUUID(),account,chat,OwnerPostState.IN_FLIGHT).also(::writeLocked)
+        OwnerPostRecord(UUID.randomUUID(),account,chat,OwnerPostState.IN_FLIGHT,scheduledAt=scheduledAt).also(::writeLocked)
     }
     fun finish(record:OwnerPostRecord,state:OwnerPostState,message:Long):OwnerPostRecord=synchronized(lock){
         val current=checkNotNull(last(record.accountId))

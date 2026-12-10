@@ -37,7 +37,7 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
     private var posting = false
     private val journal=OwnerPostJournal(context,slot)
     private data class SendReceipt(val oldId:Long,val state:OwnerPostState,val finalId:Long)
-    private class SendWatch(val chat:Long) {
+    private class SendWatch(val chat:Long,val scheduledAt:Int) {
         var temporaryId:Long?=null
         val early=LinkedHashMap<Long,SendReceipt>()
         val done=CompletableDeferred<SendReceipt>()
@@ -83,8 +83,8 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
     private fun onUpdate(value: TdApi.Object) {
         if(value is TdApi.UpdateMessageSendSucceeded) {
             val watch=sendWatch
-            if(watch!=null && value.message.chatId==watch.chat && value.message.isOutgoing && value.message.schedulingState==null && value.message.sendingState==null && value.message.id!=0L)
-                watch.accept(SendReceipt(value.oldMessageId,OwnerPostState.SENT,value.message.id))
+            if(watch!=null && value.message.chatId==watch.chat && value.message.isOutgoing && matchesSchedule(value.message,watch.scheduledAt) && value.message.sendingState==null && value.message.id!=0L)
+                watch.accept(SendReceipt(value.oldMessageId,if(watch.scheduledAt>0)OwnerPostState.SCHEDULED else OwnerPostState.SENT,value.message.id))
             return
         }
         if(value is TdApi.UpdateMessageSendFailed) {
@@ -158,7 +158,7 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
                 systemLanguageCode = "bn"
                 deviceModel = "Android"
                 systemVersion = Build.VERSION.RELEASE
-                applicationVersion = "11.1.2"
+                applicationVersion = "11.2.0"
             }
             pendingConfig=if(rememberConfig) SavedApiConfig(apiId,apiHash) else null
             if(!request(AuthAction.PARAMETERS, p)) pendingConfig=null
@@ -298,35 +298,44 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
     /** Owner-only acceptance action, one explicit text post to a channel owned by this account.
      * No batch, background, retry, group sends, paid messages or scheduling.
      */
-    suspend fun postOwnedChannel(chatId:Long,text:String):OwnerPostRecord {
+    private fun matchesSchedule(message:TdApi.Message,at:Int):Boolean {
+        val state=message.schedulingState
+        return if(at==0) state==null else state is TdApi.MessageSchedulingStateSendAtDate && state.sendDate==at && state.repeatPeriod==0
+    }
+    suspend fun postOwnedChannel(chatId:Long,text:String,scheduledAt:Int=0,media:OwnerMediaInput?=null):OwnerPostRecord {
         checkThread()
-        require(OwnerPostRules.validText(text))
+        require(if(media==null)OwnerPostRules.validText(text) else text.length<=1024 && !text.contains('\u0000'))
+        require(scheduledAt==0 || OwnerPostRules.validSchedule(scheduledAt.toLong(),System.currentTimeMillis()/1000L))
         check(!posting && !readBusy && REAL_AUTH_ACCEPTED)
         posting=true
         try {
             val permission=inspectDestination(chatId)
-            check(permission.ownedChannel && permission.assessment.content.text)
+            check(permission.ownedChannel && when(media?.kind){null->permission.assessment.content.text;OwnerMediaKind.PHOTO->permission.assessment.content.photo;OwnerMediaKind.VIDEO->permission.assessment.content.video})
             val account=permission.accountId
             val active=checkNotNull(client)
             val current=epoch
             fun valid()=epoch==current && client===active && gate.state.stage==AuthStage.READY &&
                 gate.state.accountId==account && !gate.state.busy
             check(valid())
-            val record=withContext(Dispatchers.IO){journal.begin(account,chatId)}
+            val record=withContext(Dispatchers.IO){journal.begin(account,chatId,scheduledAt)}
             // Once persisted, any interrupted/ambiguous outcome stays blocked. No automatic resend.
             check(valid())
-            val watch=SendWatch(chatId)
+            val watch=SendWatch(chatId,scheduledAt)
             sendWatch=watch
             try {
-                val input=TdApi.InputMessageText(TdApi.FormattedText(text,emptyArray<TdApi.TextEntity>()),
+                val staged=if(media==null)null else withContext(Dispatchers.IO){OwnerMediaStage.prepare(context,slot,record.attempt,media,text)}
+                check(valid())
+                check(scheduledAt==0 || OwnerPostRules.validSchedule(scheduledAt.toLong(),System.currentTimeMillis()/1000L))
+                val input=staged?.second ?: TdApi.InputMessageText(TdApi.FormattedText(text,emptyArray<TdApi.TextEntity>()),
                     TdApi.LinkPreviewOptions(true,"",false,false,false),false)
                 val options=TdApi.MessageSendOptions().apply {
                     disableNotification=true
                     allowPaidBroadcast=false
                     paidMessageStarCount=0
                     onlyPreview=false
+                    if(scheduledAt>0)schedulingState=TdApi.MessageSchedulingStateSendAtDate(scheduledAt,0)
                 }
-                val response=withTimeout(20_000L) {
+                val response=withTimeout(30_000L) {
                     suspendCancellableCoroutine<TdApi.Object>{ c ->
                         active.send(TdApi.SendMessage(chatId,null,null,options,null,input)){ value ->
                             if(c.isActive)c.resume(value)
@@ -336,18 +345,20 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
                 check(valid())
                 // An immediate Error or malformed response cannot establish delivery; retain marker.
                 val message=response as? TdApi.Message ?: return record
-                check(message.chatId==chatId && message.isOutgoing && message.id!=0L && message.schedulingState==null)
+                check(message.chatId==chatId && message.isOutgoing && message.id!=0L && matchesSchedule(message,scheduledAt))
                 val receipt=when(message.sendingState) {
-                    null -> SendReceipt(message.id,OwnerPostState.SENT,message.id)
+                    null -> SendReceipt(message.id,if(scheduledAt>0)OwnerPostState.SCHEDULED else OwnerPostState.SENT,message.id)
                     is TdApi.MessageSendingStateFailed -> SendReceipt(message.id,OwnerPostState.FAILED,0)
                     is TdApi.MessageSendingStatePending -> {
                         watch.match(message.id)
-                        withTimeout(45_000L){watch.done.await()}
+                        withTimeout(if(media==null)45_000L else 180_000L){watch.done.await()}
                     }
                     else -> return record
                 }
                 check(valid())
-                return withContext(Dispatchers.IO){journal.finish(record,receipt.state,receipt.finalId)}
+                return withContext(Dispatchers.IO){
+                    journal.finish(record,receipt.state,receipt.finalId).also { staged?.first?.delete() }
+                }
             } finally {sendWatch=null}
         } finally {posting=false}
     }

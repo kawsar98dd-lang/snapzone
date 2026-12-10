@@ -30,4 +30,18 @@ class OwnerPostRulesTest {
         assertTrue(runCatching{OwnerPostRules.decode(OwnerPostRules.encode(initial)+byteArrayOf(0))}.isFailure)
         assertTrue(runCatching{initial.copy(state=OwnerPostState.SENT)}.isFailure)
     }
+    @Test fun onceScheduleBoundsAndDistinctReceipt() {
+        val now=1800000000L
+        assertFalse(OwnerPostRules.validSchedule(now+299,now))
+        assertTrue(OwnerPostRules.validSchedule(now+300,now))
+        assertTrue(OwnerPostRules.validSchedule(now+604800,now))
+        assertFalse(OwnerPostRules.validSchedule(now+604801,now))
+        val pending=initial.copy(scheduledAt=(now+600).toInt())
+        val accepted=OwnerPostRules.finish(pending,pending.attempt,42,-100,OwnerPostState.SCHEDULED,8)
+        assertEquals(accepted,OwnerPostRules.decode(OwnerPostRules.encode(accepted)))
+        assertTrue(runCatching{OwnerPostRules.finish(pending,pending.attempt,42,-100,OwnerPostState.SENT,8)}.isFailure)
+    }
+    @Test fun previousJournalFormatRemainsReadable() {
+        assertEquals(initial,OwnerPostRules.decode(OwnerPostRules.encode(initial).copyOf(48)))
+    }
 }
