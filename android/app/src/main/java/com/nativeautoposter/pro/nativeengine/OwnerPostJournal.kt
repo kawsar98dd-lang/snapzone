@@ -83,5 +83,9 @@ internal class OwnerPostJournal(context:Context,slot:UUID) {
         val current=checkNotNull(last(record.accountId))
         OwnerPostRules.finish(current,record.attempt,record.accountId,record.chatId,state,message).also(::writeLocked)
     }
+    fun acknowledgeUncertain(expected:OwnerPostRecord,account:Long,confirmed:Boolean):OwnerPostRecord=synchronized(lock){
+        val current=checkNotNull(last(account))
+        OwnerPostRules.acknowledgeUncertain(current,expected,account,confirmed).also(::writeLocked)
+    }
     companion object {private val lock=Any()}
 }

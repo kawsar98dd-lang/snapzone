@@ -24,7 +24,7 @@ import org.drinkless.tdlib.TdApi
 
 /** Compiled only with the pinned official generated Java/JNI. No real UI is enabled in Batch 01. */
 internal class TdlibSession(private val context: Context, private val slot:UUID=OwnerSlotRules.LEGACY,
-                            private val catalog:OwnerSlotStore?=null, private val publish: (AuthSnapshot) -> Unit) {
+                            private val catalog:OwnerSlotStore?=null, private val restoreOnStart:Boolean=false, private val publish: (AuthSnapshot) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val gate = AuthGate()
     private val tasks = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -33,9 +33,12 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
     private var closureKind = "NONE"
     private var pendingConfig: SavedApiConfig? = null
     private var configurationStatus = "NONE"
+    private var restoreAttempted=false
+    private var restoringConfig=false
     private var listedDestinations: Set<Long> = emptySet()
     private var readBusy = false
     private var posting = false
+    private val attemptsThisConnection=mutableSetOf<UUID>()
     private val journal=OwnerPostJournal(context,slot)
     private data class SendReceipt(val oldId:Long,val state:OwnerPostState,val finalId:Long)
     private class SendWatch(val chat:Long,val scheduledAt:Int) {
@@ -56,7 +59,7 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
     private var delivery = "UNKNOWN"
     private var epoch = 0L
     private fun checkThread() = check(Looper.myLooper() == Looper.getMainLooper())
-    private fun emit() = publish(gate.state)
+    private fun emit() = publish(gate.state.copy(busy=gate.state.busy || restoringConfig))
     private fun watchClosing() {
         if (gate.state.stage != AuthStage.CLOSING || closeWatch != null) return
         val current = epoch
@@ -72,7 +75,7 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
         // Explicit compile-time lock: enabling credentials requires a separately reviewed pilot commit.
         check(REAL_AUTH_ACCEPTED && context.packageName == "com.nativeautoposter.pro.pilot" && context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) { "PILOT_LOCKED" }
         check(client == null && owner == null && catalog!=null)
-        gate.reset(); logoutObserved = false; closureKind = "NONE"; pendingConfig=null; configurationStatus="NONE"; emit()
+        gate.reset(); logoutObserved = false; closureKind = "NONE"; pendingConfig=null; configurationStatus="NONE"; restoreAttempted=false; restoringConfig=false; emit()
         configureLogging()
         owner = this
         val current = ++epoch
@@ -124,8 +127,21 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
         if (stage == AuthStage.CLOSED) {
             closeWatch?.let { main.removeCallbacks(it) }; closeWatch = null
             closureKind = if (logoutObserved) "LOGOUT_STATE_AND_CLOSED" else "CLOSED_ONLY"
-            pendingConfig=null
+            pendingConfig=null;restoringConfig=false
             client = null; epoch++; tasks.cancel(); if(owner === this) owner = null
+        }
+        if(gate.state.stage==AuthStage.PARAMETERS && restoreOnStart && !restoreAttempted) {
+            restoreAttempted=true;restoringConfig=true
+            val current=epoch
+            emit()
+            tasks.launch {
+                try {
+                    val restored=restoreParametersInternal()
+                    if(epoch==current) configurationStatus=if(restored) "RESTORE_REQUESTED" else "NO_SAVED_CONFIG"
+                } catch(e:CancellationException){throw e}
+                catch(_:Exception){if(epoch==current)configurationStatus="RESTORE_FAILED"}
+                finally {if(epoch==current){restoringConfig=false;emit()}}
+            }
         }
         watchClosing()
         emit()
@@ -166,6 +182,10 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
         } finally { temporary?.fill(0) }
     }
     suspend fun restoreParameters():Boolean {
+        check(!restoringConfig)
+        return restoreParametersInternal()
+    }
+    private suspend fun restoreParametersInternal():Boolean {
         checkThread()
         check(gate.state.stage==AuthStage.PARAMETERS && !gate.state.busy)
         val current=epoch
@@ -296,6 +316,20 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
         check(gate.state.stage==AuthStage.READY)
         return withContext(Dispatchers.IO){journal.last(account)}
     }
+    /** Only a user-reviewed marker from a previous connection may be acknowledged.
+     * No provider call, automatic resend, or claim of successful/failed delivery. */
+    suspend fun reviewUncertain(expected:OwnerPostRecord,confirmed:Boolean):OwnerPostRecord {
+        checkThread()
+        val account=checkNotNull(gate.state.accountId)
+        check(gate.state.stage==AuthStage.READY && !gate.state.busy && !posting && !readBusy && sendWatch==null)
+        // A new client must have been explicitly opened after the original attempt.
+        check(expected.attempt !in attemptsThisConnection)
+        check(expected.accountId==account && confirmed)
+        posting=true
+        try {
+            return withContext(Dispatchers.IO){journal.acknowledgeUncertain(expected,account,confirmed)}
+        } finally {posting=false}
+    }
     suspend fun postHistory():List<OwnerPostRecord> {
         checkThread()
         val account=checkNotNull(gate.state.accountId)
@@ -402,7 +436,8 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
             fun valid()=epoch==current && client===active && gate.state.stage==AuthStage.READY &&
                 gate.state.accountId==account && !gate.state.busy
             check(valid())
-            val record=withContext(Dispatchers.IO){journal.begin(account,chatId,scheduledAt)}
+            val record=withContext(NonCancellable+Dispatchers.IO){journal.begin(account,chatId,scheduledAt)}
+            attemptsThisConnection.add(record.attempt)
             // No retry after dispatch starts; local validation errors before dispatch are distinct.
             val watch=SendWatch(chatId,scheduledAt)
             var dispatchStarted=false

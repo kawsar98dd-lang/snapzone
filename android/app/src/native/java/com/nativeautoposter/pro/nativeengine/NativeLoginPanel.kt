@@ -46,9 +46,9 @@ private object OwnerPilot {
         selected=id; snapshot=AuthSnapshot(); lastClosure="NONE"
     }
     var lastClosure by mutableStateOf("NONE"); private set
-    fun start(context: Context) {
+    fun start(context: Context,restoreSaved:Boolean) {
         check(session == null)
-        val created = TdlibSession(context.applicationContext,selected,checkNotNull(catalog)) {
+        val created = TdlibSession(context.applicationContext,selected,checkNotNull(catalog),restoreSaved) {
             snapshot=it
             if(it.stage==AuthStage.CLOSED) { lastClosure=session?.closureStatus() ?: "NONE"; session=null }
         }
@@ -71,6 +71,7 @@ private object OwnerPilot {
     suspend fun readGroups() = checkNotNull(session).readMainGroups()
     suspend fun inspectDestination(id:Long) = checkNotNull(session).inspectDestination(id)
     suspend fun lastPost()=checkNotNull(session).lastPost()
+    suspend fun reviewUncertain(record:OwnerPostRecord,confirmed:Boolean)=checkNotNull(session).reviewUncertain(record,confirmed)
     suspend fun postHistory()=checkNotNull(session).postHistory()
     suspend fun scheduledPosts(id:Long)=checkNotNull(session).scheduledPosts(id)
     suspend fun controlSchedule(id:Long,row:OwnerScheduledRow,at:Int?)=checkNotNull(session).controlSchedule(id,row,at)
@@ -99,6 +100,7 @@ private object OwnerPilot {
     var rememberConfig by remember(state.stage){ mutableStateOf(false) }
     var noSavedConfig by remember(state.stage){ mutableStateOf(false) }
     var consent by remember(selected){mutableStateOf(false)}
+    var restoreSaved by remember(selected){mutableStateOf(true)}
     var submitting by remember{mutableStateOf(false)}
     var error by remember(state.stage){mutableStateOf(false)}
     var confirmLogout by remember{mutableStateOf(false)}
@@ -117,6 +119,8 @@ private object OwnerPilot {
     }.getOrNull() else 0L
     var lastPost by remember(state.stage,state.accountId){mutableStateOf<OwnerPostRecord?>(null)}
     var journalReady by remember(state.stage,state.accountId){mutableStateOf(false)}
+    var reviewTarget by remember(state.stage,state.accountId){mutableStateOf<OwnerPostRecord?>(null)}
+    var reviewConfirmed by remember(state.stage,state.accountId){mutableStateOf(false)}
     var history by remember(state.stage,state.accountId){mutableStateOf<List<OwnerPostRecord>?>(null)}
     var scheduledSnapshot by remember(state.stage,state.accountId,checkedDestination?.chatId){mutableStateOf<OwnerScheduledSnapshot?>(null)}
     var controlTarget by remember(state.stage,state.accountId,checkedDestination?.chatId){mutableStateOf<OwnerScheduledRow?>(null)}
@@ -180,13 +184,15 @@ private object OwnerPilot {
         AuthStage.START,AuthStage.CLOSED -> {
             if(OwnerPilot.canStart()) {
                 Row{Checkbox(checked=consent,onCheckedChange={consent=it});Text(tr("আমি নিজের অ্যাকাউন্টে এই পরীক্ষা অনুমোদন করছি।","I authorize this test on my own account."))}
-                Button(enabled=consent&&enabled&&slots.isNotEmpty(),onClick={submit{OwnerPilot.start(context)}},modifier=Modifier.fillMaxWidth()){Text(tr("বাস্তব সংযোগ শুরু","Start real connection"))}
+                Row {Checkbox(checked=restoreSaved,onCheckedChange={restoreSaved=it},enabled=enabled);Text(tr("সংরক্ষিত API তথ্য থাকলে এই সংযোগে একবার ব্যবহার করুন।","Use saved API configuration once for this connection, if available."))}
+                Button(enabled=consent&&enabled&&slots.isNotEmpty(),onClick={submit{OwnerPilot.start(context,restoreSaved)}},modifier=Modifier.fillMaxWidth()){Text(tr("বাস্তব সংযোগ শুরু","Start real connection"))}
             } else Text(tr("Telegram-এর উত্তর অপেক্ষমাণ।","Awaiting Telegram response."))
         }
         AuthStage.PARAMETERS -> {
             Text(tr("আগে সংরক্ষণ করে থাকলে সেটি ব্যবহার করুন, নতুবা নিজের API তথ্য দিন।","Use saved API configuration if available, or enter your own credentials."))
             OutlinedButton(enabled=enabled,onClick={submit{noSavedConfig=!OwnerPilot.restoreParameters()}},modifier=Modifier.fillMaxWidth()){Text(tr("সংরক্ষিত সংযোগ পুনরুদ্ধার","Restore saved connection"))}
-            if(noSavedConfig)Text(tr("সংরক্ষিত API তথ্য পাওয়া যায়নি।","No saved API configuration found."))
+            if(noSavedConfig || OwnerPilot.configurationStatus()=="NO_SAVED_CONFIG")Text(tr("সংরক্ষিত API তথ্য পাওয়া যায়নি।","No saved API configuration found."))
+            if(OwnerPilot.configurationStatus()=="RESTORE_FAILED")Text(tr("সংরক্ষিত তথ্য পড়া যায়নি। পুরোনো session মুছবেন না।","Saved configuration could not be read. Do not erase the existing session."),color=MaterialTheme.colorScheme.error)
             OutlinedTextField(apiId,{apiId=it.filter(Char::isDigit).take(10)},label={Text("API ID")},singleLine=true,enabled=enabled,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
             OutlinedTextField(apiHash,{apiHash=it.take(32)},label={Text("API Hash")},singleLine=true,enabled=enabled,visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),modifier=Modifier.fillMaxWidth())
             Row { Checkbox(checked=rememberConfig,onCheckedChange={rememberConfig=it},enabled=enabled); Text(tr("পরিচয় যাচাই হলে API তথ্য এই ফোনে এনক্রিপ্ট করে রাখুন।","Encrypt API configuration on this phone after identity verification.")) }
@@ -225,8 +231,33 @@ private object OwnerPilot {
                 OwnerPostState.SCHEDULED -> tr("শেষ পোস্ট: Telegram schedule গ্রহণ করেছে; এখনো প্রকাশিত নয়","Last post: Telegram accepted schedule; not yet published")
                 OwnerPostState.FAILED -> tr("শেষ পোস্ট: Telegram ব্যর্থ জানিয়েছে","Last post: Telegram reported failure")
                 OwnerPostState.NOT_DISPATCHED -> tr("শেষ চেষ্টা: Telegram-এ পাঠানো শুরু হয়নি; তথ্য ঠিক করে আবার চেষ্টা করুন।","Last attempt: dispatch did not start; correct the input before trying again.")
+                OwnerPostState.REVIEWED_UNCERTAIN -> tr("শেষ পোস্ট: মালিক যাচাই করেছেন; ফলাফল এখনো অনিশ্চিত।","Last post: reviewed by owner; delivery remains uncertain.")
                 OwnerPostState.IN_FLIGHT -> tr("শেষ পোস্ট: ফলাফল অনিশ্চিত। পুনরায় পাঠানো বন্ধ; Telegram-এ যাচাই করুন।","Last post: uncertain. Further sends blocked; inspect Telegram.")
             }) }
+            lastPost?.takeIf{it.state==OwnerPostState.IN_FLIGHT}?.let { uncertain ->
+                Text(tr("আগের সংযোগ বন্ধ করে পুনরায় খুলুন। Telegram-এ চ্যানেল ও Scheduled Messages পরীক্ষা করুন। আগের পোস্ট পুনরায় পাঠাবেন না।","Close and reopen the connection. Inspect the channel and Scheduled Messages in Telegram. Do not resend the previous post."),style=MaterialTheme.typography.bodySmall)
+                OutlinedButton(enabled=enabled&&journalReady,onClick={reviewTarget=uncertain;reviewConfirmed=false},modifier=Modifier.fillMaxWidth()){
+                    Text(tr("অনিশ্চিত ফলাফল পর্যালোচনা","Review uncertain outcome"))
+                }
+            }
+            reviewTarget?.let { target ->
+                AlertDialog(onDismissRequest={reviewTarget=null},
+                    title={Text(tr("ফলাফল পর্যালোচনা","Review delivery outcome"))},
+                    text={Column {
+                        Text(tr("আগের সংযোগে কাজ চললে এটি গ্রহণ করা হবে না। এই কাজ সফল বা ব্যর্থ প্রমাণ করে না, কোনো পোস্ট পাঠায় না।","This is refused in the original connection. It does not establish success or failure, and sends nothing."))
+                        Text(tr("চ্যাট ID: ","Chat ID: ")+target.chatId)
+                        Row {Checkbox(checked=reviewConfirmed,onCheckedChange={reviewConfirmed=it});Text(tr("আমি Telegram-এ যাচাই করেছি। পুরোনো পোস্ট আবার পাঠাব না।","I inspected Telegram and will not resend the previous post."))}
+                    }},
+                    confirmButton={TextButton(enabled=enabled&&reviewConfirmed,onClick={
+                        reviewTarget=null
+                        submit{
+                            journalReady=false
+                            try {lastPost=OwnerPilot.reviewUncertain(target,true);history=null}
+                            finally {lastPost=OwnerPilot.lastPost();journalReady=true}
+                        }
+                    }){Text(tr("পর্যালোচনা রেকর্ড করুন","Record review"))}},
+                    dismissButton={TextButton(onClick={reviewTarget=null}){Text(tr("ফিরুন","Back"))}})
+            }
             OutlinedButton(enabled=enabled,onClick={submit{history=OwnerPilot.postHistory()}},modifier=Modifier.fillMaxWidth()){
                 Text(tr("পোস্টের ইতিহাস দেখুন","View post history"))
             }
@@ -241,6 +272,7 @@ private object OwnerPilot {
                             OwnerPostState.FAILED -> tr("Telegram ব্যর্থ জানিয়েছে","Provider reported failure")
                             OwnerPostState.NOT_DISPATCHED -> tr("পাঠানো শুরু হয়নি","Not dispatched")
                             OwnerPostState.IN_FLIGHT -> tr("ফলাফল অনিশ্চিত","Uncertain")
+                            OwnerPostState.REVIEWED_UNCERTAIN -> tr("মালিক দেখেছেন; ফলাফল অনিশ্চিত","Owner reviewed; still uncertain")
                         }+" · "+item.attempt.toString().take(8))
                     }
                 }
