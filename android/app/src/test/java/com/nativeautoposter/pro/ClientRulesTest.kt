@@ -71,4 +71,14 @@ class ClientRulesTest {
         assertEquals(1, ClientRules.version(1))
         assertTrue(runCatching { ClientRules.version(0) }.isFailure)
     }
+    @Test fun livePilotCaptureExceptionDoesNotEscapeOwnerPackage() {
+        assertTrue(ClientRules.allowAllScreenshots(false,"com.nativeautoposter.pro.pilot",true))
+        assertFalse(ClientRules.allowAllScreenshots(false,"com.nativeautoposter.pro.pilot",false))
+        assertFalse(ClientRules.allowAllScreenshots(true,"com.nativeautoposter.pro.pilot",true))
+        for (pkg in listOf("com.nativeautoposter.pro","com.nativeautoposter.pro.dev",
+            "com.nativeautoposter.pro.staging","com.nativeautoposter.pro.pilot.fake","")) {
+            assertFalse(ClientRules.allowAllScreenshots(false,pkg,true))
+            assertFalse(ClientRules.allowAllScreenshots(true,pkg,true))
+        }
+    }
 }

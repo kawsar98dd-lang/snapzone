@@ -13,6 +13,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
 
@@ -119,7 +122,7 @@ internal class TdlibSession(private val context: Context, private val publish: (
                 systemLanguageCode = "bn"
                 deviceModel = "Android"
                 systemVersion = Build.VERSION.RELEASE
-                applicationVersion = "11.0.0"
+                applicationVersion = "11.1.1"
             }
             request(AuthAction.PARAMETERS, p)
         } finally { temporary?.fill(0) }
@@ -134,6 +137,53 @@ internal class TdlibSession(private val context: Context, private val publish: (
     }
     fun close() { checkThread(); request(AuthAction.CLOSE, TdApi.Close()) }
     fun logout() { checkThread(); request(AuthAction.LOGOUT, TdApi.LogOut()) }
+    /** User-triggered single-account snapshot, not a full synchronized chat index.
+     * Only bounded read queries, no message history, sending, joining or member enumeration.
+     */
+    suspend fun readMainGroups(): LiveChatSnapshot {
+        checkThread()
+        check(REAL_AUTH_ACCEPTED && gate.state.stage==AuthStage.READY && !gate.state.busy)
+        val active=checkNotNull(client)
+        val current=epoch
+        fun valid() = epoch==current && client===active && gate.state.stage==AuthStage.READY && !gate.state.busy
+        suspend fun read(function: TdApi.Function<*>): TdApi.Object {
+            check(valid())
+            val result=withTimeout(10_000L) {
+                suspendCancellableCoroutine<TdApi.Object> { continuation ->
+                    active.send(function) { value ->
+                        if(continuation.isActive) continuation.resume(value)
+                    }
+                }
+            }
+            check(valid())
+            return result
+        }
+        return withTimeout(60_000L) {
+            // LoadChats may return 404 at end of list; the subsequent snapshot is still valid.
+            val loaded=read(TdApi.LoadChats(null,LiveChatRules.LIMIT))
+            check(loaded is TdApi.Ok || (loaded is TdApi.Error && loaded.code==404))
+            val list=read(TdApi.GetChats(null,LiveChatRules.LIMIT)) as? TdApi.Chats ?: error("CHAT_LIST")
+            val ids=LiveChatRules.boundedIds(list.chatIds)
+            val rows=mutableListOf<LiveChatRow>()
+            var incomplete=list.totalCount>ids.size || ids.size==LiveChatRules.LIMIT
+            for(id in ids) {
+                val result=read(TdApi.GetChat(id))
+                if(result !is TdApi.Chat || result.id!=id) {
+                    if(result is TdApi.Error && result.code==429) error("RATE_LIMIT")
+                    incomplete=true
+                    continue
+                }
+                val kind=when(val type=result.type) {
+                    is TdApi.ChatTypeBasicGroup -> LiveChatKind.GROUP
+                    is TdApi.ChatTypeSupergroup -> if(type.isChannel) LiveChatKind.CHANNEL else LiveChatKind.GROUP
+                    else -> null
+                }
+                if(kind!=null) rows.add(LiveChatRow(id,LiveChatRules.title(result.title),kind))
+            }
+            check(valid())
+            LiveChatSnapshot(rows.toList(),ids.size,incomplete)
+        }
+    }
     fun closureStatus(): String = closureKind
     fun deliveryMethod(): String = delivery
     fun resendAvailable(): Boolean = canResend && android.os.SystemClock.elapsedRealtime() >= nextResendAt

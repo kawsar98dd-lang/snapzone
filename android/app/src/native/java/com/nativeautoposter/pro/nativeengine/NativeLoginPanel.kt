@@ -40,6 +40,7 @@ private object OwnerPilot {
     fun deliveryMethod() = session?.deliveryMethod() ?: "UNKNOWN"
     fun close() { session?.close() }
     fun logout() { session?.logout() }
+    suspend fun readGroups() = checkNotNull(session).readMainGroups()
     fun canStart() = session==null
 }
 
@@ -63,6 +64,7 @@ private object OwnerPilot {
     var submitting by remember{mutableStateOf(false)}
     var error by remember(state.stage){mutableStateOf(false)}
     var confirmLogout by remember{mutableStateOf(false)}
+    var chatSnapshot by remember(state.stage,state.accountId){mutableStateOf<LiveChatSnapshot?>(null)}
     var resend by remember(state.stage){mutableStateOf(false)}
     LaunchedEffect(state.stage) {
         if(state.stage==AuthStage.CODE) while(true){resend=OwnerPilot.canResend();delay(1000)}
@@ -77,6 +79,7 @@ private object OwnerPilot {
     }
     Text(tr("ব্যক্তিগত লাইভ পরীক্ষা · একটি নিজের অ্যাকাউন্ট","Private live pilot · one owned account"),color=MaterialTheme.colorScheme.primary)
     Text(tr("এটি বিক্রির জন্য প্রস্তুত নয়। OTP ও 2FA শুধু এই ফোনে দিন; কখনো কারও কাছে পাঠাবেন না।","Not ready for sale. Enter OTP and 2FA only on this phone; never share them."))
+    Text(tr("ব্যক্তিগত পরীক্ষার জন্য স্ক্রিনশট চালু। ছবি শেয়ারের আগে OTP, API hash, 2FA ও ব্যক্তিগত তথ্য ঢেকে দিন।","Screenshots enabled for private troubleshooting. Redact OTP, API hash, 2FA and private information before sharing."),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
     if(lastClosure=="LOGOUT_STATE_AND_CLOSED") Text(tr("Telegram logout state ও Closed নিশ্চিত হয়েছে। Telegram Settings → Devices থেকে session বাতিল হয়েছে কি না যাচাই করুন।","Telegram reported logout state and Closed. Confirm session removal in Telegram Settings → Devices."))
     else if(lastClosure=="CLOSED_ONLY") Text(tr("সংযোগ বন্ধ হয়েছে। এটি Telegram logout নিশ্চিত করে না।","Connection closed. This alone does not establish Telegram logout."))
     if(error || state.error!=null) Text(tr("কাজ সম্পন্ন হয়নি। নিরাপদ কোড: ","Operation not completed. Safe code: ")+(state.error?:"LOCAL_ERROR"),color=MaterialTheme.colorScheme.error)
@@ -119,6 +122,29 @@ private object OwnerPilot {
         AuthStage.READY -> {
             Text(tr("Telegram পরিচয় যাচাই হয়েছে।","Telegram identity verified."),style=MaterialTheme.typography.titleLarge)
             Text(tr("পোস্টিং ও বাণিজ্যিক লাইসেন্স এই pilot-এ চালু নয়।","Posting and commercial licensing are not enabled in this pilot."))
+            HorizontalDivider()
+            Text(tr("গ্রুপ ও চ্যানেল","Groups & channels"),style=MaterialTheme.typography.titleMedium)
+            Text(tr("নিজের মূল চ্যাট তালিকার সর্বোচ্চ ৫০টি চ্যাট থেকে বাস্তব গ্রুপ ও চ্যানেল দেখুন। এটি পোস্টের অনুমতি যাচাই নয়।","Read groups and channels from up to 50 chats in your main list. This does not verify posting permissions."),style=MaterialTheme.typography.bodySmall)
+            OutlinedButton(enabled=enabled,onClick={
+                chatSnapshot=null
+                submit{chatSnapshot=OwnerPilot.readGroups()}
+            },modifier=Modifier.fillMaxWidth()){Text(tr("বাস্তব তালিকা লোড করুন","Load real chat list"))}
+            chatSnapshot?.let { snapshot ->
+                Text(tr("পরীক্ষিত চ্যাট: ","Chats inspected: ")+snapshot.inspected+" · "+tr("গ্রুপ/চ্যানেল: ","Groups/channels: ")+snapshot.rows.size)
+                if(snapshot.partial)Text(tr("সীমিত ফলাফল; সব চ্যাট দেখানো হয়নি।","Partial result; not all chats are shown."))
+                if(snapshot.rows.isEmpty())Text(tr("এই ফলাফলে কোনো গ্রুপ বা চ্যানেল নেই।","No groups or channels in this result."))
+                for(row in snapshot.rows) {
+                    key(row.id) {
+                        OutlinedCard(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                                Text(row.title.ifBlank{tr("নাম নেই","Untitled")},style=MaterialTheme.typography.titleMedium)
+                                Text(if(row.kind==LiveChatKind.CHANNEL)tr("চ্যানেল","Channel")else tr("গ্রুপ","Group"),style=MaterialTheme.typography.labelMedium)
+                                Text(tr("পোস্টের অনুমতি যাচাই বাকি","Posting permission not verified"),style=MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
             OutlinedButton(enabled=enabled,onClick={confirmLogout=true}){Text(tr("Telegram লগআউট","Telegram logout"))}
         }
         AuthStage.BLOCKED -> {

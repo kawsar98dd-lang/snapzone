@@ -8,10 +8,10 @@ import java.time.format.ResolverStyle
 import java.util.UUID
 
 internal object ClientRules {
-    // The separately signed, debuggable owner Review app permits full screen capture.
-    // Never grant this exception to CI debug, staging, or production packages.
-    fun allowAllScreenshots(debug:Boolean, packageName:String):Boolean =
-        debug && packageName=="com.nativeautoposter.pro.review"
+    // Temporary owner troubleshooting exception. Never grant this to customer/release/staging.
+    fun allowAllScreenshots(debug:Boolean, packageName:String, ownerLivePilot:Boolean=false):Boolean =
+        (debug && packageName=="com.nativeautoposter.pro.review") ||
+            (!debug && ownerLivePilot && packageName=="com.nativeautoposter.pro.pilot")
 
     // Fail closed for all non-debug builds, sensitive pages, input and active operations.
     fun secureScreen(debug:Boolean, review:Boolean, enrolled:Boolean, page:String, inputPresent:Boolean, busy:Boolean):Boolean {
