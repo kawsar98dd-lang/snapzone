@@ -64,6 +64,11 @@ jobs:
           target: google_apis
           disable-animations: true
           script: test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 4096 && cd android && gradle -PnativeTdlib=true :app:connectedDebugAndroidTest --no-daemon
+      - name: Preserve 4KB instrumentation evidence
+        if: ${{ !cancelled() && steps.kvm.outcome == 'success' }}
+        run: |
+          mkdir -p android/app/build/reports/security/device-4kb
+          if [ -d android/app/build/outputs/androidTest-results ]; then cp -a android/app/build/outputs/androidTest-results/. android/app/build/reports/security/device-4kb/; fi
       - uses: reactivecircus/android-emulator-runner@v2
         if: ${{ !cancelled() && steps.kvm.outcome == 'success' }}
         with:

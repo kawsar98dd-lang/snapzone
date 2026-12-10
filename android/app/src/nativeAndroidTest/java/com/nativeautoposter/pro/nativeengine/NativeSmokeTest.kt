@@ -16,7 +16,11 @@ class NativeSmokeTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         assertTrue(context.packageName.endsWith(".dev"))
         assertTrue(context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
-        assertTrue(runCatching { TdlibSession(context) {}.start() }.isFailure)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val error = runCatching { TdlibSession(context) {}.start() }.exceptionOrNull()
+            assertTrue(error is IllegalStateException)
+            assertEquals("PILOT_LOCKED", error?.message)
+        }
     }
     @Test fun vaultCanReopenSameKey() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
