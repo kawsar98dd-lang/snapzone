@@ -15,15 +15,37 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.UUID
 
 /** One owner session for this process. Application context only; no Activity/credential retention. */
 private object OwnerPilot {
     var snapshot by mutableStateOf(AuthSnapshot()); private set
     private var session: TdlibSession? = null
+    private var catalog:OwnerSlotStore?=null
+    var slots by mutableStateOf<List<UUID>>(emptyList()); private set
+    var selected by mutableStateOf(OwnerSlotRules.LEGACY); private set
+    suspend fun initialize(context:Context) {
+        if(catalog!=null)return
+        val store=OwnerSlotStore(context)
+        val ids=withContext(Dispatchers.IO){store.list()}
+        if(catalog==null){catalog=store;slots=ids}
+    }
+    suspend fun addSlot() {
+        check(session==null)
+        val ids=withContext(Dispatchers.IO){checkNotNull(catalog).add()}
+        check(session==null)
+        slots=ids; select(ids.last())
+    }
+    fun select(id:UUID) {
+        check(session==null && id in slots)
+        selected=id; snapshot=AuthSnapshot(); lastClosure="NONE"
+    }
     var lastClosure by mutableStateOf("NONE"); private set
     fun start(context: Context) {
         check(session == null)
-        val created = TdlibSession(context.applicationContext) {
+        val created = TdlibSession(context.applicationContext,selected,checkNotNull(catalog)) {
             snapshot=it
             if(it.stage==AuthStage.CLOSED) { lastClosure=session?.closureStatus() ?: "NONE"; session=null }
         }
@@ -59,6 +81,8 @@ private object OwnerPilot {
     }
     val state=OwnerPilot.snapshot
     val lastClosure=OwnerPilot.lastClosure
+    val selected=OwnerPilot.selected
+    val slots=OwnerPilot.slots
     val scope=rememberCoroutineScope()
     // No saved-state, analytics or logging; optional API configuration is encrypted after GetMe.
     var apiId by remember(state.stage){ mutableStateOf("") }
@@ -66,7 +90,7 @@ private object OwnerPilot {
     var input by remember(state.stage){ mutableStateOf("") }
     var rememberConfig by remember(state.stage){ mutableStateOf(false) }
     var noSavedConfig by remember(state.stage){ mutableStateOf(false) }
-    var consent by remember{mutableStateOf(false)}
+    var consent by remember(selected){mutableStateOf(false)}
     var submitting by remember{mutableStateOf(false)}
     var error by remember(state.stage){mutableStateOf(false)}
     var confirmLogout by remember{mutableStateOf(false)}
@@ -84,7 +108,35 @@ private object OwnerPilot {
             finally{submitting=false}
         }
     }
-    Text(tr("ব্যক্তিগত লাইভ পরীক্ষা · একটি নিজের অ্যাকাউন্ট","Private live pilot · one owned account"),color=MaterialTheme.colorScheme.primary)
+    LaunchedEffect(Unit) {
+        try { OwnerPilot.initialize(context.applicationContext) }
+        catch(e:CancellationException){throw e}
+        catch(_:Exception){error=true}
+    }
+    Text(tr("ব্যক্তিগত লাইভ পরীক্ষা · নিজের অ্যাকাউন্টগুলো","Private live pilot · your own accounts"),color=MaterialTheme.colorScheme.primary)
+    Text(tr("অ্যাকাউন্ট স্লট","Account slots")+": "+slots.size+" / "+OwnerSlotRules.LIMIT,style=MaterialTheme.typography.titleMedium)
+    if(slots.isEmpty()) {
+        OutlinedButton(enabled=!submitting,onClick={submit{OwnerPilot.initialize(context.applicationContext)}}){Text(tr("অ্যাকাউন্ট তালিকা লোড","Load account slots"))}
+    } else {
+        Text(tr("একবারে একটি সংযোগ। বদলাতে আগে বর্তমান সংযোগ বন্ধ করুন; লগআউট দরকার নেই।","One connection at a time. Close the current connection before switching; logout is not required."),style=MaterialTheme.typography.bodySmall)
+        var expanded by remember{mutableStateOf(false)}
+        Box {
+            OutlinedButton(enabled=OwnerPilot.canStart()&&!submitting,onClick={expanded=true},modifier=Modifier.fillMaxWidth()){
+                Text(tr("নির্বাচিত স্লট","Selected slot")+" "+(slots.indexOf(selected)+1))
+            }
+            DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) {
+                slots.forEachIndexed { i,id ->
+                    DropdownMenuItem(text={Text(if(i==0)tr("১ · আগের অ্যাকাউন্ট","1 · Original account")else tr("স্লট","Slot")+" "+(i+1))},
+                        onClick={expanded=false;OwnerPilot.select(id)})
+                }
+            }
+        }
+        OutlinedButton(enabled=OwnerPilot.canStart()&&!submitting&&slots.size<OwnerSlotRules.LIMIT,
+            onClick={submit{OwnerPilot.addSlot()}},modifier=Modifier.fillMaxWidth()){
+            Text(tr("নতুন অ্যাকাউন্ট স্লট যোগ করুন","Add account slot"))
+        }
+        Text(tr("প্রথম অ্যাকাউন্ট যাচাইয়ের পর নতুন স্লট যোগ করুন। স্লট মানেই লগইন করা অ্যাকাউন্ট নয়।","Verify the first account before adding slots. A slot is not a signed-in account."),style=MaterialTheme.typography.bodySmall)
+    }
     Text(tr("এটি বিক্রির জন্য প্রস্তুত নয়। OTP ও 2FA শুধু এই ফোনে দিন; কখনো কারও কাছে পাঠাবেন না।","Not ready for sale. Enter OTP and 2FA only on this phone; never share them."))
     Text(tr("ব্যক্তিগত পরীক্ষার জন্য স্ক্রিনশট চালু। ছবি শেয়ারের আগে OTP, API hash, 2FA ও ব্যক্তিগত তথ্য ঢেকে দিন।","Screenshots enabled for private troubleshooting. Redact OTP, API hash, 2FA and private information before sharing."),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
     if(lastClosure=="LOGOUT_STATE_AND_CLOSED") Text(tr("Telegram logout state ও Closed নিশ্চিত হয়েছে। Telegram Settings → Devices থেকে session বাতিল হয়েছে কি না যাচাই করুন।","Telegram reported logout state and Closed. Confirm session removal in Telegram Settings → Devices."))
@@ -96,7 +148,7 @@ private object OwnerPilot {
         AuthStage.START,AuthStage.CLOSED -> {
             if(OwnerPilot.canStart()) {
                 Row{Checkbox(checked=consent,onCheckedChange={consent=it});Text(tr("আমি নিজের অ্যাকাউন্টে এই পরীক্ষা অনুমোদন করছি।","I authorize this test on my own account."))}
-                Button(enabled=consent&&enabled,onClick={submit{OwnerPilot.start(context)}},modifier=Modifier.fillMaxWidth()){Text(tr("বাস্তব সংযোগ শুরু","Start real connection"))}
+                Button(enabled=consent&&enabled&&slots.isNotEmpty(),onClick={submit{OwnerPilot.start(context)}},modifier=Modifier.fillMaxWidth()){Text(tr("বাস্তব সংযোগ শুরু","Start real connection"))}
             } else Text(tr("Telegram-এর উত্তর অপেক্ষমাণ।","Awaiting Telegram response."))
         }
         AuthStage.PARAMETERS -> {
@@ -182,7 +234,11 @@ private object OwnerPilot {
         }
         AuthStage.BLOCKED -> {
             Text(tr("সংযোগ আটকে আছে। বন্ধ করে আবার চেষ্টা করার আগে অবস্থা যাচাই করুন।","Connection blocked. Verify the state before retrying."))
-            if(OwnerPilot.canStart()) TextButton(enabled=enabled&&consent,onClick={submit{OwnerPilot.start(context)}}){Text(tr("পুনরায় সংযোগ","Reconnect"))}
+            if(state.error=="DUPLICATE_IDENTITY") {
+                Text(tr("এই Telegram পরিচয় অন্য স্লটে আছে অথবা এই স্লটের আগের পরিচয়ের সাথে মেলে না। নতুন সংযোগ ব্যবহার করা যাবে না।","This Telegram identity is already assigned elsewhere or differs from this slot's identity. This connection cannot be used."))
+                OutlinedButton(enabled=enabled,onClick={confirmLogout=true}){Text(tr("এই সংযোগ লগআউট","Log out this connection"))}
+            }
+            if(OwnerPilot.canStart()) TextButton(enabled=enabled&&consent&&slots.isNotEmpty(),onClick={submit{OwnerPilot.start(context)}}){Text(tr("পুনরায় সংযোগ","Reconnect"))}
         }
         AuthStage.CLOSING -> Text(tr("Telegram সংযোগ বন্ধ হওয়ার অপেক্ষায়।","Waiting for Telegram to close the connection."))
     }

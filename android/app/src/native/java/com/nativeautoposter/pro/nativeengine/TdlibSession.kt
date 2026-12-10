@@ -5,6 +5,7 @@ import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import java.util.UUID
 import com.nativeautoposter.pro.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,7 +21,8 @@ import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
 
 /** Compiled only with the pinned official generated Java/JNI. No real UI is enabled in Batch 01. */
-internal class TdlibSession(private val context: Context, private val publish: (AuthSnapshot) -> Unit) {
+internal class TdlibSession(private val context: Context, private val slot:UUID=OwnerSlotRules.LEGACY,
+                            private val catalog:OwnerSlotStore?=null, private val publish: (AuthSnapshot) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val gate = AuthGate()
     private val tasks = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -31,7 +33,7 @@ internal class TdlibSession(private val context: Context, private val publish: (
     private var configurationStatus = "NONE"
     private var listedDestinations: Set<Long> = emptySet()
     private var readBusy = false
-    private val vault = NativeVault(context)
+    private val vault = NativeVault(context,OwnerSlotRules.scope(slot))
     private var client: Client? = null
     private var nextResendAt = Long.MAX_VALUE
     private var canResend = false
@@ -53,7 +55,7 @@ internal class TdlibSession(private val context: Context, private val publish: (
         checkThread()
         // Explicit compile-time lock: enabling credentials requires a separately reviewed pilot commit.
         check(REAL_AUTH_ACCEPTED && context.packageName == "com.nativeautoposter.pro.pilot" && context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) { "PILOT_LOCKED" }
-        check(client == null && owner == null)
+        check(client == null && owner == null && catalog!=null)
         gate.reset(); logoutObserved = false; closureKind = "NONE"; pendingConfig=null; configurationStatus="NONE"; emit()
         configureLogging()
         owner = this
@@ -108,6 +110,7 @@ internal class TdlibSession(private val context: Context, private val publish: (
         var temporary: ByteArray? = null
         try {
             val key = withContext(Dispatchers.IO) {
+                checkNotNull(catalog).requireSlot(slot)
                 val k = vault.databaseKey()
                 temporary = k
                 check(vault.database.isDirectory || vault.database.mkdirs())
@@ -281,9 +284,7 @@ internal class TdlibSession(private val context: Context, private val publish: (
                     tasks.launch {
                         try {
                             val bound = withContext(Dispatchers.IO) {
-                                val existing = vault.boundId()
-                                if (id > 0 && (existing == null || existing == id)) vault.bind(id)
-                                existing
+                                checkNotNull(catalog).verifyAndBind(slot,id)
                             }
                             if (epoch == current && gate.isPending(ticket)) {
                                 if(id>0 && (bound==null || bound==id) && config!=null) {
@@ -297,6 +298,9 @@ internal class TdlibSession(private val context: Context, private val publish: (
                                     gate.complete(ticket, identity = id, boundIdentity = bound)
                             }
                         } catch (e: CancellationException) { throw e }
+                        catch (_: DuplicatePilotIdentity) {
+                            if (epoch == current) gate.complete(ticket,error="DUPLICATE_IDENTITY")
+                        }
                         catch (_: Exception) {
                             if (epoch == current) gate.complete(ticket,error="STORAGE")
                         } finally {
