@@ -1,0 +1,7 @@
+# V11.1 — Parallel persistent registry foundation
+Branch development/v11-persistent-registry, parent 803f7ed2de74dc4d74846199a9129a5197ad78a8. PR #3 unchanged; Development CI #25/#26 success at parent, Native #6 running when work started. This branch is not merged or deployed.
+- RegistryState versioned bounded codec, validates tenant/license, 30 maximum, unique IDs and lifecycle consistency.
+- EncryptedRegistryStore uses independent Android Keystore AES-GCM, tenant/license AAD, noBackup directory and atomic write + readback, process-local compare-and-swap. Lost key/file or tamper fails closed, never silently replaces data. Missing file with surviving scoped session blocks. No multiprocess support; valid old ciphertext rollback not prevented by encryption alone.
+- AccountRegistry commits before updating memory, poisons owner after write failure, retains last policy revision and pending/closing slots. Restart requires fresh externally verified policy and new matching provider identity receipt; no credential storage, no automatic real login.
+- 5 unit tests and 1 instrumentation test added. CI must verify. No changes to old vault format, signing, deployment, production or native auth lock.
+- Remaining: actual process singleton, off-main storage orchestration, signed entitlement and trusted time/anti-rollback, provider lifecycle and secure pilot; no live posting or login. Prior branch gates must be reconciled before merge.

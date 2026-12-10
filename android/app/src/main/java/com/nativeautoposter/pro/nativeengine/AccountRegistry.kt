@@ -22,63 +22,86 @@ internal object FeaturePolicy {
         mask in 0..31 && (mask and feature.bit) == feature.bit
 }
 
-/** One owner instance per tenant/license. Synchronized admission counts pending and closing slots.
- * Insertion order is stable; downgrade parks excess slots, never deletes them.
- * Durable encrypted registry, trusted lease verification and provider receipts are later gates.
+/** One process owner per tenant/license. Persistence commits before in-memory mutation.
+ * Restored identity and lease metadata are not live authorization. A fresh verified policy
+ * and a new provider identity receipt are required after restart.
  */
-internal class AccountRegistry(private val customer: UUID, private val license: UUID) {
-    private val slots = LinkedHashMap<UUID, AccountSlot>()
-    private var policy: SlotPolicy? = null
+internal class AccountRegistry(private val customer: UUID, private val license: UUID,
+                               private val store: RegistryStore? = null) {
+    private var saved = (store?.load() ?: RegistryState()).also { RegistryCodec.validate(customer, license, it) }
+    private var activePolicy: SlotPolicy? = null
+    private val currentIdentities = mutableSetOf<UUID>()
+    private var poisoned = false
 
+    private fun commit(next: RegistryState) {
+        check(!poisoned) { "STORAGE" }
+        RegistryCodec.validate(customer, license, next)
+        try { store?.replace(saved, next) }
+        catch (e: Exception) {
+            poisoned = true
+            activePolicy = null
+            currentIdentities.clear()
+            throw e
+        }
+        saved = next
+    }
     @Synchronized fun applyPolicy(next: SlotPolicy): Boolean {
-        if (next.customer != customer || next.license != license) return false
-        val old = policy
+        if (poisoned || next.customer != customer || next.license != license) return false
+        val old = saved.lastPolicy
         if (old != null && (next.revision < old.revision ||
                 (next.revision == old.revision && next != old))) return false
-        policy = next
+        if (old != next) commit(saved.copy(lastPolicy=next))
+        activePolicy = next
         return true
     }
     private fun effectiveLimit(now: Long): Int {
-        val p = policy ?: return 0
-        return if (now >= 0 && p.enabled && now < p.expiresAt) p.limit else 0
+        val p = activePolicy ?: return 0
+        return if (!poisoned && now >= 0 && p.enabled && now < p.expiresAt) p.limit else 0
     }
     @Synchronized fun reserve(now: Long): AccountSlot? {
-        if (slots.size >= effectiveLimit(now)) return null
+        if (saved.slots.size >= effectiveLimit(now)) return null
         val scope = AccountScope(customer, license, UUID.randomUUID())
         val slot = AccountSlot(scope, SlotPhase.RESERVED)
-        slots[scope.slot] = slot
+        commit(saved.copy(slots=saved.slots + slot))
         return slot
     }
     private fun owns(scope: AccountScope): Boolean = scope.customer == customer && scope.license == license
-    @Synchronized fun snapshot(): List<AccountSlot> = slots.values.toList()
+    @Synchronized fun snapshot(): List<AccountSlot> = saved.slots.toList()
     @Synchronized fun canOperate(scope: AccountScope, now: Long): Boolean {
         if (!owns(scope)) return false
-        val index = slots.keys.indexOf(scope.slot)
-        return index >= 0 && index < effectiveLimit(now) && slots[scope.slot]?.phase == SlotPhase.VERIFIED
+        val index = saved.slots.indexOfFirst { it.scope == scope }
+        return index >= 0 && index < effectiveLimit(now) &&
+            saved.slots[index].phase == SlotPhase.VERIFIED && scope.slot in currentIdentities
     }
-    /** Called only after a verified provider GetMe receipt in future adapter. */
+    /** Only the future authenticated provider adapter may invoke this with a GetMe receipt. */
     @Synchronized fun verifyIdentity(scope: AccountScope, providerId: Long, now: Long): Boolean {
         if (!owns(scope) || providerId <= 0) return false
-        val slot = slots[scope.slot] ?: return false
-        if (slot.phase != SlotPhase.RESERVED || slots.keys.indexOf(scope.slot) >= effectiveLimit(now)) return false
-        if (slots.values.any { it.providerId == providerId }) return false
-        slots[scope.slot] = slot.copy(phase = SlotPhase.VERIFIED, providerId = providerId)
-        return true
-    }
-    /** Safe close/logout must remain possible even if a license expires. */
-    @Synchronized fun beginClose(scope: AccountScope): Boolean {
-        if (!owns(scope)) return false
-        val slot = slots[scope.slot] ?: return false
+        val index = saved.slots.indexOfFirst { it.scope == scope }
+        if (index < 0 || index >= effectiveLimit(now)) return false
+        val slot = saved.slots[index]
         if (slot.phase == SlotPhase.CLOSING) return false
-        slots[scope.slot] = slot.copy(phase = SlotPhase.CLOSING)
+        if (slot.providerId != null && slot.providerId != providerId) return false
+        if (saved.slots.any { it.scope != scope && it.providerId == providerId }) return false
+        if (slot.phase == SlotPhase.RESERVED) commit(saved.copy(slots=saved.slots.map {
+            if (it.scope == scope) it.copy(phase=SlotPhase.VERIFIED, providerId=providerId) else it
+        }))
+        currentIdentities.add(scope.slot)
         return true
     }
-    /** Model transition only: caller must prove provider closure and safe local cleanup.
-     * No timeout-based release, no session file deletion here.
-     */
+    /** Expired licenses may still safely close; poisoned storage needs explicit recovery. */
+    @Synchronized fun beginClose(scope: AccountScope): Boolean {
+        if (poisoned || !owns(scope)) return false
+        val slot = saved.slots.firstOrNull { it.scope == scope } ?: return false
+        if (slot.phase == SlotPhase.CLOSING) return false
+        commit(saved.copy(slots=saved.slots.map { if (it.scope == scope) it.copy(phase=SlotPhase.CLOSING) else it }))
+        currentIdentities.remove(scope.slot)
+        return true
+    }
+    /** Requires verified provider closure and safe cleanup; never call on timeout alone. */
     @Synchronized fun confirmClosed(scope: AccountScope): Boolean {
-        if (!owns(scope) || slots[scope.slot]?.phase != SlotPhase.CLOSING) return false
-        slots.remove(scope.slot)
+        if (poisoned || !owns(scope) || saved.slots.none { it.scope == scope && it.phase == SlotPhase.CLOSING }) return false
+        commit(saved.copy(slots=saved.slots.filterNot { it.scope == scope }))
+        currentIdentities.remove(scope.slot)
         return true
     }
 }
