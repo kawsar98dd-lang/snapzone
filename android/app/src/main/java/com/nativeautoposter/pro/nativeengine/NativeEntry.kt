@@ -30,7 +30,7 @@ import android.content.Context
     val dark = mode == 2 || (mode == 0 && isSystemInDarkTheme())
     val colors = if (dark) darkColorScheme(primary=Color(0xFF9DBBFF),background=Color(0xFF0D1422),surface=Color(0xFF141E2D)) else lightColorScheme(primary=Color(0xFF2857A5),background=Color(0xFFF5F7FB),surface=Color.White)
     val tr: (String,String)->String = { b,e -> if(bn)b else e }
-    // Entire owner-pilot window stays protected, including transitions and recents.
+    // Activity applies temporary owner-pilot capture exception; production policy unchanged.
     SideEffect { if(pilot) setSecure(true) }
     LaunchedEffect(pilot) { if(!pilot) { withFrameNanos {}; withFrameNanos {}; setSecure(false) } }
     MaterialTheme(colorScheme=colors) {
@@ -40,7 +40,7 @@ import android.content.Context
                     Text("Native AutoPoster",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                     TextButton(onClick={bn=!bn; prefs.edit().putBoolean("bn",bn).apply()}) { Text(if(bn)"EN" else "বাংলা") }
                 }
-                Text("PRO / V11.1",color=colors.primary,style=MaterialTheme.typography.labelLarge)
+                Text("PRO / V11.2.1",color=colors.primary,style=MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     listOf(tr("সিস্টেম","System"),tr("লাইট","Light"),tr("ডার্ক","Dark")).forEachIndexed { i,label ->
                         FilterChip(selected=mode==i,onClick={mode=i; prefs.edit().putInt("theme_mode",i).apply()},label={Text(label)})

@@ -31,7 +31,7 @@ class AuthGate {
             AuthAction.PASSWORD -> state.stage == AuthStage.PASSWORD
             AuthAction.IDENTITY -> state.stage == AuthStage.VERIFY_IDENTITY
             AuthAction.CLOSE -> state.stage !in setOf(AuthStage.CLOSED, AuthStage.CLOSING)
-            AuthAction.LOGOUT -> state.stage == AuthStage.READY
+            AuthAction.LOGOUT -> state.stage == AuthStage.READY || (state.stage == AuthStage.BLOCKED && state.error == "DUPLICATE_IDENTITY")
         }
         if (!allowed) return null
         return Ticket(generation, ++sequence, action).also { pending = it; state = state.copy(busy = true, error = null) }
@@ -40,7 +40,7 @@ class AuthGate {
     fun complete(ticket: Ticket, error: String? = null, identity: Long? = null, boundIdentity: Long? = null): Boolean {
         if (pending != ticket) return false
         pending = null
-        val safeError = error?.takeIf { it in setOf("REJECTED", "NETWORK", "TIMEOUT", "RATE_LIMIT", "STORAGE", "NATIVE_ERROR") } ?: if (error != null) "NATIVE_ERROR" else null
+        val safeError = error?.takeIf { it in setOf("REJECTED", "NETWORK", "TIMEOUT", "RATE_LIMIT", "STORAGE", "NATIVE_ERROR", "DUPLICATE_IDENTITY") } ?: if (error != null) "NATIVE_ERROR" else null
         state = when {
             safeError == "RATE_LIMIT" || (safeError != null && ticket.action in setOf(AuthAction.CLOSE, AuthAction.LOGOUT, AuthAction.IDENTITY)) -> AuthSnapshot(AuthStage.BLOCKED, error = safeError)
             safeError != null -> state.copy(busy = false, error = safeError)
@@ -50,6 +50,14 @@ class AuthGate {
             else -> state.copy(busy = false)
         }
         return true
+    }
+    /** A provider may acknowledge Close/LogOut yet never report Closed.
+     * Keep the session quarantined; only the provider Closed update releases ownership. */
+    fun closeWaitExpired() {
+        if (state.stage == AuthStage.CLOSING) {
+            pending = null
+            state = AuthSnapshot(AuthStage.BLOCKED, error = "TIMEOUT")
+        }
     }
     fun timeout(ticket: Ticket) {
         if (pending != ticket) return

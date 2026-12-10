@@ -1,0 +1,29 @@
+package com.nativeautoposter.pro.nativeengine
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.UUID
+
+class OwnerScheduleControlTest {
+    private val now=1800000000L
+    private val row=OwnerScheduledRow(8,(now+600).toInt(),0)
+    private val record=OwnerPostRecord(UUID.randomUUID(),42,-100,OwnerPostState.SCHEDULED,8,row.sendAt)
+    @Test fun onlyExactOwnedReceiptCanQualify() {
+        assertTrue(OwnerScheduleControl.eligible(42,-100,row,listOf(record),now))
+        assertFalse(OwnerScheduleControl.eligible(43,-100,row,listOf(record),now))
+        assertFalse(OwnerScheduleControl.eligible(42,-101,row,listOf(record),now))
+        assertFalse(OwnerScheduleControl.eligible(42,-100,row.copy(messageId=9),listOf(record),now))
+        assertFalse(OwnerScheduleControl.eligible(42,-100,row,emptyList(),now))
+    }
+    @Test fun refusesNearDeadlineRecurringAndChangedRows() {
+        assertFalse(OwnerScheduleControl.eligible(42,-100,row,listOf(record),now+301))
+        assertFalse(OwnerScheduleControl.eligible(42,-100,row.copy(repeatSeconds=86400),listOf(record),now))
+        assertFalse(OwnerScheduleControl.same(row,row.copy(sendAt=row.sendAt+60)))
+        assertTrue(OwnerScheduleControl.same(row,row.copy()))
+    }
+    @Test fun newTimeMustBeDifferentAndBounded() {
+        assertFalse(OwnerScheduleControl.validNewTime(row,row.sendAt,now))
+        assertFalse(OwnerScheduleControl.validNewTime(row,(now+299).toInt(),now))
+        assertTrue(OwnerScheduleControl.validNewTime(row,(now+3600).toInt(),now))
+    }
+}
