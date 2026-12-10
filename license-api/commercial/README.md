@@ -17,3 +17,6 @@ Direct Access-authenticated Worker entry src/admin-worker.mjs, explicit enable/o
 
 ## Owner dashboard batch
 Worker-served BN/EN dashboard and summary; existing authenticated gateway serves all assets. See ../../docs/V11_ADMIN_DASHBOARD_BATCH_BN.md. Real browser, Cloudflare Access, D1 and deployment validation required.
+
+## Customer HTTP gateway
+Separate direct customer Worker (src/customer-worker.mjs), activation/renewal routes; mandatory rate limiter and runtime-only secrets. Disabled example Wrangler configuration; not deployed. See ../../contracts/commercial-customer-http-v1.md and ../../docs/V11_CUSTOMER_GATEWAY_BATCH_BN.md. Android integration and actual Cloudflare validation pending.
