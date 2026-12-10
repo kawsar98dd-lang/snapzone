@@ -41,7 +41,7 @@ class MainActivity:ComponentActivity(){
         secureWindow(true)
         if(Build.VERSION.SDK_INT>=33) setRecentsScreenshotEnabled(false)
         val api=Api(SecureStore(this))
-        setContent{App(api,debugBuild,captureAll,::secureWindow)}
+        setContent{com.nativeautoposter.pro.nativeengine.NativeEntry(legacy = { App(api,debugBuild,captureAll,::secureWindow) }, setSecure = ::secureWindow)}
     }
 }
 @Composable fun App(api:Api,debug:Boolean,captureAll:Boolean,setSecure:(Boolean)->Unit){
