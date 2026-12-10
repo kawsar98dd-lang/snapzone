@@ -67,6 +67,8 @@ private object OwnerPilot {
     fun logout() { session?.logout() }
     suspend fun readGroups() = checkNotNull(session).readMainGroups()
     suspend fun inspectDestination(id:Long) = checkNotNull(session).inspectDestination(id)
+    suspend fun lastPost()=checkNotNull(session).lastPost()
+    suspend fun postOwnedChannel(id:Long,text:String)=checkNotNull(session).postOwnedChannel(id,text)
     fun canStart() = session==null
 }
 
@@ -96,9 +98,18 @@ private object OwnerPilot {
     var confirmLogout by remember{mutableStateOf(false)}
     var chatSnapshot by remember(state.stage,state.accountId){mutableStateOf<LiveChatSnapshot?>(null)}
     var checkedDestination by remember(state.stage,state.accountId){mutableStateOf<LiveDestinationPermission?>(null)}
+    var postText by remember(state.stage,state.accountId,checkedDestination?.chatId){mutableStateOf("")}
+    var confirmPost by remember(state.stage,state.accountId){mutableStateOf(false)}
+    var lastPost by remember(state.stage,state.accountId){mutableStateOf<OwnerPostRecord?>(null)}
+    var journalReady by remember(state.stage,state.accountId){mutableStateOf(false)}
     var resend by remember(state.stage){mutableStateOf(false)}
     LaunchedEffect(state.stage) {
         if(state.stage==AuthStage.CODE) while(true){resend=OwnerPilot.canResend();delay(1000)}
+        if(state.stage==AuthStage.READY) {
+            try {lastPost=OwnerPilot.lastPost();journalReady=true}
+            catch(e:CancellationException){throw e}
+            catch(_:Exception){journalReady=false;error=true}
+        }
     }
     fun submit(op:suspend ()->Unit) {
         if(submitting || state.busy)return
@@ -187,7 +198,12 @@ private object OwnerPilot {
                 "SAVED" -> Text(tr("API তথ্য নিরাপদে সংরক্ষিত হয়েছে।","API configuration saved securely."))
                 "SAVE_FAILED" -> Text(tr("API তথ্য সংরক্ষণ করা যায়নি। বর্তমান লগইন আলাদাভাবে যাচাই হয়েছে।","API configuration save failed. Current login was verified separately."),color=MaterialTheme.colorScheme.error)
             }
-            Text(tr("পোস্টিং ও বাণিজ্যিক লাইসেন্স এই pilot-এ চালু নয়।","Posting and commercial licensing are not enabled in this pilot."))
+            Text(tr("নিজের চ্যানেলে একটি করে পরীক্ষামূলক বাস্তব টেক্সট পোস্ট। স্বয়ংক্রিয় পোস্টিং ও বাণিজ্যিক লাইসেন্স এখনো চালু নয়।","One explicit real text post at a time to your own channel. Automated posting and commercial licensing are not enabled."))
+            lastPost?.let { r -> Text(when(r.state) {
+                OwnerPostState.SENT -> tr("শেষ পোস্ট: Telegram নিশ্চিত করেছে","Last post: confirmed by Telegram")
+                OwnerPostState.FAILED -> tr("শেষ পোস্ট: Telegram ব্যর্থ জানিয়েছে","Last post: Telegram reported failure")
+                OwnerPostState.IN_FLIGHT -> tr("শেষ পোস্ট: ফলাফল অনিশ্চিত। পুনরায় পাঠানো বন্ধ; Telegram-এ যাচাই করুন।","Last post: uncertain. Further sends blocked; inspect Telegram.")
+            }) }
             HorizontalDivider()
             Text(tr("গ্রুপ ও চ্যানেল","Groups & channels"),style=MaterialTheme.typography.titleMedium)
             Text(tr("নিজের মূল চ্যাট তালিকার সর্বোচ্চ ৫০টি চ্যাট থেকে বাস্তব গ্রুপ ও চ্যানেল দেখুন। নির্দিষ্ট গন্তব্যের অনুমতি আলাদাভাবে যাচাই করুন।","Read groups and channels from up to 50 chats in your main list. Check permission for a selected destination separately."),style=MaterialTheme.typography.bodySmall)
@@ -229,6 +245,34 @@ private object OwnerPilot {
                         }
                     }
                 }
+            }
+            val destination=checkedDestination?.takeIf{it.ownedChannel && it.assessment.content.text && it.accountId==state.accountId}
+            val row=chatSnapshot?.rows?.firstOrNull{it.id==destination?.chatId}
+            if(row!=null && destination!=null) {
+                HorizontalDivider()
+                Text(tr("বাস্তব টেক্সট পোস্ট","Real text post"),style=MaterialTheme.typography.titleMedium)
+                Text(row.title)
+                OutlinedTextField(postText,{postText=it.take(OwnerPostRules.MAX_TEXT)},
+                    label={Text(tr("পোস্টের লেখা","Post text"))},enabled=enabled,
+                    modifier=Modifier.fillMaxWidth(),minLines=3)
+                Button(enabled=enabled&&journalReady&&OwnerPostRules.canStart(lastPost)&&OwnerPostRules.validText(postText),
+                    onClick={confirmPost=true},modifier=Modifier.fillMaxWidth()){Text(tr("পোস্ট যাচাই ও নিশ্চিত করুন","Review and confirm post"))}
+                if(confirmPost) AlertDialog(onDismissRequest={confirmPost=false},
+                    title={Text(tr("বাস্তব পোস্ট পাঠাবেন?","Send a real post?"))},
+                    text={Column {Text(row.title);Text(postText);Text(tr("নিজের চ্যানেলে এখনই একটি পোস্ট যাবে।","One post will be sent now to your own channel."))}},
+                    confirmButton={TextButton(onClick={
+                        confirmPost=false
+                        val body=postText;val id=destination.chatId
+                        submit{
+                            journalReady=false
+                            try {lastPost=OwnerPilot.postOwnedChannel(id,body);postText=""}
+                            finally {
+                                lastPost=OwnerPilot.lastPost()
+                                journalReady=true
+                            }
+                        }
+                    }){Text(tr("বাস্তব পোস্ট পাঠান","Send real post"))}},
+                    dismissButton={TextButton(onClick={confirmPost=false}){Text(tr("বাতিল","Cancel"))}})
             }
             OutlinedButton(enabled=enabled,onClick={confirmLogout=true}){Text(tr("Telegram লগআউট","Telegram logout"))}
         }

@@ -17,7 +17,7 @@ internal data class DestinationFacts(
 internal data class DestinationAssessment(
     val state:DestinationPermissionState,val content:ContentPermissions=ContentPermissions()
 )
-internal data class LiveDestinationPermission(val chatId:Long,val accountId:Long,val assessment:DestinationAssessment)
+internal data class LiveDestinationPermission(val chatId:Long,val accountId:Long,val assessment:DestinationAssessment,val ownedChannel:Boolean=false)
 internal object DestinationPermissionRules {
     private val all = ContentPermissions(true,true,true)
     fun assess(facts:DestinationFacts):DestinationAssessment {

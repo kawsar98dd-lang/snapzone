@@ -14,6 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -33,6 +34,20 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
     private var configurationStatus = "NONE"
     private var listedDestinations: Set<Long> = emptySet()
     private var readBusy = false
+    private var posting = false
+    private val journal=OwnerPostJournal(context,slot)
+    private data class SendReceipt(val oldId:Long,val state:OwnerPostState,val finalId:Long)
+    private class SendWatch(val chat:Long) {
+        var temporaryId:Long?=null
+        val early=LinkedHashMap<Long,SendReceipt>()
+        val done=CompletableDeferred<SendReceipt>()
+        fun accept(receipt:SendReceipt) {
+            if(temporaryId==receipt.oldId) done.complete(receipt)
+            else if(temporaryId==null && early.size<16) early[receipt.oldId]=receipt
+        }
+        fun match(id:Long) { temporaryId=id;early[id]?.let {done.complete(it)};early.clear() }
+    }
+    private var sendWatch:SendWatch?=null
     private val vault = NativeVault(context,OwnerSlotRules.scope(slot))
     private var client: Client? = null
     private var nextResendAt = Long.MAX_VALUE
@@ -66,6 +81,18 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
         } catch (e: Exception) { owner = null; gate.update(AuthStage.BLOCKED); emit(); throw e }
     }
     private fun onUpdate(value: TdApi.Object) {
+        if(value is TdApi.UpdateMessageSendSucceeded) {
+            val watch=sendWatch
+            if(watch!=null && value.message.chatId==watch.chat && value.message.isOutgoing && value.message.schedulingState==null && value.message.sendingState==null && value.message.id!=0L)
+                watch.accept(SendReceipt(value.oldMessageId,OwnerPostState.SENT,value.message.id))
+            return
+        }
+        if(value is TdApi.UpdateMessageSendFailed) {
+            val watch=sendWatch
+            if(watch!=null && value.message.chatId==watch.chat && value.message.isOutgoing)
+                watch.accept(SendReceipt(value.oldMessageId,OwnerPostState.FAILED,0))
+            return
+        }
         if (value !is TdApi.UpdateAuthorizationState) return
         val auth = value.authorizationState
         val stage = when(auth) {
@@ -92,7 +119,7 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
         // A duplicate Ready update must not downgrade an already verified identity.
         if (stage == AuthStage.VERIFY_IDENTITY && gate.state.stage == AuthStage.READY) return
         gate.update(stage)
-        if(gate.state.stage!=AuthStage.READY) listedDestinations=emptySet()
+        if(gate.state.stage!=AuthStage.READY) { listedDestinations=emptySet();sendWatch?.done?.cancel() }
         if (stage == AuthStage.CLOSED) {
             closeWatch?.let { main.removeCallbacks(it) }; closeWatch = null
             closureKind = if (logoutObserved) "LOGOUT_STATE_AND_CLOSED" else "CLOSED_ONLY"
@@ -155,8 +182,8 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
         if (!canResend || android.os.SystemClock.elapsedRealtime() < nextResendAt) return
         if (request(AuthAction.RESEND, TdApi.ResendAuthenticationCode(null))) canResend = false
     }
-    fun close() { checkThread(); pendingConfig=null; request(AuthAction.CLOSE, TdApi.Close()) }
-    fun logout() { checkThread(); request(AuthAction.LOGOUT, TdApi.LogOut()) }
+    fun close() { checkThread(); check(!posting); pendingConfig=null; request(AuthAction.CLOSE, TdApi.Close()) }
+    fun logout() { checkThread(); check(!posting); request(AuthAction.LOGOUT, TdApi.LogOut()) }
     /** User-triggered single-account snapshot, not a full synchronized chat index.
      * Only bounded read queries, no message history, sending, joining or member enumeration.
      */
@@ -220,7 +247,7 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
     /** Inspect exactly one user-selected chat from the current list. No sending or member enumeration. */
     suspend fun inspectDestination(chatId:Long):LiveDestinationPermission = withReadyRead { read,account ->
         check(chatId in listedDestinations)
-        fun result(facts:DestinationFacts) = LiveDestinationPermission(chatId,account,DestinationPermissionRules.assess(facts))
+        fun result(facts:DestinationFacts) = LiveDestinationPermission(chatId,account,DestinationPermissionRules.assess(facts),facts.kind==LiveChatKind.CHANNEL && facts.role==DestinationRole.OWNER && !facts.unsupported)
         fun unknown() = LiveDestinationPermission(chatId,account,DestinationAssessment(DestinationPermissionState.UNKNOWN))
         val chat=read.call(TdApi.GetChat(chatId)) as? TdApi.Chat ?: return@withReadyRead unknown()
         if(chat.id!=chatId) return@withReadyRead unknown()
@@ -261,6 +288,68 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
             channelPost=(status as? TdApi.ChatMemberStatusAdministrator)?.rights?.canPostMessages==true,
             general=content(chat.permissions),
             personal=content((status as? TdApi.ChatMemberStatusRestricted)?.permissions)))
+    }
+    suspend fun lastPost():OwnerPostRecord? {
+        checkThread()
+        val account=checkNotNull(gate.state.accountId)
+        check(gate.state.stage==AuthStage.READY)
+        return withContext(Dispatchers.IO){journal.last(account)}
+    }
+    /** Owner-only acceptance action, one explicit text post to a channel owned by this account.
+     * No batch, background, retry, group sends, paid messages or scheduling.
+     */
+    suspend fun postOwnedChannel(chatId:Long,text:String):OwnerPostRecord {
+        checkThread()
+        require(OwnerPostRules.validText(text))
+        check(!posting && !readBusy && REAL_AUTH_ACCEPTED)
+        posting=true
+        try {
+            val permission=inspectDestination(chatId)
+            check(permission.ownedChannel && permission.assessment.content.text)
+            val account=permission.accountId
+            val active=checkNotNull(client)
+            val current=epoch
+            fun valid()=epoch==current && client===active && gate.state.stage==AuthStage.READY &&
+                gate.state.accountId==account && !gate.state.busy
+            check(valid())
+            val record=withContext(Dispatchers.IO){journal.begin(account,chatId)}
+            // Once persisted, any interrupted/ambiguous outcome stays blocked. No automatic resend.
+            check(valid())
+            val watch=SendWatch(chatId)
+            sendWatch=watch
+            try {
+                val input=TdApi.InputMessageText(TdApi.FormattedText(text,emptyArray<TdApi.TextEntity>()),
+                    TdApi.LinkPreviewOptions(true,"",false,false,false),false)
+                val options=TdApi.MessageSendOptions().apply {
+                    disableNotification=true
+                    allowPaidBroadcast=false
+                    paidMessageStarCount=0
+                    onlyPreview=false
+                }
+                val response=withTimeout(20_000L) {
+                    suspendCancellableCoroutine<TdApi.Object>{ c ->
+                        active.send(TdApi.SendMessage(chatId,null,null,options,null,input)){ value ->
+                            if(c.isActive)c.resume(value)
+                        }
+                    }
+                }
+                check(valid())
+                // An immediate Error or malformed response cannot establish delivery; retain marker.
+                val message=response as? TdApi.Message ?: return record
+                check(message.chatId==chatId && message.isOutgoing && message.id!=0L && message.schedulingState==null)
+                val receipt=when(message.sendingState) {
+                    null -> SendReceipt(message.id,OwnerPostState.SENT,message.id)
+                    is TdApi.MessageSendingStateFailed -> SendReceipt(message.id,OwnerPostState.FAILED,0)
+                    is TdApi.MessageSendingStatePending -> {
+                        watch.match(message.id)
+                        withTimeout(45_000L){watch.done.await()}
+                    }
+                    else -> return record
+                }
+                check(valid())
+                return withContext(Dispatchers.IO){journal.finish(record,receipt.state,receipt.finalId)}
+            } finally {sendWatch=null}
+        } finally {posting=false}
     }
     fun closureStatus(): String = closureKind
     fun deliveryMethod(): String = delivery
