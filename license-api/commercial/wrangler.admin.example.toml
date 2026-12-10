@@ -1,0 +1,18 @@
+# EXAMPLE ONLY. Configure a directly Access-protected custom host first.
+name = "nap-commercial-admin"
+main = "src/admin-worker.mjs"
+compatibility_date = "2026-12-10"
+workers_dev = false
+preview_urls = false
+[vars]
+ADMIN_ENABLED = "false"
+ADMIN_ORIGIN = "https://admin.example.invalid"
+ADMIN_AUD = ""
+ADMIN_EMAIL = ""
+[[d1_databases]]
+binding = "COMMERCIAL_DB"
+database_name = "nap-commercial"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+# Runtime secret ACTIVATION_HMAC_HEX must match customer Worker.
+# Never place actual secret values here or enable before Access verification.

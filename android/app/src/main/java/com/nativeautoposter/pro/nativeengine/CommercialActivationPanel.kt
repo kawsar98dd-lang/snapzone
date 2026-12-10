@@ -88,6 +88,24 @@ private object CustomerLicenseOwner {
             }
         }
     }
+    fun recover(){
+        if(status?.phase!=EnrollmentPhase.PENDING||cooldown()>0)return
+        runAction(true){c->
+            withContext(Dispatchers.IO){c.recover()}
+            statusRead(c)
+            if(foreground){
+                val ok=withContext(Dispatchers.IO){c.renew()}
+                statusRead(c);notice=if(ok)"VERIFIED" else "FAILED"
+            }
+        }
+    }
+    fun reserveSlot(){
+        if(status?.lease==null||!foreground)return
+        runAction(false){c->
+            val ok=withContext(Dispatchers.IO){c.reserveSlot()}
+            statusRead(c);notice=if(ok)"RESERVED" else "SLOT_DENIED"
+        }
+    }
     private fun cooldown():Long {
         val last=lastAttempt?:return 0L
         return (CommercialRenewalRules.RETRY_MS-(SystemClock.elapsedRealtime()-last)).coerceAtLeast(0L)
@@ -147,7 +165,13 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
                 val value=code.trim();code="";CustomerLicenseOwner.activate(value)
             },modifier=Modifier.fillMaxWidth()){Text(tr("অ্যাক্টিভেশন যাচাই করুন","Verify activation"))}
         }
-        EnrollmentPhase.PENDING->Text(tr("আগের অ্যাক্টিভেশনের ফল অনিশ্চিত। নতুন key বা device তৈরি করবেন না; অ্যাডমিনের সহায়তা নিন।","Previous activation is unconfirmed. Do not create a new key or device; contact the administrator."),color=MaterialTheme.colorScheme.error)
+        EnrollmentPhase.PENDING->{
+            Text(tr("আগের অ্যাক্টিভেশনের ফল অনিশ্চিত। একই ফোনের key দিয়ে বিদ্যমান সংযোগ উদ্ধারের চেষ্টা করুন। নতুন key তৈরি হবে না।","Previous activation is unconfirmed. Try recovering the existing binding using this phone's key. No new key is created."),color=MaterialTheme.colorScheme.error)
+            OutlinedButton(enabled=!working,onClick={CustomerLicenseOwner.recover()},modifier=Modifier.fillMaxWidth()){
+                Text(tr("বিদ্যমান সংযোগ উদ্ধার","Recover existing binding"))
+            }
+            Text(tr("সফল না হলে অন্তত ৫ মিনিট পরে চেষ্টা করুন বা অ্যাডমিনের সহায়তা নিন।","If unsuccessful, retry after at least five minutes or contact the administrator."),style=MaterialTheme.typography.bodySmall)
+        }
         EnrollmentPhase.BOUND->{
             val lease=state.lease
             OutlinedCard(Modifier.fillMaxWidth()){
@@ -156,6 +180,12 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
                     if(lease!=null){
                         Text(tr("অ্যাকাউন্ট সীমা: ","Account limit: ")+lease.limit)
                         Text(tr("বরাদ্দ স্লট: ","Allocated slots: ")+lease.allocated)
+                        Text(tr("বরাদ্দের জন্য অবশিষ্ট: ","Remaining allocation: ")+(lease.limit-lease.allocated).coerceAtLeast(0))
+                        if(lease.allocated>lease.limit)Text(tr("নিষ্ক্রিয় অতিরিক্ত স্লট: ","Parked slots: ")+(lease.allocated-lease.limit))
+                        Button(enabled=!working&&lease.allocated<lease.limit,onClick={CustomerLicenseOwner.reserveSlot()},modifier=Modifier.fillMaxWidth()){
+                            Text(tr("একটি খালি স্লট বরাদ্দ করুন","Allocate one empty slot"))
+                        }
+                        Text(tr("স্লট বরাদ্দ মানে Telegram login নয়।","Allocating a slot is not a Telegram login."),style=MaterialTheme.typography.bodySmall)
                         Text(tr("এই lease-এর মেয়াদ: ","This lease expires: ")+java.time.Instant.ofEpochSecond(lease.expiresAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime())
                         Text(tr("এটি সাবস্ক্রিপশনের শেষ তারিখ নয়।","This is not the subscription expiry date."),style=MaterialTheme.typography.bodySmall)
                     }else Text(tr("মেয়াদ শেষ, নেটওয়ার্ক সমস্যা বা অনুমতি বাতিল হলে নতুন কাজ বন্ধ থাকবে।","Expired, unavailable or revoked authorization blocks new work."))
@@ -169,6 +199,8 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
     when(CustomerLicenseOwner.notice){
         "FAILED"->Text(tr("যাচাই ব্যর্থ বা অনিশ্চিত। ফোনের সময় ও ইন্টারনেট দেখুন। প্রয়োজনে অ্যাডমিনের সঙ্গে যোগাযোগ করুন।","Verification failed or is unconfirmed. Check phone time and internet; contact the administrator if needed."),color=MaterialTheme.colorScheme.error)
         "STORAGE"->Text(tr("স্টোরেজ পড়া যায়নি; অ্যাপের ডেটা মুছবেন না।","Storage could not be read; do not clear app data."),color=MaterialTheme.colorScheme.error)
+        "RESERVED"->Text(tr("খালি স্লট বরাদ্দ হয়েছে।","Empty slot allocated."))
+        "SLOT_DENIED"->Text(tr("স্লট সীমা বা লাইসেন্স অনুমতি নেই।","Slot limit or license authorization denied."),color=MaterialTheme.colorScheme.error)
         "VERIFIED"->Text(tr("সর্বশেষ লাইসেন্স যাচাই সফল।","Latest license verification succeeded."))
     }
     HorizontalDivider()

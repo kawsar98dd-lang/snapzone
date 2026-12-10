@@ -26,3 +26,6 @@ See ../../docs/V11_ANDROID_ENROLLMENT_CORE_BN.md. Device proof, encrypted bindin
 
 ## Android candidate lifecycle
 Isolated customerCandidate variant with activation and foreground-only lease renewal UI; no provisioned origin or public trust key, no Telegram access. See ../../docs/V11_CUSTOMER_LICENSE_LIFECYCLE_BN.md.
+
+## Commercial slot and recovery batch
+Read-only device binding recovery, signed-lease empty slot allocation and disabled admin deployment example. See ../../docs/V11_COMMERCIAL_SLOT_RECOVERY_BN.md. No actual native customer login or live deployment.

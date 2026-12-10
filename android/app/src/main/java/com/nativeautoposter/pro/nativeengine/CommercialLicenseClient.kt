@@ -31,7 +31,7 @@ internal class CommercialLicenseClient(context:Context,private val origin:String
     /** Never follow redirects; bounded body/response and default platform TLS verification.
      * No request/response logging or automatic retry. 30s RTT is independently checked for leases. */
     private fun post(path:String,request:JSONObject,expectedStatus:Int):JSONObject {
-        require(path=="/v1/activate"||path=="/v1/renew")
+        require(path=="/v1/activate"||path=="/v1/renew"||path=="/v1/recover")
         val body=request.toString().toByteArray(Charsets.UTF_8)
         require(body.size<=4096)
         val conn=URL(origin+path).openConnection() as HttpsURLConnection
@@ -85,6 +85,35 @@ internal class CommercialLicenseClient(context:Context,private val origin:String
             binding
         }finally{challenge.fill(0)}
     }
+    /** A pending activation may have committed on the server. Recover only the
+     * existing binding for this exact key and UUID, never send the old grant again. */
+    fun recover():LicenseBinding=synchronized(lock){
+        val pending=store.load()
+        check(pending.pending&&pending.binding==null){"RECOVERY_BLOCKED"}
+        val challenge=nonce();val at=timestamp()
+        try{
+            val proof=CommercialDeviceProof.recovery(pending.device,pending.fingerprint,challenge,at)
+            val request=JSONObject().put("device",pending.device.toString())
+                .put("nonce",CommercialDeviceProof.b64(challenge)).put("timestamp",at)
+                .put("spki",CommercialDeviceProof.b64(store.publicKey(pending)))
+                .put("signature",CommercialDeviceProof.b64(store.sign(pending,proof)))
+            val response=post("/v1/recover",request,200)
+            check(exact(response,"binding"))
+            val b=response.getJSONObject("binding")
+            check(exact(b,"customer","license","device","fingerprint"))
+            val binding=LicenseBinding(strictUuid(b.getString("customer")),strictUuid(b.getString("license")),
+                strictUuid(b.getString("device")),b.getString("fingerprint"))
+            store.bind(pending,binding)
+            binding
+        }finally{challenge.fill(0)}
+    }
+    /** Explicit reservation only; check lease and encrypted binding again at action time.
+     * No native session is opened here. No deletion or automatic reuse of parked slots. */
+    fun reserveSlot():Boolean=synchronized(lock){
+        val binding=store.load().binding ?: return@synchronized false
+        if(registryBinding!=binding)return@synchronized false
+        registry?.reserve(SystemClock.elapsedRealtime())!=null
+    }
     /** Fresh online proof and signed lease per call. No cached token or wall-clock trust.
      * Failure invalidates this adapter's current authorization; no automatic retry.
      * Registry persistence applies strictly increasing lease revision before use. */
@@ -124,7 +153,7 @@ internal class CommercialLicenseClient(context:Context,private val origin:String
                 registry?.takeIf{registryBinding==record.binding}?.view(SystemClock.elapsedRealtime()))
         }
     }
-    // Deliberately no raw registry, slot reservation, posting or session access until
+    // Deliberately no raw registry, posting or session access until
     // the commercial lifecycle/gate has been integrated and tested.
     companion object{private val lock=Any()}
 }

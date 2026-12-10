@@ -4,6 +4,7 @@ import {DatabaseSync} from "node:sqlite";
 import {readFileSync} from "node:fs";
 import {randomUUID} from "node:crypto";
 import worker from "../src/customer-worker.mjs";
+import {recoveryProofBytes} from "../src/device-recovery.mjs";
 import {createCustomer,changeCustomer} from "../src/admin-core.mjs";
 import {createActivationGrant,activationProofBytes} from "../src/activation.mjs";
 import {encode64,proofBytes} from "../src/lease-issuer.mjs";
@@ -41,10 +42,15 @@ async function fixture(t){
     q.signature=encode64(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},pair.privateKey,proofBytes(q,fingerprint)));
     return q;
   }
+  async function recover(overrides={}){
+    const q={device,nonce:nonce(),timestamp:now(),spki:encode64(spki),...overrides};
+    q.signature=encode64(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},pair.privateKey,recoveryProofBytes(q,fingerprint)));
+    return q;
+  }
   const req=(path,body,extra={})=>new Request(origin+path,{method:"POST",headers:{"Content-Type":"application/json","CF-Connecting-IP":"192.0.2.10"},body:JSON.stringify(body),...extra});
   const call=(path,body,config=env,extra)=>worker.fetch(req(path,body,extra),config);
   const count=table=>sql.prepare("SELECT count(*) AS n FROM "+table).get().n;
-  return {db,sql,env,issuer,customer,device,fingerprint,activate,renew,req,call,count};
+  return {db,sql,env,issuer,customer,device,fingerprint,activate,renew,recover,req,call,count};
 }
 test("real enrollment then signed renewal; no cache or admin route",async t=>{
   const f=await fixture(t),a=await f.call("/v1/activate",await f.activate());
@@ -93,4 +99,38 @@ test("revocation and customer suspend deny fresh signed renewal",async t=>{
   await changeCustomer(f.db,{...base,commandId:randomUUID(),expectedRevision:3,action:"device_revoke",device:f.device});
   assert.equal((await f.call("/v1/renew",await f.renew())).status,403);
   assert.equal(f.count("commercial_lease_issuances"),0);
+});
+
+test("lost activation response recovered only for existing matching device key; read-only",async t=>{
+  const f=await fixture(t);
+  assert.equal((await f.call("/v1/recover",await f.recover())).status,403);
+  await f.call("/v1/activate",await f.activate()); // discard response as if lost
+  const q=await f.recover(),r=await f.call("/v1/recover",q);
+  assert.equal(r.status,200);assert.match(r.headers.get("Cache-Control"),/no-store/);
+  assert.deepEqual((await r.json()).binding,{customer:f.customer.customer,license:f.customer.license,device:f.device,fingerprint:f.fingerprint});
+  // Read-only recovery has no new enrollment, lease or audit side effects, even if replayed in freshness window.
+  const before=f.count("commercial_audit");
+  assert.equal((await f.call("/v1/recover",q)).status,200);
+  assert.equal(f.count("commercial_devices"),1);assert.equal(f.count("commercial_lease_issuances"),0);
+  assert.equal(f.count("commercial_audit"),before);
+  assert.equal((await f.call("/v1/renew",await f.renew())).status,200);
+});
+test("recovery rejects changed UUID, wrong key, stale/domain-mismatched proofs and suspended/revoked devices",async t=>{
+  const f=await fixture(t);await f.call("/v1/activate",await f.activate());
+  const q=await f.recover();
+  assert.equal((await f.call("/v1/recover",{...q,device:randomUUID()})).status,403);
+  assert.equal((await f.call("/v1/recover",await f.recover({timestamp:now()-61}))).status,403);
+  const other=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},false,["sign","verify"]);
+  const spki=await crypto.subtle.exportKey("spki",other.publicKey);
+  const fake={...q,spki:encode64(spki)};
+  fake.signature=encode64(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},other.privateKey,recoveryProofBytes(fake,hex(await crypto.subtle.digest("SHA-256",spki)))));
+  assert.equal((await f.call("/v1/recover",fake)).status,403);
+  const renew=await f.renew();delete renew.customer;delete renew.license;
+  assert.equal((await f.call("/v1/recover",renew)).status,403);
+  const base={customer:f.customer.customer,license:f.customer.license};
+  await changeCustomer(f.db,{...base,commandId:randomUUID(),expectedRevision:1,action:"suspend"});
+  assert.equal((await f.call("/v1/recover",await f.recover())).status,403);
+  await changeCustomer(f.db,{...base,commandId:randomUUID(),expectedRevision:2,action:"resume"});
+  await changeCustomer(f.db,{...base,commandId:randomUUID(),expectedRevision:3,action:"device_revoke",device:f.device});
+  assert.equal((await f.call("/v1/recover",await f.recover())).status,403);
 });

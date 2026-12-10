@@ -114,4 +114,27 @@ class LicenseVerifierTest {
         assertFalse(LicensedRegistry(registry,binding).accept(lease,2000))
         assertTrue(gate.accept(verify(token(payload(revision=2)))!!,2000))
     }
+
+    @Test fun commercialAdmissionDowngradeAndExpiryParkExistingSlots(){
+        val r=AccountRegistry(binding.customer,binding.license)
+        val gate=LicensedRegistry(r,binding)
+        assertTrue(gate.accept(verify(token(payload(limit=10)))!!,2000))
+        val slots=(1..10).map{gate.reserve(2000)!!.scope}
+        assertNull(gate.reserve(2000))
+        assertTrue(slots.all{gate.canStart(it,2000)})
+        assertFalse(gate.canStart(slots[0].copy(customer=UUID.randomUUID()),2000))
+        assertFalse(gate.permits(slots[0],PostingFeature.TEXT,2000))
+        assertTrue(gate.accept(verify(token(payload(revision=2,limit=5)))!!,2000))
+        assertEquals(10,r.snapshot().size)
+        assertEquals(5,slots.count{gate.canStart(it,2000)})
+        assertNull(gate.reserve(2000))
+        assertFalse(gate.canStart(slots[0],61_000))
+        gate.invalidate();assertFalse(gate.canStart(slots[0],2000))
+    }
+    @Test fun recoveryProofDomainAndCanonicalFields(){
+        val proof=CommercialDeviceProof.recovery(binding.device,binding.fingerprint,challenge,now)
+        assertEquals(listOf("NAP1-DEVICE-RECOVER","native-autoposter-license",binding.device.toString(),
+            binding.fingerprint,b64(challenge),now.toString()).joinToString("\n"),String(proof,Charsets.US_ASCII))
+        assertTrue(runCatching{CommercialDeviceProof.recovery(binding.device,binding.fingerprint,ByteArray(31),now)}.isFailure)
+    }
 }

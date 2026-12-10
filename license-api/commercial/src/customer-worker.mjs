@@ -2,6 +2,7 @@
 // Disabled unless explicitly configured. Cloudflare rate limiting is approximate;
 // atomic grant and nonce receipts remain authoritative.
 import {redeemActivation} from "./activation.mjs";
+import {recoverBinding} from "./device-recovery.mjs";
 import {issueLease,encode64} from "./lease-issuer.mjs";
 const MAX_BODY=4096;
 const headers={"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store, private",
@@ -57,7 +58,7 @@ export default {
     const url=new URL(request.url);
     if(url.origin!==env.CUSTOMER_ORIGIN)return reject(403,"REQUEST_DENIED");
     const path=url.pathname;
-    if(request.method!=="POST"||url.search||!["/v1/activate","/v1/renew"].includes(path))
+    if(request.method!=="POST"||url.search||!["/v1/activate","/v1/renew","/v1/recover"].includes(path))
       return reject(404,"NOT_FOUND");
     // No browser CORS or cookie auth. Clients use signed device proof.
     // CF-Connecting-IP only trusted for a direct Cloudflare deployment; no service bindings.
@@ -76,6 +77,10 @@ export default {
       // Enrollment returns binding only; a fresh separate proof is needed for renewal.
       try{return reply(201,{binding:await redeemActivation(env.COMMERCIAL_DB,key,input)});}
       catch{return reject(403,"ACTIVATION_DENIED_OR_UNCONFIRMED");}
+    }
+    if(path==="/v1/recover"){
+      try{return reply(200,{binding:await recoverBinding(env.COMMERCIAL_DB,input)});}
+      catch{return reject(403,"RECOVERY_DENIED_OR_UNCONFIRMED");}
     }
     let signing;
     try{signing=await signer(env);}catch{return reject(503,"CUSTOMER_UNAVAILABLE");}

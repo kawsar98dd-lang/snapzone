@@ -73,6 +73,13 @@ internal class AccountRegistry(private val customer: UUID, private val license: 
     }
     private fun owns(scope: AccountScope): Boolean = scope.customer == customer && scope.license == license
     @Synchronized fun snapshot(): List<AccountSlot> = saved.slots.toList()
+    /** Admission check before native session startup; no identity receipt needed yet.
+     * Must be rechecked before sending credentials and after any suspension/expiry. */
+    @Synchronized fun canStart(scope:AccountScope,now:Long):Boolean {
+        if(!owns(scope))return false
+        val index=saved.slots.indexOfFirst{it.scope==scope}
+        return index>=0&&index<effectiveLimit(now)&&saved.slots[index].phase!=SlotPhase.CLOSING
+    }
     @Synchronized fun canOperate(scope: AccountScope, now: Long): Boolean {
         if (!owns(scope)) return false
         val index = saved.slots.indexOfFirst { it.scope == scope }

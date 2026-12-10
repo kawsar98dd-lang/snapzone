@@ -26,6 +26,10 @@ internal object CommercialDeviceProof {
         val hash=hex(MessageDigest.getInstance("SHA-256").digest(code.toByteArray(Charsets.US_ASCII)))
         return fields("NAP1-DEVICE-ACTIVATE","native-autoposter-license",device.toString(),fingerprint,hash,b64(nonce),timestamp.toString())
     }
+    fun recovery(device:UUID,fingerprint:String,nonce:ByteArray,timestamp:Long):ByteArray {
+        require(fingerprint.matches(Regex("[0-9a-f]{64}"))&&nonce.size==32&&timestamp>0)
+        return fields("NAP1-DEVICE-RECOVER","native-autoposter-license",device.toString(),fingerprint,b64(nonce),timestamp.toString())
+    }
     fun renewal(binding:LicenseBinding,nonce:ByteArray,timestamp:Long):ByteArray {
         require(nonce.size==32 && timestamp>0)
         return fields("NAP1-DEVICE-RENEW","native-autoposter-license",binding.customer.toString(),
