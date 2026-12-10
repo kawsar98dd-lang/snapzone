@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CompletableDeferred
@@ -295,6 +296,32 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
         check(gate.state.stage==AuthStage.READY)
         return withContext(Dispatchers.IO){journal.last(account)}
     }
+    suspend fun postHistory():List<OwnerPostRecord> {
+        checkThread()
+        val account=checkNotNull(gate.state.accountId)
+        check(gate.state.stage==AuthStage.READY && !posting)
+        val current=epoch
+        val result=withContext(Dispatchers.IO){journal.history(account)}
+        check(current==epoch && gate.state.stage==AuthStage.READY && gate.state.accountId==account)
+        return result
+    }
+    /** Read only the selected owned channel's actual scheduled-message snapshot. */
+    suspend fun scheduledPosts(chatId:Long):OwnerScheduledSnapshot {
+        check(!posting)
+        val permission=inspectDestination(chatId)
+        check(permission.ownedChannel)
+        return withReadyRead { read,account ->
+            check(account==permission.accountId && chatId in listedDestinations)
+            val result=read.call(TdApi.GetChatScheduledMessages(chatId)) as? TdApi.Messages ?: error("SCHEDULE_LIST")
+            val rows=result.messages.asSequence().filter{it.chatId==chatId && it.isOutgoing && it.id!=0L && it.sendingState==null}
+                .mapNotNull { message ->
+                    val state=message.schedulingState as? TdApi.MessageSchedulingStateSendAtDate ?: return@mapNotNull null
+                    if(state.sendDate<=0 || state.repeatPeriod<0) null
+                    else OwnerScheduledRow(message.id,state.sendDate,state.repeatPeriod)
+                }.distinctBy{it.messageId}.take(50).toList()
+            OwnerScheduledSnapshot(account,chatId,rows,result.totalCount>rows.size || result.messages.size>rows.size)
+        }
+    }
     /** Owner-only acceptance action, one explicit text post to a channel owned by this account.
      * No batch, background, retry, group sends, paid messages or scheduling.
      */
@@ -318,11 +345,12 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
                 gate.state.accountId==account && !gate.state.busy
             check(valid())
             val record=withContext(Dispatchers.IO){journal.begin(account,chatId,scheduledAt)}
-            // Once persisted, any interrupted/ambiguous outcome stays blocked. No automatic resend.
-            check(valid())
+            // No retry after dispatch starts; local validation errors before dispatch are distinct.
             val watch=SendWatch(chatId,scheduledAt)
+            var dispatchStarted=false
             sendWatch=watch
             try {
+                check(valid())
                 val staged=if(media==null)null else withContext(Dispatchers.IO){OwnerMediaStage.prepare(context,slot,record.attempt,media,text)}
                 check(valid())
                 check(scheduledAt==0 || OwnerPostRules.validSchedule(scheduledAt.toLong(),System.currentTimeMillis()/1000L))
@@ -337,6 +365,7 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
                 }
                 val response=withTimeout(30_000L) {
                     suspendCancellableCoroutine<TdApi.Object>{ c ->
+                        dispatchStarted=true
                         active.send(TdApi.SendMessage(chatId,null,null,options,null,input)){ value ->
                             if(c.isActive)c.resume(value)
                         }
@@ -359,6 +388,12 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
                 return withContext(Dispatchers.IO){
                     journal.finish(record,receipt.state,receipt.finalId).also { staged?.first?.delete() }
                 }
+            } catch(e:Exception) {
+                if(!dispatchStarted) withContext(NonCancellable+Dispatchers.IO){
+                    journal.finish(record,OwnerPostState.NOT_DISPATCHED,0)
+                    OwnerMediaStage.cleanupUnsent(context,slot,record.attempt)
+                }
+                throw e
             } finally {sendWatch=null}
         } finally {posting=false}
     }

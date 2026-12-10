@@ -71,6 +71,8 @@ private object OwnerPilot {
     suspend fun readGroups() = checkNotNull(session).readMainGroups()
     suspend fun inspectDestination(id:Long) = checkNotNull(session).inspectDestination(id)
     suspend fun lastPost()=checkNotNull(session).lastPost()
+    suspend fun postHistory()=checkNotNull(session).postHistory()
+    suspend fun scheduledPosts(id:Long)=checkNotNull(session).scheduledPosts(id)
     suspend fun postOwnedChannel(id:Long,text:String,at:Int,media:OwnerMediaInput?)=checkNotNull(session).postOwnedChannel(id,text,at,media)
     fun canStart() = session==null
 }
@@ -114,6 +116,8 @@ private object OwnerPilot {
     }.getOrNull() else 0L
     var lastPost by remember(state.stage,state.accountId){mutableStateOf<OwnerPostRecord?>(null)}
     var journalReady by remember(state.stage,state.accountId){mutableStateOf(false)}
+    var history by remember(state.stage,state.accountId){mutableStateOf<List<OwnerPostRecord>?>(null)}
+    var scheduledSnapshot by remember(state.stage,state.accountId,checkedDestination?.chatId){mutableStateOf<OwnerScheduledSnapshot?>(null)}
     var resend by remember(state.stage){mutableStateOf(false)}
     LaunchedEffect(state.stage) {
         if(state.stage==AuthStage.CODE) while(true){resend=OwnerPilot.canResend();delay(1000)}
@@ -215,8 +219,27 @@ private object OwnerPilot {
                 OwnerPostState.SENT -> tr("শেষ পোস্ট: Telegram নিশ্চিত করেছে","Last post: confirmed by Telegram")
                 OwnerPostState.SCHEDULED -> tr("শেষ পোস্ট: Telegram schedule গ্রহণ করেছে; এখনো প্রকাশিত নয়","Last post: Telegram accepted schedule; not yet published")
                 OwnerPostState.FAILED -> tr("শেষ পোস্ট: Telegram ব্যর্থ জানিয়েছে","Last post: Telegram reported failure")
+                OwnerPostState.NOT_DISPATCHED -> tr("শেষ চেষ্টা: Telegram-এ পাঠানো শুরু হয়নি; তথ্য ঠিক করে আবার চেষ্টা করুন।","Last attempt: dispatch did not start; correct the input before trying again.")
                 OwnerPostState.IN_FLIGHT -> tr("শেষ পোস্ট: ফলাফল অনিশ্চিত। পুনরায় পাঠানো বন্ধ; Telegram-এ যাচাই করুন।","Last post: uncertain. Further sends blocked; inspect Telegram.")
             }) }
+            OutlinedButton(enabled=enabled,onClick={submit{history=OwnerPilot.postHistory()}},modifier=Modifier.fillMaxWidth()){
+                Text(tr("পোস্টের ইতিহাস দেখুন","View post history"))
+            }
+            history?.let { items ->
+                Text(tr("এই স্লটের সর্বশেষ ৫০টি স্থানীয় চেষ্টা; প্রকাশের বর্তমান অবস্থা নয়।","Up to 50 local attempts in this slot; not current publication status."),style=MaterialTheme.typography.bodySmall)
+                if(items.isEmpty())Text(tr("কোনো পোস্টের চেষ্টা নেই।","No post attempts."))
+                for(item in items) {
+                    key(item.attempt) {
+                        Text(when(item.state) {
+                            OwnerPostState.SENT -> tr("পাঠানো নিশ্চিত","Sent confirmed")
+                            OwnerPostState.SCHEDULED -> tr("Schedule গৃহীত","Schedule accepted")
+                            OwnerPostState.FAILED -> tr("Telegram ব্যর্থ জানিয়েছে","Provider reported failure")
+                            OwnerPostState.NOT_DISPATCHED -> tr("পাঠানো শুরু হয়নি","Not dispatched")
+                            OwnerPostState.IN_FLIGHT -> tr("ফলাফল অনিশ্চিত","Uncertain")
+                        }+" · "+item.attempt.toString().take(8))
+                    }
+                }
+            }
             HorizontalDivider()
             Text(tr("গ্রুপ ও চ্যানেল","Groups & channels"),style=MaterialTheme.typography.titleMedium)
             Text(tr("নিজের মূল চ্যাট তালিকার সর্বোচ্চ ৫০টি চ্যাট থেকে বাস্তব গ্রুপ ও চ্যানেল দেখুন। নির্দিষ্ট গন্তব্যের অনুমতি আলাদাভাবে যাচাই করুন।","Read groups and channels from up to 50 chats in your main list. Check permission for a selected destination separately."),style=MaterialTheme.typography.bodySmall)
@@ -265,6 +288,19 @@ private object OwnerPilot {
                 HorizontalDivider()
                 Text(tr("বাস্তব পোস্ট","Real post"),style=MaterialTheme.typography.titleMedium)
                 Text(row.title)
+                OutlinedButton(enabled=enabled,onClick={scheduledSnapshot=null;submit{scheduledSnapshot=OwnerPilot.scheduledPosts(destination.chatId)}},modifier=Modifier.fillMaxWidth()){
+                    Text(tr("Telegram-এর নির্ধারিত পোস্ট দেখুন","View Telegram scheduled posts"))
+                }
+                scheduledSnapshot?.takeIf{it.accountId==state.accountId && it.chatId==destination.chatId}?.let{snapshot->
+                    if(snapshot.partial)Text(tr("সীমিত ফলাফল; সব ধরনের schedule দেখানো হয়নি।","Partial result; some schedule types may be omitted."))
+                    if(snapshot.rows.isEmpty())Text(tr("এই ফলাফলে কোনো নিশ্চিত schedule নেই।","No confirmed schedules in this result."))
+                    for(item in snapshot.rows) {
+                        val time=java.time.Instant.ofEpochSecond(item.sendAt.toLong()).atZone(java.time.ZoneId.systemDefault())
+                            .format(java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm"))
+                        Text(time+" · ID "+item.messageId+if(item.repeatSeconds>0)tr(" · পুনরাবৃত্তি"," · Recurring")else "")
+                    }
+                    Text(tr("সম্পাদনা বা বাতিল এখন Telegram অ্যাপ থেকে করুন।","Edit or cancel in the Telegram app for now."),style=MaterialTheme.typography.bodySmall)
+                }
                 Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                     TextButton(enabled=enabled&&destination.assessment.content.photo,onClick={photoPicker.launch("image/*")}){Text(tr("ছবি","Photo"))}
                     TextButton(enabled=enabled&&destination.assessment.content.video,onClick={videoPicker.launch("video/mp4")}){Text(tr("ভিডিও","Video"))}
@@ -291,7 +327,7 @@ private object OwnerPilot {
                         confirmPost=false
                         val body=postText;val id=destination.chatId;val at=parsedDate?.toInt() ?: return@TextButton;val chosen=media
                         submit{
-                            journalReady=false
+                            journalReady=false; history=null; scheduledSnapshot=null
                             try {lastPost=OwnerPilot.postOwnedChannel(id,body,at,chosen);postText="";media=null}
                             finally {
                                 lastPost=OwnerPilot.lastPost()

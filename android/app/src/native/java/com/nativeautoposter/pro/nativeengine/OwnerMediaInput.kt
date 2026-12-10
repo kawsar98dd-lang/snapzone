@@ -15,6 +15,11 @@ import org.drinkless.tdlib.TdApi
 internal enum class OwnerMediaKind { PHOTO, VIDEO }
 internal data class OwnerMediaInput(val uri:Uri,val kind:OwnerMediaKind)
 internal object OwnerMediaStage {
+    /** Only used when no SendMessage invocation has begun for this attempt. */
+    fun cleanupUnsent(context:Context,slot:UUID,attempt:UUID) {
+        val root=File(context.noBackupFilesDir,"owner-post-media-v1/$slot")
+        for(suffix in listOf(".image",".mp4")) File(root,attempt.toString()+suffix).delete()
+    }
     fun prepare(context:Context,slot:UUID,attempt:UUID,source:OwnerMediaInput,caption:String):Pair<File,TdApi.InputMessageContent> {
         require(source.uri.scheme=="content" && caption.length<=1024 && !caption.contains('\u0000'))
         val root=File(context.noBackupFilesDir,"owner-post-media-v1/$slot")
