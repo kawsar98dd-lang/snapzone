@@ -32,3 +32,6 @@ Read-only device binding recovery, signed-lease empty slot allocation and disabl
 
 ## Licensed native login adapter
 Separate locked commercial native login source; no registered app credentials, real endpoint or enablement. See ../../docs/V11_LICENSED_NATIVE_LOGIN_BN.md. Native build and real lifecycle validation required; customer posting remains disabled.
+
+## Consolidated deployment readiness
+Owner command receipt readback, dashboard uncertainty lock, public metadata preflight and 100-tenant sequential synthetic capacity test. See ../../docs/V11_DEPLOYMENT_READINESS_BN.md. No live resources or production secrets provisioned.

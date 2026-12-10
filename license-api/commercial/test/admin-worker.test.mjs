@@ -114,3 +114,17 @@ test("summary reads actual database counts, disjoint states and no fixture value
   r=await (await f.call("/admin/v1/summary")).json();
   assert.deepEqual([r.total,r.active,r.expired,r.inactive],[4,2,1,1]);
 });
+
+test("owner command receipt readback after response loss; no labels or secrets",async t=>{
+  const f=fixture(t),input=f.input();
+  const response=await f.call("/admin/v1/customers",input);
+  assert.equal(response.status,201);
+  const path="/admin/v1/commands/"+input.commandId;
+  assert.equal((await worker.fetch(f.request(path),f.env,{})).status,403);
+  const r=await f.call(path);assert.equal(r.status,200);
+  const receipt=await r.json();assert.equal(receipt.commandId,input.commandId);
+  assert.equal(receipt.action,"create");assert.equal(receipt.revision,1);
+  assert.deepEqual(Object.keys(receipt).sort(),["action","commandId","createdAt","customer","license","revision"].sort());
+  assert.equal((await f.call("/admin/v1/commands/"+randomUUID())).status,404);
+  assert.equal(f.count(),1);
+});

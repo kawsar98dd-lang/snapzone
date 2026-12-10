@@ -104,6 +104,13 @@ export default {
         return reply(200,{...row,asOf:now});
       }
       if(method==="GET"&&path==="/admin/v1/session"&&!url.search)return reply(200,{authenticated:true});
+      const receiptMatch=path.match(/^\/admin\/v1\/commands\/([a-f0-9-]{36})$/);
+      if(method==="GET"&&!url.search&&receiptMatch&&UUID.test(receiptMatch[1])){
+        const row=await db.prepare("SELECT command_id,customer_id,license_id,action,expected_revision,created_at FROM commercial_admin_commands WHERE command_id=?").bind(receiptMatch[1]).first();
+        if(!row)return error(404,"RECEIPT_NOT_FOUND");
+        return reply(200,{commandId:row.command_id,customer:row.customer_id,license:row.license_id,
+          action:row.action,revision:row.expected_revision===null?1:row.expected_revision+1,createdAt:row.created_at});
+      }
       if(method==="GET"&&path==="/admin/v1/customers")return reply(200,await listCustomers(db,listQuery(url)));
       const deviceMatch=path.match(/^\/admin\/v1\/customers\/([a-f0-9-]{36})\/licenses\/([a-f0-9-]{36})\/devices$/);
       if(method==="GET"&&!url.search&&deviceMatch&&UUID.test(deviceMatch[1])&&UUID.test(deviceMatch[2]))
