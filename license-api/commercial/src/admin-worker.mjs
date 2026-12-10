@@ -2,6 +2,7 @@
 // public customer routes, dev identity override, or header-based authentication.
 import {createCustomer,changeCustomer,listCustomers} from "./admin-core.mjs";
 import {createActivationGrant} from "./activation.mjs";
+import {dashboardHtml,dashboardCss,dashboardJs} from "./admin-dashboard.mjs";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_BODY=4096;
 const headers={
@@ -90,6 +91,18 @@ export default {
       (request.headers.has("Sec-Fetch-Site")&&request.headers.get("Sec-Fetch-Site")!=="same-origin")))
       return error(403,"ACCESS_DENIED");
     try {
+      if(method==="GET"&&!url.search&&["/","/admin","/admin/assets/app.css","/admin/assets/app.js"].includes(path)){
+        const type=path.endsWith(".css")?"text/css":path.endsWith(".js")?"text/javascript":"text/html";
+        const content=type==="text/css"?dashboardCss:type==="text/javascript"?dashboardJs:dashboardHtml;
+        return new Response(content,{headers:{...headers,"Content-Type":type+"; charset=utf-8",
+          "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
+      }
+      if(method==="GET"&&path==="/admin/v1/summary"&&!url.search){
+        const now=Math.floor(Date.now()/1000);
+        const row=await db.prepare("SELECT count(*) AS total, coalesce(sum(CASE WHEN c.status='active' AND l.status='active' AND l.expires_at>?1 THEN 1 ELSE 0 END),0) AS active, coalesce(sum(CASE WHEN c.status='active' AND l.status='active' AND l.expires_at<=?1 THEN 1 ELSE 0 END),0) AS expired, coalesce(sum(CASE WHEN c.status<>'active' OR l.status<>'active' THEN 1 ELSE 0 END),0) AS inactive FROM commercial_customers c JOIN commercial_licenses l ON c.customer_id=l.customer_id").bind(now).first();
+        if(!row||![row.total,row.active,row.expired,row.inactive].every(n=>Number.isSafeInteger(n)&&n>=0)||row.total!==row.active+row.expired+row.inactive)throw Error("STORAGE");
+        return reply(200,{...row,asOf:now});
+      }
       if(method==="GET"&&path==="/admin/v1/session"&&!url.search)return reply(200,{authenticated:true});
       if(method==="GET"&&path==="/admin/v1/customers")return reply(200,await listCustomers(db,listQuery(url)));
       const deviceMatch=path.match(/^\/admin\/v1\/customers\/([a-f0-9-]{36})\/licenses\/([a-f0-9-]{36})\/devices$/);

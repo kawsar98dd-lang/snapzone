@@ -4,6 +4,7 @@ import {DatabaseSync} from "node:sqlite";
 import {readFileSync} from "node:fs";
 import {randomUUID} from "node:crypto";
 import worker from "../src/admin-worker.mjs";
+import {Script} from "node:vm";
 const origin="https://admin.example.test",aud="a".repeat(64),email="owner@example.test";
 function fixture(t){
   const sql=new DatabaseSync(":memory:");t.after(()=>sql.close());sql.exec("PRAGMA foreign_keys=ON");
@@ -79,4 +80,37 @@ test("unknown input, duplicate query parameters, public routes and key absence f
   const req=f.request("/admin/v1/activation-grants",{customer:b.customer,license:b.license});
   assert.equal((await worker.fetch(req,{...f.env,ACTIVATION_HMAC_HEX:undefined},f.ctx)).status,503);
   assert.equal(f.sql.prepare("SELECT count(*) AS n FROM commercial_activation_grants").get().n,0);
+});
+
+test("dashboard assets require owner access and restrictive CSP; browser script parses",async t=>{
+  const f=fixture(t);
+  for(const path of ["/admin","/admin/assets/app.css","/admin/assets/app.js","/admin/v1/summary"]){
+    assert.equal((await worker.fetch(f.request(path),f.env,{})).status,403);
+  }
+  const page=await f.call("/admin");
+  assert.equal(page.status,200);
+  assert.match(page.headers.get("Content-Security-Policy"),/script-src 'self'/);
+  assert.doesNotMatch(page.headers.get("Content-Security-Policy"),/unsafe-inline/);
+  assert.match(await page.text(),/id="create"/);
+  const script=await f.call("/admin/assets/app.js");
+  const source=await script.text();
+  assert.doesNotThrow(()=>new Script(source));
+  assert.doesNotMatch(source,/\.innerHTML\s*=/);
+  assert.match(script.headers.get("Cache-Control"),/no-store/);
+});
+test("summary reads actual database counts, disjoint states and no fixture values",async t=>{
+  const f=fixture(t);
+  let r=await (await f.call("/admin/v1/summary")).json();
+  assert.deepEqual([r.total,r.active,r.expired,r.inactive],[0,0,0,0]);
+  const a=await (await f.call("/admin/v1/customers",f.input())).json();
+  await f.call("/admin/v1/customers",f.input());
+  await f.call("/admin/v1/customers",f.input());
+  await f.call("/admin/v1/commands",{commandId:randomUUID(),customer:a.customer,license:a.license,expectedRevision:1,action:"suspend"});
+  const old=Math.floor(Date.now()/1000)-100;
+  // Force an expired test fixture without modifying immutable created_at: use fixture clock by inserting an older customer and license.
+  const d=randomUUID(),l=randomUUID();
+  f.sql.prepare("INSERT INTO commercial_customers VALUES(?,?,?,?)").run(d,"expired fixture","active",old-100);
+  f.sql.prepare("INSERT INTO commercial_licenses VALUES(?,?,?,?,?,?,?,?)").run(d,l,5,1,"active",1,old-100,old);
+  r=await (await f.call("/admin/v1/summary")).json();
+  assert.deepEqual([r.total,r.active,r.expired,r.inactive],[4,2,1,1]);
 });

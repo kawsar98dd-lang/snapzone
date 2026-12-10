@@ -14,3 +14,6 @@ Atomic command/audit receipts, customer and package management, renewal, suspend
 
 ## Admin gateway (development only)
 Direct Access-authenticated Worker entry src/admin-worker.mjs, explicit enable/origin/audience/owner settings and runtime secret, no deployment configuration yet. Six local gateway tests. See ../../docs/V11_COMMERCIAL_ADMIN_GATEWAY_BN.md. Do not deploy before real Access/MFA and D1 verification.
+
+## Owner dashboard batch
+Worker-served BN/EN dashboard and summary; existing authenticated gateway serves all assets. See ../../docs/V11_ADMIN_DASHBOARD_BATCH_BN.md. Real browser, Cloudflare Access, D1 and deployment validation required.

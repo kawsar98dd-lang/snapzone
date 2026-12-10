@@ -1,6 +1,7 @@
 name: Development CI
 on:
   push:
+    branches: ['main', 'development/v11-live-acceptance', 'verification/**']
   pull_request:
   workflow_dispatch:
 permissions:
