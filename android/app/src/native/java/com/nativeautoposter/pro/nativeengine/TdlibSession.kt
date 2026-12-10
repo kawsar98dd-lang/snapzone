@@ -29,6 +29,8 @@ internal class TdlibSession(private val context: Context, private val publish: (
     private var closureKind = "NONE"
     private var pendingConfig: SavedApiConfig? = null
     private var configurationStatus = "NONE"
+    private var listedDestinations: Set<Long> = emptySet()
+    private var readBusy = false
     private val vault = NativeVault(context)
     private var client: Client? = null
     private var nextResendAt = Long.MAX_VALUE
@@ -88,6 +90,7 @@ internal class TdlibSession(private val context: Context, private val publish: (
         // A duplicate Ready update must not downgrade an already verified identity.
         if (stage == AuthStage.VERIFY_IDENTITY && gate.state.stage == AuthStage.READY) return
         gate.update(stage)
+        if(gate.state.stage!=AuthStage.READY) listedDestinations=emptySet()
         if (stage == AuthStage.CLOSED) {
             closeWatch?.let { main.removeCallbacks(it) }; closeWatch = null
             closureKind = if (logoutObserved) "LOGOUT_STATE_AND_CLOSED" else "CLOSED_ONLY"
@@ -154,49 +157,107 @@ internal class TdlibSession(private val context: Context, private val publish: (
     /** User-triggered single-account snapshot, not a full synchronized chat index.
      * Only bounded read queries, no message history, sending, joining or member enumeration.
      */
-    suspend fun readMainGroups(): LiveChatSnapshot {
+    private fun interface ProviderRead {
+        suspend fun call(function: TdApi.Function<*>):TdApi.Object
+    }
+    /** A single bounded read operation, scoped to the current authenticated identity and client. */
+    private suspend fun <T> withReadyRead(block:suspend (ProviderRead,Long)->T):T {
         checkThread()
-        check(REAL_AUTH_ACCEPTED && gate.state.stage==AuthStage.READY && !gate.state.busy)
+        check(REAL_AUTH_ACCEPTED && gate.state.stage==AuthStage.READY && !gate.state.busy && !readBusy)
+        val account=checkNotNull(gate.state.accountId)
         val active=checkNotNull(client)
         val current=epoch
-        fun valid() = epoch==current && client===active && gate.state.stage==AuthStage.READY && !gate.state.busy
-        suspend fun read(function: TdApi.Function<*>): TdApi.Object {
+        fun valid() = epoch==current && client===active && gate.state.stage==AuthStage.READY &&
+            gate.state.accountId==account && !gate.state.busy
+        val reader=ProviderRead { function ->
             check(valid())
             val result=withTimeout(10_000L) {
                 suspendCancellableCoroutine<TdApi.Object> { continuation ->
-                    active.send(function) { value ->
-                        if(continuation.isActive) continuation.resume(value)
-                    }
+                    active.send(function) { value -> if(continuation.isActive) continuation.resume(value) }
                 }
             }
+            check(valid())
+            if(result is TdApi.Error && result.code==429) error("RATE_LIMIT")
+            result
+        }
+        readBusy=true
+        try {
+            val result=withTimeout(60_000L) { block(reader,account) }
             check(valid())
             return result
-        }
-        return withTimeout(60_000L) {
-            // LoadChats may return 404 at end of list; the subsequent snapshot is still valid.
-            val loaded=read(TdApi.LoadChats(null,LiveChatRules.LIMIT))
-            check(loaded is TdApi.Ok || (loaded is TdApi.Error && loaded.code==404))
-            val list=read(TdApi.GetChats(null,LiveChatRules.LIMIT)) as? TdApi.Chats ?: error("CHAT_LIST")
-            val ids=LiveChatRules.boundedIds(list.chatIds)
-            val rows=mutableListOf<LiveChatRow>()
-            var incomplete=list.totalCount>ids.size || ids.size==LiveChatRules.LIMIT
-            for(id in ids) {
-                val result=read(TdApi.GetChat(id))
-                if(result !is TdApi.Chat || result.id!=id) {
-                    if(result is TdApi.Error && result.code==429) error("RATE_LIMIT")
-                    incomplete=true
-                    continue
-                }
-                val kind=when(val type=result.type) {
-                    is TdApi.ChatTypeBasicGroup -> LiveChatKind.GROUP
-                    is TdApi.ChatTypeSupergroup -> if(type.isChannel) LiveChatKind.CHANNEL else LiveChatKind.GROUP
-                    else -> null
-                }
-                if(kind!=null) rows.add(LiveChatRow(id,LiveChatRules.title(result.title),kind))
+        } finally { readBusy=false }
+    }
+    suspend fun readMainGroups(): LiveChatSnapshot = withReadyRead { read,_ ->
+        listedDestinations=emptySet()
+        val loaded=read.call(TdApi.LoadChats(null,LiveChatRules.LIMIT))
+        check(loaded is TdApi.Ok || (loaded is TdApi.Error && loaded.code==404))
+        val list=read.call(TdApi.GetChats(null,LiveChatRules.LIMIT)) as? TdApi.Chats ?: error("CHAT_LIST")
+        val ids=LiveChatRules.boundedIds(list.chatIds)
+        val rows=mutableListOf<LiveChatRow>()
+        var incomplete=list.totalCount>ids.size || ids.size==LiveChatRules.LIMIT
+        for(id in ids) {
+            val result=read.call(TdApi.GetChat(id))
+            if(result !is TdApi.Chat || result.id!=id) {
+                incomplete=true
+                continue
             }
-            check(valid())
-            LiveChatSnapshot(rows.toList(),ids.size,incomplete)
+            val kind=when(val type=result.type) {
+                is TdApi.ChatTypeBasicGroup -> LiveChatKind.GROUP
+                is TdApi.ChatTypeSupergroup -> if(type.isChannel) LiveChatKind.CHANNEL else LiveChatKind.GROUP
+                else -> null
+            }
+            if(kind!=null) rows.add(LiveChatRow(id,LiveChatRules.title(result.title),kind))
         }
+        listedDestinations=rows.map { it.id }.toSet()
+        LiveChatSnapshot(rows.toList(),ids.size,incomplete)
+    }
+    private fun content(p:TdApi.ChatPermissions?) =
+        if(p==null) ContentPermissions() else ContentPermissions(p.canSendBasicMessages,p.canSendPhotos,p.canSendVideos)
+
+    /** Inspect exactly one user-selected chat from the current list. No sending or member enumeration. */
+    suspend fun inspectDestination(chatId:Long):LiveDestinationPermission = withReadyRead { read,account ->
+        check(chatId in listedDestinations)
+        fun result(facts:DestinationFacts) = LiveDestinationPermission(chatId,account,DestinationPermissionRules.assess(facts))
+        fun unknown() = LiveDestinationPermission(chatId,account,DestinationAssessment(DestinationPermissionState.UNKNOWN))
+        val chat=read.call(TdApi.GetChat(chatId)) as? TdApi.Chat ?: return@withReadyRead unknown()
+        if(chat.id!=chatId) return@withReadyRead unknown()
+        val kind:LiveChatKind
+        val unsupported:Boolean
+        when(val type=chat.type) {
+            is TdApi.ChatTypeBasicGroup -> {
+                val group=read.call(TdApi.GetBasicGroup(type.basicGroupId)) as? TdApi.BasicGroup ?: return@withReadyRead unknown()
+                if(group.id!=type.basicGroupId) return@withReadyRead unknown()
+                kind=LiveChatKind.GROUP
+                unsupported=!group.isActive || group.upgradedToSupergroupId!=0L
+            }
+            is TdApi.ChatTypeSupergroup -> {
+                val group=read.call(TdApi.GetSupergroup(type.supergroupId)) as? TdApi.Supergroup ?: return@withReadyRead unknown()
+                if(group.id!=type.supergroupId || group.isChannel!=type.isChannel) return@withReadyRead unknown()
+                kind=if(type.isChannel) LiveChatKind.CHANNEL else LiveChatKind.GROUP
+                // Topics, paid messages, direct-message groups, broadcast groups and restrictions
+                // need dedicated handling; do not mark them eligible in this owner pilot.
+                unsupported=group.isForum || group.isDirectMessagesGroup || group.isBroadcastGroup ||
+                    group.paidMessageStarCount!=0L || group.restrictionInfo!=null
+            }
+            else -> return@withReadyRead unknown()
+        }
+        if(unsupported) return@withReadyRead result(DestinationFacts(kind,DestinationRole.UNKNOWN,unsupported=true))
+        val member=read.call(TdApi.GetChatMember(chatId,TdApi.MessageSenderUser(account))) as? TdApi.ChatMember ?: return@withReadyRead unknown()
+        val sender=member.memberId as? TdApi.MessageSenderUser ?: return@withReadyRead unknown()
+        if(sender.userId!=account) return@withReadyRead unknown()
+        val status=member.status
+        val role=when(status) {
+            is TdApi.ChatMemberStatusCreator -> if(status.isMember) DestinationRole.OWNER else DestinationRole.NON_MEMBER
+            is TdApi.ChatMemberStatusAdministrator -> DestinationRole.ADMIN
+            is TdApi.ChatMemberStatusMember -> if(status.memberUntilDate==0) DestinationRole.MEMBER else DestinationRole.UNKNOWN
+            is TdApi.ChatMemberStatusRestricted -> if(status.isMember) DestinationRole.RESTRICTED_MEMBER else DestinationRole.NON_MEMBER
+            is TdApi.ChatMemberStatusLeft,is TdApi.ChatMemberStatusBanned -> DestinationRole.NON_MEMBER
+            else -> DestinationRole.UNKNOWN
+        }
+        result(DestinationFacts(kind,role,
+            channelPost=(status as? TdApi.ChatMemberStatusAdministrator)?.rights?.canPostMessages==true,
+            general=content(chat.permissions),
+            personal=content((status as? TdApi.ChatMemberStatusRestricted)?.permissions)))
     }
     fun closureStatus(): String = closureKind
     fun deliveryMethod(): String = delivery

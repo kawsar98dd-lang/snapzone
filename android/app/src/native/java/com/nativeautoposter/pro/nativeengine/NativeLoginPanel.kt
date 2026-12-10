@@ -44,6 +44,7 @@ private object OwnerPilot {
     fun close() { session?.close() }
     fun logout() { session?.logout() }
     suspend fun readGroups() = checkNotNull(session).readMainGroups()
+    suspend fun inspectDestination(id:Long) = checkNotNull(session).inspectDestination(id)
     fun canStart() = session==null
 }
 
@@ -63,13 +64,14 @@ private object OwnerPilot {
     var apiId by remember(state.stage){ mutableStateOf("") }
     var apiHash by remember(state.stage){ mutableStateOf("") }
     var input by remember(state.stage){ mutableStateOf("") }
-    var rememberConfig by remember(state.stage){ mutableStateOf(true) }
+    var rememberConfig by remember(state.stage){ mutableStateOf(false) }
     var noSavedConfig by remember(state.stage){ mutableStateOf(false) }
     var consent by remember{mutableStateOf(false)}
     var submitting by remember{mutableStateOf(false)}
     var error by remember(state.stage){mutableStateOf(false)}
     var confirmLogout by remember{mutableStateOf(false)}
     var chatSnapshot by remember(state.stage,state.accountId){mutableStateOf<LiveChatSnapshot?>(null)}
+    var checkedDestination by remember(state.stage,state.accountId){mutableStateOf<LiveDestinationPermission?>(null)}
     var resend by remember(state.stage){mutableStateOf(false)}
     LaunchedEffect(state.stage) {
         if(state.stage==AuthStage.CODE) while(true){resend=OwnerPilot.canResend();delay(1000)}
@@ -136,9 +138,9 @@ private object OwnerPilot {
             Text(tr("পোস্টিং ও বাণিজ্যিক লাইসেন্স এই pilot-এ চালু নয়।","Posting and commercial licensing are not enabled in this pilot."))
             HorizontalDivider()
             Text(tr("গ্রুপ ও চ্যানেল","Groups & channels"),style=MaterialTheme.typography.titleMedium)
-            Text(tr("নিজের মূল চ্যাট তালিকার সর্বোচ্চ ৫০টি চ্যাট থেকে বাস্তব গ্রুপ ও চ্যানেল দেখুন। এটি পোস্টের অনুমতি যাচাই নয়।","Read groups and channels from up to 50 chats in your main list. This does not verify posting permissions."),style=MaterialTheme.typography.bodySmall)
+            Text(tr("নিজের মূল চ্যাট তালিকার সর্বোচ্চ ৫০টি চ্যাট থেকে বাস্তব গ্রুপ ও চ্যানেল দেখুন। নির্দিষ্ট গন্তব্যের অনুমতি আলাদাভাবে যাচাই করুন।","Read groups and channels from up to 50 chats in your main list. Check permission for a selected destination separately."),style=MaterialTheme.typography.bodySmall)
             OutlinedButton(enabled=enabled,onClick={
-                chatSnapshot=null
+                chatSnapshot=null; checkedDestination=null
                 submit{chatSnapshot=OwnerPilot.readGroups()}
             },modifier=Modifier.fillMaxWidth()){Text(tr("বাস্তব তালিকা লোড করুন","Load real chat list"))}
             chatSnapshot?.let { snapshot ->
@@ -151,7 +153,26 @@ private object OwnerPilot {
                             Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                                 Text(row.title.ifBlank{tr("নাম নেই","Untitled")},style=MaterialTheme.typography.titleMedium)
                                 Text(if(row.kind==LiveChatKind.CHANNEL)tr("চ্যানেল","Channel")else tr("গ্রুপ","Group"),style=MaterialTheme.typography.labelMedium)
-                                Text(tr("পোস্টের অনুমতি যাচাই বাকি","Posting permission not verified"),style=MaterialTheme.typography.bodySmall)
+                                val assessment=checkedDestination?.takeIf { it.chatId==row.id && it.accountId==state.accountId }?.assessment
+                                if(assessment==null) {
+                                    Text(tr("পোস্টের অনুমতি যাচাই বাকি","Posting permission not checked"),style=MaterialTheme.typography.bodySmall)
+                                } else {
+                                    Text(when(assessment.state) {
+                                        DestinationPermissionState.AVAILABLE -> tr("Telegram-এর রিপোর্টে কিছু পোস্টের অনুমতি রয়েছে","Telegram reports some posting permissions")
+                                        DestinationPermissionState.DENIED -> tr("পোস্টের অনুমতি নেই","Posting permission denied")
+                                        DestinationPermissionState.UNSUPPORTED -> tr("এই ধরনের চ্যাট এখনো সমর্থিত নয়","This chat type is not supported yet")
+                                        DestinationPermissionState.UNKNOWN -> tr("অনুমতি নিশ্চিত করা যায়নি","Permission could not be established")
+                                    },style=MaterialTheme.typography.bodyMedium)
+                                    if(assessment.state==DestinationPermissionState.AVAILABLE) {
+                                        val types=listOf(tr("টেক্সট","Text") to assessment.content.text,tr("ছবি","Photo") to assessment.content.photo,tr("ভিডিও","Video") to assessment.content.video)
+                                        Text(types.joinToString(" · "){(name,ok)->name+": "+if(ok)tr("অনুমোদিত","Allowed")else tr("বন্ধ","Denied")})
+                                        Text(tr("এটি বর্তমান permission snapshot, সফল পোস্টের নিশ্চয়তা নয়।","This is a permission snapshot, not a delivery guarantee."),style=MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                                TextButton(enabled=enabled,onClick={
+                                    checkedDestination=null
+                                    submit { checkedDestination=OwnerPilot.inspectDestination(row.id) }
+                                }){Text(tr("পোস্টের অনুমতি পরীক্ষা","Check posting permission"))}
                             }
                         }
                     }
