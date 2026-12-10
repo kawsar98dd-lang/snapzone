@@ -8,5 +8,6 @@ internal data class LiveChatSnapshot(val rows: List<LiveChatRow>,val inspected: 
 internal object LiveChatRules {
     const val LIMIT=50
     fun boundedIds(ids: LongArray): List<Long> = ids.asSequence().filter { it!=0L }.distinct().take(LIMIT).toList()
+    fun validSearch(query:String)=query.trim().length in 2..80 && query.none { Character.isISOControl(it) }
     fun title(raw:String):String = raw.filterNot { Character.isISOControl(it) || Character.getType(it)==Character.FORMAT.toInt() }.take(160)
 }

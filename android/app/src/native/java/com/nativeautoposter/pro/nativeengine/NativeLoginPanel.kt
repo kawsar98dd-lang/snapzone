@@ -36,12 +36,17 @@ private object OwnerPilot {
         if(!foreground && closeIdle)idleHandler.postDelayed(idleTask,OwnerIdlePolicy.GRACE_MS)
     }
     var slots by mutableStateOf<List<UUID>>(emptyList()); private set
+    var boundSlots by mutableStateOf<Set<UUID>>(emptySet()); private set
+    suspend fun refreshBindings() {
+        val store=checkNotNull(catalog)
+        boundSlots=withContext(Dispatchers.IO){store.boundSlots()}
+    }
     var selected by mutableStateOf(OwnerSlotRules.LEGACY); private set
     suspend fun initialize(context:Context) {
         if(catalog!=null)return
         val store=OwnerSlotStore(context)
-        val ids=withContext(Dispatchers.IO){store.list()}
-        if(catalog==null){catalog=store;slots=ids}
+        val (ids,bound)=withContext(Dispatchers.IO){store.list() to store.boundSlots()}
+        if(catalog==null){catalog=store;slots=ids;boundSlots=bound}
     }
     suspend fun addSlot() {
         check(session==null)
@@ -77,6 +82,7 @@ private object OwnerPilot {
     fun close() { session?.close() }
     fun logout() { session?.logout() }
     suspend fun readGroups() = checkNotNull(session).readMainGroups()
+    suspend fun searchChannels(query:String)=checkNotNull(session).searchKnownChannels(query)
     suspend fun inspectDestination(id:Long) = checkNotNull(session).inspectDestination(id)
     suspend fun lastPost()=checkNotNull(session).lastPost()
     suspend fun reviewUncertain(record:OwnerPostRecord,confirmed:Boolean)=checkNotNull(session).reviewUncertain(record,confirmed)
@@ -107,6 +113,7 @@ internal fun nativeOwnerForegroundChanged(context:Context,foreground:Boolean) {
     val lastClosure=OwnerPilot.lastClosure
     val selected=OwnerPilot.selected
     val slots=OwnerPilot.slots
+    val boundSlots=OwnerPilot.boundSlots
     val scope=rememberCoroutineScope()
     val uiPrefs=context.getSharedPreferences("ui_settings",Context.MODE_PRIVATE)
     var closeIdle by remember{mutableStateOf(uiPrefs.getBoolean("owner_close_idle",false))}
@@ -121,6 +128,7 @@ internal fun nativeOwnerForegroundChanged(context:Context,foreground:Boolean) {
     var submitting by remember{mutableStateOf(false)}
     var error by remember(state.stage){mutableStateOf(false)}
     var confirmLogout by remember{mutableStateOf(false)}
+    var channelQuery by remember(state.stage,state.accountId){mutableStateOf("")}
     var chatSnapshot by remember(state.stage,state.accountId){mutableStateOf<LiveChatSnapshot?>(null)}
     var checkedDestination by remember(state.stage,state.accountId){mutableStateOf<LiveDestinationPermission?>(null)}
     var postText by remember(state.stage,state.accountId,checkedDestination?.chatId){mutableStateOf("")}
@@ -149,7 +157,7 @@ internal fun nativeOwnerForegroundChanged(context:Context,foreground:Boolean) {
     LaunchedEffect(state.stage) {
         if(state.stage==AuthStage.CODE) while(true){resend=OwnerPilot.canResend();delay(1000)}
         if(state.stage==AuthStage.READY) {
-            try {lastPost=OwnerPilot.lastPost();journalReady=true}
+            try {OwnerPilot.refreshBindings();lastPost=OwnerPilot.lastPost();journalReady=true}
             catch(e:CancellationException){throw e}
             catch(_:Exception){journalReady=false;error=true}
         }
@@ -168,7 +176,9 @@ internal fun nativeOwnerForegroundChanged(context:Context,foreground:Boolean) {
         catch(_:Exception){error=true}
     }
     Text(tr("ব্যক্তিগত লাইভ পরীক্ষা · নিজের অ্যাকাউন্টগুলো","Private live pilot · your own accounts"),color=MaterialTheme.colorScheme.primary)
-    Text(tr("অ্যাকাউন্ট স্লট","Account slots")+": "+slots.size+" / "+OwnerSlotRules.LIMIT,style=MaterialTheme.typography.titleMedium)
+    Text(tr("বরাদ্দ করা স্লট","Allocated slots")+": "+slots.size+" / "+OwnerSlotRules.LIMIT,style=MaterialTheme.typography.titleMedium)
+    Text(tr("আগে পরিচয় যাচাই করা","Previously verified")+": "+boundSlots.size+" · "+tr("এখন সংযুক্ত","Connected now")+": "+if(state.stage==AuthStage.READY)"1" else "0")
+    Text(tr("আগে যাচাই মানেই এখন লগইন নয়।","Previously verified does not mean currently signed in."),style=MaterialTheme.typography.bodySmall)
     if(slots.isEmpty()) {
         OutlinedButton(enabled=!submitting,onClick={submit{OwnerPilot.initialize(context.applicationContext)}}){Text(tr("অ্যাকাউন্ট তালিকা লোড","Load account slots"))}
     } else {
@@ -180,7 +190,7 @@ internal fun nativeOwnerForegroundChanged(context:Context,foreground:Boolean) {
             }
             DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) {
                 slots.forEachIndexed { i,id ->
-                    DropdownMenuItem(text={Text(if(i==0)tr("১ · আগের অ্যাকাউন্ট","1 · Original account")else tr("স্লট","Slot")+" "+(i+1))},
+                    DropdownMenuItem(text={Text((if(i==0)tr("১ · আগের অ্যাকাউন্ট","1 · Original account")else tr("স্লট","Slot")+" "+(i+1))+" · "+if(id in boundSlots)tr("আগে যাচাই করা","Previously verified")else tr("পরিচয় যাচাই বাকি","Not verified"))},
                         onClick={expanded=false;OwnerPilot.select(id)})
                 }
             }
@@ -302,46 +312,18 @@ internal fun nativeOwnerForegroundChanged(context:Context,foreground:Boolean) {
             }
             HorizontalDivider()
             Text(tr("গ্রুপ ও চ্যানেল","Groups & channels"),style=MaterialTheme.typography.titleMedium)
+            Text(tr("বাস্তব পোস্ট পরীক্ষার জন্য নিজের মালিকানাধীন চ্যানেল নির্বাচন করুন। অন্য গ্রুপ/চ্যানেলের অনুমতি শুধু দেখা যাবে।","For real posting tests, select a channel you own. Other groups/channels are permission preview only."),style=MaterialTheme.typography.bodyMedium)
+            OutlinedTextField(channelQuery,{channelQuery=it.take(80)},label={Text(tr("পরিচিত চ্যানেলের নাম","Known channel name"))},singleLine=true,enabled=enabled,modifier=Modifier.fillMaxWidth())
+            OutlinedButton(enabled=enabled&&LiveChatRules.validSearch(channelQuery),onClick={
+                val query=channelQuery
+                chatSnapshot=null;checkedDestination=null
+                submit{chatSnapshot=OwnerPilot.searchChannels(query)}
+            },modifier=Modifier.fillMaxWidth()){Text(tr("নিজের চ্যানেল খুঁজুন","Find known channel"))}
             Text(tr("নিজের মূল চ্যাট তালিকার সর্বোচ্চ ৫০টি চ্যাট থেকে বাস্তব গ্রুপ ও চ্যানেল দেখুন। নির্দিষ্ট গন্তব্যের অনুমতি আলাদাভাবে যাচাই করুন।","Read groups and channels from up to 50 chats in your main list. Check permission for a selected destination separately."),style=MaterialTheme.typography.bodySmall)
             OutlinedButton(enabled=enabled,onClick={
                 chatSnapshot=null; checkedDestination=null
                 submit{chatSnapshot=OwnerPilot.readGroups()}
             },modifier=Modifier.fillMaxWidth()){Text(tr("বাস্তব তালিকা লোড করুন","Load real chat list"))}
-            chatSnapshot?.let { snapshot ->
-                Text(tr("পরীক্ষিত চ্যাট: ","Chats inspected: ")+snapshot.inspected+" · "+tr("গ্রুপ/চ্যানেল: ","Groups/channels: ")+snapshot.rows.size)
-                if(snapshot.partial)Text(tr("সীমিত ফলাফল; সব চ্যাট দেখানো হয়নি।","Partial result; not all chats are shown."))
-                if(snapshot.rows.isEmpty())Text(tr("এই ফলাফলে কোনো গ্রুপ বা চ্যানেল নেই।","No groups or channels in this result."))
-                for(row in snapshot.rows) {
-                    key(row.id) {
-                        OutlinedCard(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                                Text(row.title.ifBlank{tr("নাম নেই","Untitled")},style=MaterialTheme.typography.titleMedium)
-                                Text(if(row.kind==LiveChatKind.CHANNEL)tr("চ্যানেল","Channel")else tr("গ্রুপ","Group"),style=MaterialTheme.typography.labelMedium)
-                                val assessment=checkedDestination?.takeIf { it.chatId==row.id && it.accountId==state.accountId }?.assessment
-                                if(assessment==null) {
-                                    Text(tr("পোস্টের অনুমতি যাচাই বাকি","Posting permission not checked"),style=MaterialTheme.typography.bodySmall)
-                                } else {
-                                    Text(when(assessment.state) {
-                                        DestinationPermissionState.AVAILABLE -> tr("Telegram-এর রিপোর্টে কিছু পোস্টের অনুমতি রয়েছে","Telegram reports some posting permissions")
-                                        DestinationPermissionState.DENIED -> tr("পোস্টের অনুমতি নেই","Posting permission denied")
-                                        DestinationPermissionState.UNSUPPORTED -> tr("এই ধরনের চ্যাট এখনো সমর্থিত নয়","This chat type is not supported yet")
-                                        DestinationPermissionState.UNKNOWN -> tr("অনুমতি নিশ্চিত করা যায়নি","Permission could not be established")
-                                    },style=MaterialTheme.typography.bodyMedium)
-                                    if(assessment.state==DestinationPermissionState.AVAILABLE) {
-                                        val types=listOf(tr("টেক্সট","Text") to assessment.content.text,tr("ছবি","Photo") to assessment.content.photo,tr("ভিডিও","Video") to assessment.content.video)
-                                        Text(types.joinToString(" · "){(name,ok)->name+": "+if(ok)tr("অনুমোদিত","Allowed")else tr("বন্ধ","Denied")})
-                                        Text(tr("এটি বর্তমান permission snapshot, সফল পোস্টের নিশ্চয়তা নয়।","This is a permission snapshot, not a delivery guarantee."),style=MaterialTheme.typography.bodySmall)
-                                    }
-                                }
-                                TextButton(enabled=enabled,onClick={
-                                    checkedDestination=null
-                                    submit { checkedDestination=OwnerPilot.inspectDestination(row.id) }
-                                }){Text(tr("পোস্টের অনুমতি পরীক্ষা","Check posting permission"))}
-                            }
-                        }
-                    }
-                }
-            }
             val destination=checkedDestination?.takeIf{it.ownedChannel && it.assessment.content.any() && it.accountId==state.accountId}
             val row=chatSnapshot?.rows?.firstOrNull{it.id==destination?.chatId}
             if(row!=null && destination!=null) {
@@ -448,6 +430,43 @@ internal fun nativeOwnerForegroundChanged(context:Context,foreground:Boolean) {
                         }
                     }){Text(tr("বাস্তব পোস্ট পাঠান","Send real post"))}},
                     dismissButton={TextButton(onClick={confirmPost=false}){Text(tr("বাতিল","Cancel"))}})
+            }
+            chatSnapshot?.let { snapshot ->
+                Text(tr("পরীক্ষিত চ্যাট: ","Chats inspected: ")+snapshot.inspected+" · "+tr("গ্রুপ/চ্যানেল: ","Groups/channels: ")+snapshot.rows.size)
+                if(snapshot.partial)Text(tr("সীমিত ফলাফল; সব চ্যাট দেখানো হয়নি।","Partial result; not all chats are shown."))
+                if(snapshot.rows.isEmpty())Text(tr("এই ফলাফলে কোনো গ্রুপ বা চ্যানেল নেই।","No groups or channels in this result."))
+                for(row in snapshot.rows) {
+                    key(row.id) {
+                        OutlinedCard(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                                Text(row.title.ifBlank{tr("নাম নেই","Untitled")},style=MaterialTheme.typography.titleMedium)
+                                Text(if(row.kind==LiveChatKind.CHANNEL)tr("চ্যানেল","Channel")else tr("গ্রুপ","Group"),style=MaterialTheme.typography.labelMedium)
+                                val assessment=checkedDestination?.takeIf { it.chatId==row.id && it.accountId==state.accountId }?.assessment
+                                if(assessment==null) {
+                                    Text(tr("পোস্টের অনুমতি যাচাই বাকি","Posting permission not checked"),style=MaterialTheme.typography.bodySmall)
+                                } else {
+                                    Text(when(assessment.state) {
+                                        DestinationPermissionState.AVAILABLE -> tr("Telegram-এর রিপোর্টে কিছু পোস্টের অনুমতি রয়েছে","Telegram reports some posting permissions")
+                                        DestinationPermissionState.DENIED -> tr("পোস্টের অনুমতি নেই","Posting permission denied")
+                                        DestinationPermissionState.UNSUPPORTED -> tr("এই ধরনের চ্যাট এখনো সমর্থিত নয়","This chat type is not supported yet")
+                                        DestinationPermissionState.UNKNOWN -> tr("অনুমতি নিশ্চিত করা যায়নি","Permission could not be established")
+                                    },style=MaterialTheme.typography.bodyMedium)
+                                    if(assessment.state==DestinationPermissionState.AVAILABLE) {
+                                        val types=listOf(tr("টেক্সট","Text") to assessment.content.text,tr("ছবি","Photo") to assessment.content.photo,tr("ভিডিও","Video") to assessment.content.video)
+                                        Text(types.joinToString(" · "){(name,ok)->name+": "+if(ok)tr("অনুমোদিত","Allowed")else tr("বন্ধ","Denied")})
+                                        Text(tr("এটি বর্তমান permission snapshot, সফল পোস্টের নিশ্চয়তা নয়।","This is a permission snapshot, not a delivery guarantee."),style=MaterialTheme.typography.bodySmall)
+                                        if(checkedDestination?.ownedChannel!=true)
+                                            Text(tr("এই pilot-এ শুধু নিজের চ্যানেলে পোস্ট করা যায়।","Posting in this pilot requires your own channel."),style=MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                                TextButton(enabled=enabled,onClick={
+                                    checkedDestination=null
+                                    submit { checkedDestination=OwnerPilot.inspectDestination(row.id) }
+                                }){Text(tr("পোস্টের অনুমতি পরীক্ষা","Check posting permission"))}
+                            }
+                        }
+                    }
+                }
             }
             OutlinedButton(enabled=enabled,onClick={confirmLogout=true}){Text(tr("Telegram লগআউট","Telegram logout"))}
         }

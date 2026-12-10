@@ -50,6 +50,10 @@ internal class OwnerSlotStore(context:Context) {
         check(readLocked()==ids) { "STORAGE" }
     }
     fun list():List<UUID> = synchronized(lock){readLocked()}
+    // Bound means previously verified, not currently logged in or connected.
+    fun boundSlots():Set<UUID> = synchronized(lock){
+        readLocked().filter { NativeVault(app,OwnerSlotRules.scope(it)).boundId()!=null }.toSet()
+    }
     fun requireSlot(id:UUID) = synchronized(lock){check(id in readLocked()) { "STORAGE" }}
     fun add():List<UUID> = synchronized(lock) {
         val ids=readLocked()

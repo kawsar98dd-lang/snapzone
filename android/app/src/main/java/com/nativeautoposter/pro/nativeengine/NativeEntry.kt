@@ -40,7 +40,7 @@ import android.content.Context
                     Text("Native AutoPoster",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                     TextButton(onClick={bn=!bn; prefs.edit().putBoolean("bn",bn).apply()}) { Text(if(bn)"EN" else "বাংলা") }
                 }
-                Text("PRO / V11.2.0",color=colors.primary,style=MaterialTheme.typography.labelLarge)
+                Text("PRO / V11.2.1",color=colors.primary,style=MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     listOf(tr("সিস্টেম","System"),tr("লাইট","Light"),tr("ডার্ক","Dark")).forEachIndexed { i,label ->
                         FilterChip(selected=mode==i,onClick={mode=i; prefs.edit().putInt("theme_mode",i).apply()},label={Text(label)})

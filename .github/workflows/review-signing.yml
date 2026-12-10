@@ -114,7 +114,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p verified-pilot
           "$tools/aapt" dump badging "$input" > verified-pilot/badging.txt
-          grep -Eq "^package: name='com\.nativeautoposter\.pro\.pilot' versionCode='31' versionName='11\.2\.0-owner-live-pilot'" verified-pilot/badging.txt
+          grep -Eq "^package: name='com\.nativeautoposter\.pro\.pilot' versionCode='32' versionName='11\.2\.1-owner-live-pilot'" verified-pilot/badging.txt
           if grep -q '^application-debuggable' verified-pilot/badging.txt; then exit 1; fi
           grep -Fx "sdkVersion:'26'" verified-pilot/badging.txt
           grep -Fx "targetSdkVersion:'35'" verified-pilot/badging.txt

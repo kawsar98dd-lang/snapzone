@@ -175,7 +175,7 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
                 systemLanguageCode = "bn"
                 deviceModel = "Android"
                 systemVersion = Build.VERSION.RELEASE
-                applicationVersion = "11.2.0"
+                applicationVersion = "11.2.1"
             }
             pendingConfig=if(rememberConfig) SavedApiConfig(apiId,apiHash) else null
             if(!request(AuthAction.PARAMETERS, p)) pendingConfig=null
@@ -249,6 +249,16 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
         val loaded=read.call(TdApi.LoadChats(null,LiveChatRules.LIMIT))
         check(loaded is TdApi.Ok || (loaded is TdApi.Error && loaded.code==404))
         val list=read.call(TdApi.GetChats(null,LiveChatRules.LIMIT)) as? TdApi.Chats ?: error("CHAT_LIST")
+        collectChats(read,list,false)
+    }
+    /** Explicit local search of already known chats, no public discovery, join or auto-selection. */
+    suspend fun searchKnownChannels(query:String):LiveChatSnapshot = withReadyRead { read,_ ->
+        require(LiveChatRules.validSearch(query))
+        listedDestinations=emptySet()
+        val list=read.call(TdApi.SearchChats(query.trim(),null,LiveChatRules.LIMIT)) as? TdApi.Chats ?: error("CHAT_LIST")
+        collectChats(read,list,true)
+    }
+    private suspend fun collectChats(read:ProviderRead,list:TdApi.Chats,channelsOnly:Boolean):LiveChatSnapshot {
         val ids=LiveChatRules.boundedIds(list.chatIds)
         val rows=mutableListOf<LiveChatRow>()
         var incomplete=list.totalCount>ids.size || ids.size==LiveChatRules.LIMIT
@@ -263,10 +273,11 @@ internal class TdlibSession(private val context: Context, private val slot:UUID=
                 is TdApi.ChatTypeSupergroup -> if(type.isChannel) LiveChatKind.CHANNEL else LiveChatKind.GROUP
                 else -> null
             }
-            if(kind!=null) rows.add(LiveChatRow(id,LiveChatRules.title(result.title),kind))
+            if(kind!=null && (!channelsOnly || kind==LiveChatKind.CHANNEL))
+                rows.add(LiveChatRow(id,LiveChatRules.title(result.title),kind))
         }
         listedDestinations=rows.map { it.id }.toSet()
-        LiveChatSnapshot(rows.toList(),ids.size,incomplete)
+        return LiveChatSnapshot(rows.toList(),ids.size,incomplete)
     }
     private fun content(p:TdApi.ChatPermissions?) =
         if(p==null) ContentPermissions() else ContentPermissions(p.canSendBasicMessages,p.canSendPhotos,p.canSendVideos)
