@@ -31,7 +31,7 @@ import android.content.Context
     val colors = if (dark) darkColorScheme(primary=Color(0xFF9DBBFF),background=Color(0xFF0D1422),surface=Color(0xFF141E2D)) else lightColorScheme(primary=Color(0xFF2857A5),background=Color(0xFFF5F7FB),surface=Color.White)
     val tr: (String,String)->String = { b,e -> if(bn)b else e }
     // Entire owner-pilot window stays protected, including transitions and recents.
-    SideEffect { setSecure(true) }
+    SideEffect { if(pilot) setSecure(true) }
     LaunchedEffect(pilot) { if(!pilot) { withFrameNanos {}; withFrameNanos {}; setSecure(false) } }
     MaterialTheme(colorScheme=colors) {
         Surface(Modifier.fillMaxSize(),color=colors.background) {

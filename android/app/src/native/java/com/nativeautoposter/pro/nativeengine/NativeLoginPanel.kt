@@ -35,6 +35,7 @@ private object OwnerPilot {
     fun password(value:String) { checkNotNull(session).password(value) }
     fun resend() { session?.resend() }
     fun canResend() = session?.resendAvailable()==true
+    fun deliveryMethod() = session?.deliveryMethod() ?: "UNKNOWN"
     fun close() { session?.close() }
     fun logout() { session?.logout() }
     fun canStart() = session==null
@@ -95,7 +96,12 @@ private object OwnerPilot {
         AuthStage.PHONE,AuthStage.CODE,AuthStage.PASSWORD -> {
             val stage=state.stage
             val label=when(stage){AuthStage.PHONE->tr("আন্তর্জাতিক ফোন নম্বর","International phone number");AuthStage.CODE->tr("Telegram-এর লগইন কোড","Telegram login code");else->tr("2FA পাসওয়ার্ড","2FA password")}
-            if(stage==AuthStage.CODE)Text(tr("Telegram যে মাধ্যমে কোড পাঠিয়েছে সেটি পরীক্ষা করুন। SMS নিশ্চিত নয়।","Check the delivery method Telegram provided. SMS is not guaranteed."))
+            if(stage==AuthStage.CODE)Text(when(OwnerPilot.deliveryMethod()) {
+                "TELEGRAM" -> tr("Telegram-এর অন্য লগইন করা ডিভাইসে কোড দেখুন।","Check the code on another signed-in Telegram device.")
+                "SMS" -> tr("Telegram SMS কোড পাঠানোর পদ্ধতি জানিয়েছে।","Telegram reports SMS as the delivery method.")
+                "CALL" -> tr("Telegram কলভিত্তিক কোডের পদ্ধতি জানিয়েছে।","Telegram reports a call-based delivery method.")
+                else -> tr("Telegram নির্দেশিত কোডের পদ্ধতি অনুসরণ করুন। SMS নিশ্চিত নয়।","Follow Telegram’s indicated delivery method. SMS is not guaranteed.")
+            })
             OutlinedTextField(input,{input=it.take(if(stage==AuthStage.PHONE)16 else if(stage==AuthStage.CODE)32 else 256)},label={Text(label)},singleLine=true,enabled=enabled,visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),modifier=Modifier.fillMaxWidth())
             val valid=if(stage==AuthStage.PHONE)input.matches(Regex("\\+[1-9][0-9]{6,14}"))else input.isNotEmpty()
             Button(enabled=enabled&&valid,onClick={

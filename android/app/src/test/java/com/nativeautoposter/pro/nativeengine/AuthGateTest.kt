@@ -60,4 +60,15 @@ class AuthGateTest {
         g.update(AuthStage.CLOSED)
         assertEquals(AuthStage.CLOSED,g.state.stage)
     }
+    @Test fun blockedStateCannotBecomeReadyFromLateUpdates() {
+        val g=AuthGate()
+        g.update(AuthStage.CODE)
+        g.timeout(g.begin(AuthAction.CODE)!!)
+        g.update(AuthStage.VERIFY_IDENTITY)
+        assertEquals(AuthStage.BLOCKED,g.state.stage)
+        assertNull(g.begin(AuthAction.IDENTITY))
+        assertNotNull(g.begin(AuthAction.CLOSE))
+        g.update(AuthStage.CLOSED)
+        assertEquals(AuthStage.CLOSED,g.state.stage)
+    }
 }

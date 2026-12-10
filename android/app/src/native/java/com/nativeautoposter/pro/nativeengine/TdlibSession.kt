@@ -19,6 +19,7 @@ internal class TdlibSession(private val context: Context, private val publish: (
     private var client: Client? = null
     private var nextResendAt = Long.MAX_VALUE
     private var canResend = false
+    private var delivery = "UNKNOWN"
     private var epoch = 0L
     private fun checkThread() = check(Looper.myLooper() == Looper.getMainLooper())
     private fun emit() = publish(gate.state)
@@ -27,9 +28,9 @@ internal class TdlibSession(private val context: Context, private val publish: (
         // Explicit compile-time lock: enabling credentials requires a separately reviewed pilot commit.
         check(REAL_AUTH_ACCEPTED && context.packageName == "com.nativeautoposter.pro.pilot" && context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) { "PILOT_LOCKED" }
         check(client == null && owner == null)
-        owner = this
         gate.reset(); emit()
         configureLogging()
+        owner = this
         val current = ++epoch
         try { client = Client.create({ update -> main.post { if (epoch == current) onUpdate(update) } },
             { main.post { if (epoch == current) { gate.update(AuthStage.BLOCKED); emit() } } },
@@ -43,6 +44,12 @@ internal class TdlibSession(private val context: Context, private val publish: (
             is TdApi.AuthorizationStateWaitTdlibParameters -> AuthStage.PARAMETERS
             is TdApi.AuthorizationStateWaitPhoneNumber -> AuthStage.PHONE
             is TdApi.AuthorizationStateWaitCode -> {
+                delivery = when(auth.codeInfo.type.javaClass.simpleName) {
+                    "AuthenticationCodeTypeTelegramMessage" -> "TELEGRAM"
+                    "AuthenticationCodeTypeSms" -> "SMS"
+                    "AuthenticationCodeTypeCall", "AuthenticationCodeTypeFlashCall", "AuthenticationCodeTypeMissedCall" -> "CALL"
+                    else -> "OTHER"
+                }
                 canResend = auth.codeInfo.nextType != null
                 nextResendAt = android.os.SystemClock.elapsedRealtime() + auth.codeInfo.timeout.coerceAtLeast(0) * 1000L
                 AuthStage.CODE
@@ -102,6 +109,7 @@ internal class TdlibSession(private val context: Context, private val publish: (
     }
     fun close() { checkThread(); request(AuthAction.CLOSE, TdApi.Close()) }
     fun logout() { checkThread(); request(AuthAction.LOGOUT, TdApi.LogOut()) }
+    fun deliveryMethod(): String = delivery
     fun resendAvailable(): Boolean = canResend && android.os.SystemClock.elapsedRealtime() >= nextResendAt
     private fun request(action: AuthAction, function: TdApi.Function<*>): Boolean {
         checkThread()
@@ -135,8 +143,8 @@ internal class TdlibSession(private val context: Context, private val publish: (
         private var owner: TdlibSession? = null
         val REAL_AUTH_ACCEPTED: Boolean get() = BuildConfig.OWNER_LIVE_PILOT
         fun configureLogging() {
-            Client.execute(TdApi.SetLogVerbosityLevel(0))
-            Client.execute(TdApi.SetLogStream(TdApi.LogStreamEmpty()))
+            check(Client.execute(TdApi.SetLogVerbosityLevel(0)) is TdApi.Ok) { "NATIVE_LOG_CONFIG" }
+            check(Client.execute(TdApi.SetLogStream(TdApi.LogStreamEmpty())) is TdApi.Ok) { "NATIVE_LOG_CONFIG" }
         }
         fun smokeVersion(): String {
             configureLogging()

@@ -16,6 +16,7 @@ class AuthGate {
     fun update(stage: AuthStage) {
         if (state.stage == AuthStage.CLOSED || (state.stage == AuthStage.CLOSING && stage != AuthStage.CLOSED)) return
         if (pending?.action in setOf(AuthAction.CLOSE, AuthAction.LOGOUT) && stage !in setOf(AuthStage.CLOSING, AuthStage.CLOSED)) return
+        if (state.stage == AuthStage.BLOCKED && stage !in setOf(AuthStage.CLOSING, AuthStage.CLOSED)) return
         if (stage == AuthStage.READY) return // only verified identity may set READY
         if (stage == state.stage) return
         pending = null
@@ -41,7 +42,7 @@ class AuthGate {
         pending = null
         val safeError = error?.takeIf { it in setOf("REJECTED", "NETWORK", "TIMEOUT", "RATE_LIMIT", "STORAGE", "NATIVE_ERROR") } ?: if (error != null) "NATIVE_ERROR" else null
         state = when {
-            safeError == "RATE_LIMIT" -> AuthSnapshot(AuthStage.BLOCKED, error = safeError)
+            safeError == "RATE_LIMIT" || (safeError != null && ticket.action in setOf(AuthAction.CLOSE, AuthAction.LOGOUT, AuthAction.IDENTITY)) -> AuthSnapshot(AuthStage.BLOCKED, error = safeError)
             safeError != null -> state.copy(busy = false, error = safeError)
             ticket.action == AuthAction.IDENTITY && identity != null && identity > 0 && (boundIdentity == null || boundIdentity == identity) -> AuthSnapshot(AuthStage.READY, accountId = identity)
             ticket.action == AuthAction.IDENTITY -> AuthSnapshot(AuthStage.BLOCKED, error = "IDENTITY_MISMATCH")

@@ -34,13 +34,13 @@ jobs:
       - name: Native compile and unit tests (no real credentials)
         id: native_compile
         working-directory: android
-        run: gradle -PnativeTdlib=true :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest --no-daemon
+        run: gradle -PnativeTdlib=true -PownerLivePilot=true :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest :app:assembleOwnerPilot --no-daemon
       - name: Native lint (full checks, larger generated-source limit)
         if: ${{ !cancelled() && steps.native_compile.outcome == 'success' }}
         working-directory: android
         env:
           JAVA_TOOL_OPTIONS: '-Didea.max.intellisense.filesize=32768 -Didea.max.content.load.filesize=32768'
-        run: gradle -PnativeTdlib=true :app:lintDebug :app:lintRelease --continue --no-daemon
+        run: gradle -PnativeTdlib=true -PownerLivePilot=true :app:lintDebug :app:lintRelease :app:lintOwnerPilot --continue --no-daemon
       - name: Verify ABI and ELF/APK page size
         if: ${{ !cancelled() && steps.native_compile.outcome == 'success' }}
         run: |
@@ -49,6 +49,20 @@ jobs:
           test -n "$apk"
           python3 scripts/verify_tdlib_apk.py "$apk"
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 "$apk"
+      - name: Verify unsigned owner pilot package (metadata only; never distribute)
+        if: ${{ !cancelled() && steps.native_compile.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(android/app/build/outputs/apk/ownerPilot/*-unsigned.apk)
+          test "${#apks[@]}" = 1
+          mkdir -p android/app/build/reports/security/owner-pilot
+          report=android/app/build/reports/security/owner-pilot/badging.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "${apks[0]}" > "$report"
+          grep -F "package: name='com.nativeautoposter.pro.pilot'" "$report"
+          if grep -q '^application-debuggable' "$report"; then exit 1; fi
+          python3 scripts/verify_tdlib_apk.py "${apks[0]}"
       - name: Enable KVM
         id: kvm
         if: ${{ !cancelled() && steps.native_compile.outcome == 'success' }}
