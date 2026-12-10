@@ -20,3 +20,6 @@ Worker-served BN/EN dashboard and summary; existing authenticated gateway serves
 
 ## Customer HTTP gateway
 Separate direct customer Worker (src/customer-worker.mjs), activation/renewal routes; mandatory rate limiter and runtime-only secrets. Disabled example Wrangler configuration; not deployed. See ../../contracts/commercial-customer-http-v1.md and ../../docs/V11_CUSTOMER_GATEWAY_BATCH_BN.md. Android integration and actual Cloudflare validation pending.
+
+## Android enrollment core
+See ../../docs/V11_ANDROID_ENROLLMENT_CORE_BN.md. Device proof, encrypted binding and HTTPS adapter are internal development code only; no customer UI, runtime configuration or live enablement.

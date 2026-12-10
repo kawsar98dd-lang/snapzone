@@ -1,0 +1,120 @@
+package com.nativeautoposter.pro.nativeengine
+
+import android.content.Context
+import android.os.SystemClock
+import org.json.JSONObject
+import java.net.URL
+import java.security.SecureRandom
+import java.util.UUID
+import javax.net.ssl.HttpsURLConnection
+
+/** Future commercial-only adapter. No UI calls this yet. Do not pass user/server-supplied
+ * trust roots or origin: these must be reviewed release constants. No production config exists.
+ * Blocking IO; future caller must use Dispatchers.IO. One process-wide request at a time. */
+internal class CommercialLicenseClient(context:Context,private val origin:String,
+                                       trustedSpki:Map<String,ByteArray>) {
+    private val app=context.applicationContext
+    private val verifier=LicenseVerifier(trustedSpki)
+    private val store=CommercialEnrollmentStore(app)
+    private val random=SecureRandom()
+    private var registry:LicensedRegistry?=null
+    private var registryBinding:LicenseBinding?=null
+    init{
+        val uri=java.net.URI(origin)
+        require(uri.scheme=="https"&&uri.host!=null&&uri.userInfo==null&&uri.path.isEmpty()&&uri.query==null&&uri.fragment==null&&uri.port in setOf(-1,443))
+        require(trustedSpki.isNotEmpty())
+    }
+    private fun nonce()=ByteArray(32).also{random.nextBytes(it)}
+    private fun timestamp()=System.currentTimeMillis()/1000L
+    private fun strictUuid(s:String)=UUID.fromString(s).also{require(it.toString()==s)}
+    private fun exact(obj:JSONObject,vararg keys:String)=obj.length()==keys.size&&keys.all{obj.has(it)}
+    /** Never follow redirects; bounded body/response and default platform TLS verification.
+     * No request/response logging or automatic retry. 30s RTT is independently checked for leases. */
+    private fun post(path:String,request:JSONObject,expectedStatus:Int):JSONObject {
+        require(path=="/v1/activate"||path=="/v1/renew")
+        val body=request.toString().toByteArray(Charsets.UTF_8)
+        require(body.size<=4096)
+        val conn=URL(origin+path).openConnection() as HttpsURLConnection
+        try{
+            conn.instanceFollowRedirects=false
+            conn.useCaches=false;conn.connectTimeout=10_000;conn.readTimeout=10_000
+            conn.requestMethod="POST";conn.doOutput=true
+            conn.setRequestProperty("Content-Type","application/json")
+            conn.setRequestProperty("Accept","application/json")
+            conn.setRequestProperty("Cache-Control","no-store")
+            conn.setFixedLengthStreamingMode(body.size)
+            conn.outputStream.use{it.write(body)}
+            val status=conn.responseCode
+            if(status==429)error("RATE_LIMIT")
+            check(status==expectedStatus){"REQUEST_DENIED_OR_UNCONFIRMED"}
+            check(conn.contentType?.substringBefore(';')?.trim()?.equals("application/json",true)==true){"RESPONSE"}
+            val bytes=conn.inputStream.use{input->
+                val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(512)
+                while(out.size()<4097){
+                    val n=input.read(buffer,0,minOf(buffer.size,4097-out.size()))
+                    if(n<0)break
+                    check(n>0);out.write(buffer,0,n)
+                }
+                out.toByteArray()
+            }
+            try{check(bytes.size in 1..4096){"RESPONSE"};return JSONObject(String(bytes,Charsets.UTF_8))}
+            finally{bytes.fill(0)}
+        }finally{body.fill(0);conn.disconnect()}
+    }
+    /** Explicit activation only; once dispatched, uncertain result requires owner recovery.
+     * Never stores code, never opens a Telegram session. Binding alone is not authorization. */
+    fun activate(code:String):LicenseBinding=synchronized(lock){
+        require(CommercialDeviceProof.validCode(code))
+        val before=store.initialize()
+        check(!before.pending&&before.binding==null){"ENROLLMENT_BLOCKED"}
+        val challenge=nonce();val at=timestamp()
+        try{
+            val proof=CommercialDeviceProof.activation(code,before.device,before.fingerprint,challenge,at)
+            val request=JSONObject().put("code",code).put("device",before.device.toString())
+                .put("nonce",CommercialDeviceProof.b64(challenge)).put("timestamp",at)
+                .put("spki",CommercialDeviceProof.b64(store.publicKey(before)))
+                .put("signature",CommercialDeviceProof.b64(store.sign(before,proof)))
+            val pending=store.markPending(before)
+            val response=post("/v1/activate",request,201)
+            check(exact(response,"binding"))
+            val b=response.getJSONObject("binding")
+            check(exact(b,"customer","license","device","fingerprint"))
+            val binding=LicenseBinding(strictUuid(b.getString("customer")),strictUuid(b.getString("license")),
+                strictUuid(b.getString("device")),b.getString("fingerprint"))
+            store.bind(pending,binding)
+            binding
+        }finally{challenge.fill(0)}
+    }
+    /** Fresh online proof and signed lease per call. No cached token or wall-clock trust.
+     * Failure invalidates this adapter's current authorization; no automatic retry.
+     * Registry persistence applies strictly increasing lease revision before use. */
+    fun renew():Boolean=synchronized(lock){
+        registry?.invalidate()
+        val record=store.load()
+        val binding=checkNotNull(record.binding){"ENROLLMENT_REQUIRED"}
+        check(!record.pending)
+        if(registry==null){
+            registry=LicensedRegistry(AccountRegistry(binding.customer,binding.license,
+                EncryptedRegistryStore(app,binding.customer,binding.license)),binding)
+            registryBinding=binding
+        }
+        check(registryBinding==binding){"STORAGE"}
+        val challenge=nonce();val at=timestamp()
+        try{
+            val proof=CommercialDeviceProof.renewal(binding,challenge,at)
+            val q=JSONObject().put("customer",binding.customer.toString()).put("license",binding.license.toString())
+                .put("device",binding.device.toString()).put("nonce",CommercialDeviceProof.b64(challenge))
+                .put("timestamp",at).put("spki",CommercialDeviceProof.b64(store.publicKey(record)))
+                .put("signature",CommercialDeviceProof.b64(store.sign(record,proof)))
+            val sent=SystemClock.elapsedRealtime()
+            val response=post("/v1/renew",q,200)
+            val received=SystemClock.elapsedRealtime()
+            if(!exact(response,"lease"))return@synchronized false
+            val verified=verifier.verify(response.getString("lease"),binding,challenge,sent,received)?:return@synchronized false
+            checkNotNull(registry).accept(verified,received)
+        }finally{challenge.fill(0)}
+    }
+    // Deliberately no raw registry, slot reservation, posting or session access until
+    // the commercial lifecycle/gate has been integrated and tested.
+    companion object{private val lock=Any()}
+}
