@@ -17,6 +17,7 @@ import android.content.Context
 /** Offline readiness screen: never requests real credentials in this batch. */
 @Composable fun NativeEntry(legacy: @Composable () -> Unit, setSecure: (Boolean) -> Unit) {
     var cloud by remember { mutableStateOf(false) }
+    var accountDemo by remember { mutableStateOf(false) }
     if (cloud) {
         BackHandler { setSecure(true); cloud = false }
         legacy()
@@ -31,6 +32,7 @@ import android.content.Context
     val gate = remember { AuthGate() }
     var stage by remember { mutableStateOf(AuthStage.START) }
     LaunchedEffect(Unit) { withFrameNanos {}; withFrameNanos {}; setSecure(false) }
+    BackHandler(enabled = accountDemo) { accountDemo = false }
     MaterialTheme(colorScheme = colors) {
         Surface(Modifier.fillMaxSize(), color = colors.background) {
             Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -38,7 +40,12 @@ import android.content.Context
                     Text("Native AutoPoster", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     TextButton(onClick = { bn = !bn; prefs.edit().putBoolean("bn", bn).apply() }) { Text(if (bn) "EN" else "বাংলা") }
                 }
-                Text("PRO / V11.0", color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                Text("PRO / V11.1 DEV", color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                if (accountDemo) {
+                    AccountDemoScreen(bn) { accountDemo = false }
+                    return@Column
+                }
+                OutlinedButton(onClick = { accountDemo = true }, modifier = Modifier.fillMaxWidth()) { Text(tr("অ্যাকাউন্ট ম্যানেজার ডেমো", "Account manager demo")) }
                 Text(tr("নিজের ফোনেই শুরু করুন", "Start on your own phone"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Text(tr("লোকাল Telegram ইঞ্জিন · প্রস্তুতি পর্যায়", "Local Telegram engine · readiness"), style = MaterialTheme.typography.bodyMedium)
                 Card(Modifier.fillMaxWidth()) {

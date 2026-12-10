@@ -132,7 +132,7 @@ internal class LicensedRegistry(private val registry: AccountRegistry, private v
         val current = lease
         if (current != null && next.revision <= current.revision) return false
         lease = null
-        if (!registry.applyPolicy(policy)) return false
+        if (!registry.applyFreshPolicy(policy)) return false
         lease = next
         return true
     }

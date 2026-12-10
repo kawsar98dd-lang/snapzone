@@ -54,6 +54,12 @@ internal class AccountRegistry(private val customer: UUID, private val license: 
         activePolicy = next
         return true
     }
+    /** Commercial lease issuance must strictly advance even after restart or invalidation. */
+    @Synchronized fun applyFreshPolicy(next: SlotPolicy): Boolean {
+        if (poisoned || next.customer != customer || next.license != license ||
+            next.revision <= (saved.lastPolicy?.revision ?: 0L)) return false
+        return applyPolicy(next)
+    }
     private fun effectiveLimit(now: Long): Int {
         val p = activePolicy ?: return 0
         return if (!poisoned && now >= 0 && p.enabled && now < p.expiresAt) p.limit else 0

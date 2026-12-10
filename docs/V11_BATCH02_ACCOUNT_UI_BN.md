@@ -1,0 +1,6 @@
+# V11.1 account management preview and lifecycle foundation
+Parent fb1c2ebd31e5cee64518423995fa499cb8c57396; Development #29/#30 passed; Native #6/#7 still running at start. Separate branch, no new native PR until earlier gates reviewed.
+- Compose offline account manager in existing native entry; BN/EN and existing theme, five sample packages, quota indicator, add/select/park/remove synthetic slots, confirmation before demo removal. No persistence or real credential input, activation or Telegram traffic from this demo. Existing legacy workspace and auth demo retained. Screenshots and device layout still need verification.
+- Single-client lifecycle reducer with generation tickets, close acknowledgement, timeout quarantine and admission checks; four tests. Not wired into actual TDLib client or process singleton. Real auth remains locked.
+- Commercial signed lease now strictly advances stored revision even after invalidation. Added regression test. Raw internal policy method stays for model tests/demo. No trusted issuer or device proof yet.
+- No change to signing, package version code, previous database or deployment. Actual encrypted API configuration, secure credential form, process singleton, real OTP/2FA, device proof, online issuer and physical signed upgrade still pending. No production claims.
