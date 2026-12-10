@@ -6,6 +6,7 @@ import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import java.io.File
 import java.security.KeyStore
+import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -13,14 +14,17 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Separate from the legacy workspace. An invalid key never wipes data or creates a replacement key. */
-internal class NativeVault(context: Context) {
-    private val root = File(context.noBackupFilesDir, "native-telegram-v1")
+internal class NativeVault(context: Context, scope: AccountScope? = null) {
+    private val root = File(context.noBackupFilesDir, if (scope == null) "native-telegram-v1" else "native-telegram-v2/" + scope.namespace())
     val database = File(root, "database")
     val files = File(root, "media")
-    private val alias = "nap-native-telegram-wrap-v1"
+    private val alias = if (scope == null) "nap-native-telegram-wrap-v1" else "nap-native-v2-" +
+        MessageDigest.getInstance("SHA-256").digest(scope.namespace().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
     private val blob = AtomicFile(File(root, "database-key.v1"))
     private val binding = AtomicFile(File(root, "account-id.v1"))
-    private val aad = "NAP/TDLIB/DBKEY/1".toByteArray(Charsets.UTF_8)
+    private val aad = (if (scope == null) "NAP/TDLIB/DBKEY/1" else "NAP/TDLIB/DBKEY/2/" + scope.namespace()).toByteArray(Charsets.UTF_8)
+    private val scoped = scope != null
+    private val identityAad = aad + "/IDENTITY".toByteArray(Charsets.UTF_8)
     private fun store() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     private fun key(existing: Boolean): SecretKey {
         val ks = store()
@@ -32,7 +36,7 @@ internal class NativeVault(context: Context) {
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setRandomizedEncryptionRequired(true).build())
         }.generateKey()
     }
-    @Synchronized fun databaseKey(): ByteArray {
+    fun databaseKey(): ByteArray = synchronized(lock) {
         check(root.isDirectory || root.mkdirs())
         val exists = blob.baseFile.exists() || File(root, "database-key.v1.bak").exists()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -54,15 +58,35 @@ internal class NativeVault(context: Context) {
             return secret
         } catch (e: Exception) { secret.fill(0); throw e }
     }
-    @Synchronized fun boundId(): Long? {
+    fun boundId(): Long? = synchronized(lock) {
         if (!binding.baseFile.exists() && !File(root, "account-id.v1.bak").exists()) return null
-        return binding.readFully().toString(Charsets.UTF_8).toLong().also { check(it > 0) }
+        val bytes = binding.readFully()
+        val plain = if (!scoped) bytes else {
+            check(bytes.size == 37 && bytes[0] == 2.toByte()) { "STORAGE" }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(true), GCMParameterSpec(128, bytes.copyOfRange(1,13)))
+            cipher.updateAAD(identityAad)
+            cipher.doFinal(bytes.copyOfRange(13,bytes.size))
+        }
+        try {
+            return (if (scoped) java.nio.ByteBuffer.wrap(plain).long else plain.toString(Charsets.UTF_8).toLong()).also { check(it > 0) }
+        } finally { plain.fill(0) }
     }
-    @Synchronized fun bind(id: Long) {
+    fun bind(id: Long): Unit = synchronized(lock) {
         check(id > 0)
         val old = boundId(); check(old == null || old == id)
         if (old != null) return
+        val data = if (!scoped) id.toString().toByteArray(Charsets.UTF_8) else {
+            check(blob.baseFile.exists()) { "STORAGE" }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key(true)); cipher.updateAAD(identityAad)
+            check(cipher.iv.size == 12)
+            val plain = java.nio.ByteBuffer.allocate(8).putLong(id).array()
+            try { byteArrayOf(2) + cipher.iv + cipher.doFinal(plain) } finally { plain.fill(0) }
+        }
         val stream = binding.startWrite()
-        try { stream.write(id.toString().toByteArray(Charsets.UTF_8)); binding.finishWrite(stream) } catch (e: Exception) { binding.failWrite(stream); throw e }
+        try { stream.write(data); binding.finishWrite(stream) } catch (e: Exception) { binding.failWrite(stream); throw e }
+        finally { data.fill(0) }
     }
+    companion object { private val lock = Any() }
 }
