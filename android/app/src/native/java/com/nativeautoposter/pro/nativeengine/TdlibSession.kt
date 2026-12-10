@@ -5,6 +5,9 @@ import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import com.nativeautoposter.pro.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
 
@@ -22,14 +25,16 @@ internal class TdlibSession(private val context: Context, private val publish: (
     fun start() {
         checkThread()
         // Explicit compile-time lock: enabling credentials requires a separately reviewed pilot commit.
-        check(REAL_AUTH_ACCEPTED && context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) { "PILOT_LOCKED" }
-        check(client == null)
+        check(REAL_AUTH_ACCEPTED && context.packageName == "com.nativeautoposter.pro.pilot" && context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) { "PILOT_LOCKED" }
+        check(client == null && owner == null)
+        owner = this
         gate.reset(); emit()
         configureLogging()
         val current = ++epoch
-        client = Client.create({ update -> main.post { if (epoch == current) onUpdate(update) } },
+        try { client = Client.create({ update -> main.post { if (epoch == current) onUpdate(update) } },
             { main.post { if (epoch == current) { gate.update(AuthStage.BLOCKED); emit() } } },
             { main.post { if (epoch == current) { gate.update(AuthStage.BLOCKED); emit() } } })
+        } catch (e: Exception) { owner = null; gate.update(AuthStage.BLOCKED); emit(); throw e }
     }
     private fun onUpdate(value: TdApi.Object) {
         if (value !is TdApi.UpdateAuthorizationState) return
@@ -50,17 +55,25 @@ internal class TdlibSession(private val context: Context, private val publish: (
         }
         // A duplicate Ready update must not downgrade an already verified identity.
         if (stage == AuthStage.VERIFY_IDENTITY && gate.state.stage == AuthStage.READY) return
-        gate.update(stage); emit()
-        if (stage == AuthStage.VERIFY_IDENTITY) request(AuthAction.IDENTITY, TdApi.GetMe())
-        if (stage == AuthStage.CLOSED) { client = null; epoch++ }
+        gate.update(stage)
+        if (stage == AuthStage.CLOSED) { client = null; epoch++; if(owner === this) owner = null }
+        emit()
+        if (gate.state.stage == AuthStage.VERIFY_IDENTITY) request(AuthAction.IDENTITY, TdApi.GetMe())
     }
-    fun parameters(apiId: Int, apiHash: String) {
+    suspend fun parameters(apiId: Int, apiHash: String) {
         checkThread(); require(apiId > 0 && apiHash.matches(Regex("[0-9a-fA-F]{32}")))
         if (gate.state.stage != AuthStage.PARAMETERS || gate.state.busy) return
-        val key = vault.databaseKey()
+        val current = epoch
+        val key = withContext(Dispatchers.IO) {
+            val k = vault.databaseKey()
+            try {
+                check(vault.database.isDirectory || vault.database.mkdirs())
+                check(vault.files.isDirectory || vault.files.mkdirs())
+                k
+            } catch (e: Exception) { k.fill(0); throw e }
+        }
         try {
-            check(vault.database.isDirectory || vault.database.mkdirs())
-            check(vault.files.isDirectory || vault.files.mkdirs())
+            if (current != epoch || gate.state.stage != AuthStage.PARAMETERS || gate.state.busy) return
             val p = TdApi.SetTdlibParameters().apply {
                 useTestDc = false
                 databaseDirectory = vault.database.absolutePath
@@ -88,9 +101,12 @@ internal class TdlibSession(private val context: Context, private val publish: (
         if (request(AuthAction.RESEND, TdApi.ResendAuthenticationCode(null))) canResend = false
     }
     fun close() { checkThread(); request(AuthAction.CLOSE, TdApi.Close()) }
+    fun logout() { checkThread(); request(AuthAction.LOGOUT, TdApi.LogOut()) }
+    fun resendAvailable(): Boolean = canResend && android.os.SystemClock.elapsedRealtime() >= nextResendAt
     private fun request(action: AuthAction, function: TdApi.Function<*>): Boolean {
         checkThread()
         val active = client ?: return false
+        if (action !in setOf(AuthAction.CLOSE,AuthAction.LOGOUT) && !REAL_AUTH_ACCEPTED) return false
         val ticket = gate.begin(action) ?: return false
         val current = epoch
         emit()
@@ -116,7 +132,8 @@ internal class TdlibSession(private val context: Context, private val publish: (
         return true
     }
     companion object {
-        const val REAL_AUTH_ACCEPTED = false
+        private var owner: TdlibSession? = null
+        val REAL_AUTH_ACCEPTED: Boolean get() = BuildConfig.OWNER_LIVE_PILOT
         fun configureLogging() {
             Client.execute(TdApi.SetLogVerbosityLevel(0))
             Client.execute(TdApi.SetLogStream(TdApi.LogStreamEmpty()))
