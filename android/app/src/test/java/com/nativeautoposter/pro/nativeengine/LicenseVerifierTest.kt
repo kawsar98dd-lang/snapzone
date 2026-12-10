@@ -1,0 +1,107 @@
+package com.nativeautoposter.pro.nativeengine
+
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.util.Base64
+import java.util.UUID
+import org.junit.Assert.*
+import org.junit.Test
+
+class LicenseVerifierTest {
+    private val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+    private val verifier = LicenseVerifier(mapOf("test-key" to pair.public.encoded))
+    private val binding = LicenseBinding(UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID(),"a".repeat(64))
+    private val challenge = ByteArray(32) { it.toByte() }
+    private val now = 1_800_000_000L
+    private fun b64(b: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(b)
+    private fun payload(revision: Long=1, limit: Int=5, mask: Int=1, enabled: Boolean=true, duration: Long=60) =
+        listOf("NAP1","native-autoposter-license","native-autoposter-android","test-key",
+            binding.customer.toString(),binding.license.toString(),binding.device.toString(),binding.fingerprint,b64(challenge),
+            revision.toString(),limit.toString(),mask.toString(),if(enabled)"1" else "0",now.toString(),(now+duration).toString()).joinToString("\n")
+    private fun token(text: String=payload()): String {
+        val bytes = text.toByteArray(Charsets.US_ASCII)
+        val signature = Signature.getInstance("SHA256withECDSA").run { initSign(pair.private); update(bytes); sign() }
+        var i=2
+        fun scalar(): ByteArray {
+            check(signature[i++]==2.toByte())
+            val len=signature[i++].toInt()
+            val part=signature.copyOfRange(i,i+len); i+=len
+            val positive=if(part.size==33)part.copyOfRange(1,33)else part
+            return ByteArray(32-positive.size)+positive
+        }
+        val raw=scalar()+scalar()
+        return "NAP1.test-key."+b64(bytes)+"."+b64(raw)
+    }
+    private fun verify(raw: String=token(), expected: LicenseBinding=binding, nonce: ByteArray=challenge,
+                       sent: Long=1000, received: Long=2000) = verifier.verify(raw,expected,nonce,sent,received)
+
+    @Test fun authenticLeaseAndConservativeTime() {
+        val lease=verify()!!
+        assertEquals(now+1,lease.trustedNow(2000))
+        assertEquals(5,lease.policy(2000)!!.limit)
+        assertTrue(lease.allows(PostingFeature.TEXT,2000))
+        assertFalse(lease.allows(PostingFeature.MEDIA,2000))
+        assertNull(lease.trustedNow(1999))
+        assertNull(lease.trustedNow(61_000))
+        assertNull(lease.policy(Long.MAX_VALUE))
+    }
+    @Test fun alteredPayloadOrSignatureRejected() {
+        val raw=token()
+        val parts=raw.split('.').toMutableList()
+        parts[2]=b64(payload(limit=30).toByteArray())
+        assertNull(verify(parts.joinToString(".")))
+        assertNull(verify(raw.dropLast(2)+"AA"))
+        assertNull(verify(raw.replace("test-key","untrusted")))
+    }
+    @Test fun wrongTenantLicenseDeviceFingerprintRejected() {
+        for (other in listOf(binding.copy(customer=UUID.randomUUID()),binding.copy(license=UUID.randomUUID()),
+            binding.copy(device=UUID.randomUUID()),binding.copy(fingerprint="b".repeat(64)))) assertNull(verify(expected=other))
+    }
+    @Test fun nonceAndSlowOrInvalidClockRejected() {
+        assertNull(verify(nonce=ByteArray(32)))
+        assertNull(verify(nonce=ByteArray(31)))
+        assertNull(verify(received=31_001))
+        assertNull(verify(sent=2001))
+        assertNull(verify(sent=-1))
+        assertNull(verify(token(payload(duration=1))))
+    }
+    @Test fun malformedSignedClaimsRejected() {
+        for (text in listOf(payload(limit=31),payload(limit=6),payload(mask=32),payload(mask=-1),
+            payload(revision=0),payload(duration=86_401),payload(duration=0),payload()+"\n",
+            payload().replace("native-autoposter-android","another-app"),
+            payload().replace("native-autoposter-license","another-issuer"),
+            payload().replace("\n5\n","\n05\n"))) assertNull(verify(token(text)))
+    }
+    @Test fun noTrustKeysMeansNoAuthorization() {
+        assertNull(LicenseVerifier(emptyMap()).verify(token(),binding,challenge,1000,2000))
+    }
+    @Test fun allApprovedPackagesAndDisabledLease() {
+        for (n in listOf(5,10,15,20,30)) assertEquals(n,verify(token(payload(limit=n)))!!.limit)
+        val disabled=verify(token(payload(enabled=false)))!!
+        assertFalse(disabled.allows(PostingFeature.TEXT,2000))
+        assertFalse(disabled.policy(2000)!!.enabled)
+    }
+    @Test fun integrationEnforcesSlotsFeatureAndExpiry() {
+        val registry=AccountRegistry(binding.customer,binding.license)
+        val gate=LicensedRegistry(registry,binding)
+        assertNull(gate.reserve(2000))
+        val lease=verify()!!
+        assertTrue(gate.accept(lease,2000))
+        val slot=gate.reserve(2000)!!.scope
+        assertFalse(gate.permits(slot,PostingFeature.TEXT,2000))
+        assertTrue(gate.verifyIdentity(slot,123,2000))
+        assertTrue(gate.permits(slot,PostingFeature.TEXT,2000))
+        assertFalse(gate.permits(slot,PostingFeature.MEDIA,2000))
+        repeat(4){ assertNotNull(gate.reserve(2000)) }
+        assertNull(gate.reserve(2000))
+        assertFalse(gate.permits(slot,PostingFeature.TEXT,61_000))
+        assertFalse(gate.accept(lease,2000))
+        val suspended=verify(token(payload(revision=2,enabled=false)))!!
+        assertTrue(gate.accept(suspended,2000))
+        assertFalse(gate.permits(slot,PostingFeature.TEXT,2000))
+        assertNull(gate.reserve(2000))
+        gate.invalidate()
+        assertNull(gate.reserve(2000))
+    }
+}
