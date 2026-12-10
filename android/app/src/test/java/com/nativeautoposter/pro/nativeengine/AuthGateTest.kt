@@ -37,4 +37,38 @@ class AuthGateTest {
         g.update(AuthStage.CODE); assertEquals(AuthStage.CLOSING, g.state.stage)
         g.update(AuthStage.CLOSED); g.update(AuthStage.PHONE); assertEquals(AuthStage.CLOSED, g.state.stage)
     }
+    @Test fun closingIgnoresInterleavedProviderUpdates() {
+        val g=AuthGate()
+        g.update(AuthStage.PHONE)
+        val c=g.begin(AuthAction.CLOSE)!!
+        assertNull(g.begin(AuthAction.CLOSE))
+        g.update(AuthStage.CODE)
+        assertTrue(g.isPending(c))
+        g.update(AuthStage.CLOSED)
+        assertFalse(g.complete(c))
+        assertEquals(AuthStage.CLOSED,g.state.stage)
+    }
+    @Test fun logoutRequiresReadyAndWaitsForProviderClosure() {
+        val g=AuthGate()
+        assertNull(g.begin(AuthAction.LOGOUT))
+        g.update(AuthStage.VERIFY_IDENTITY)
+        g.complete(g.begin(AuthAction.IDENTITY)!!,identity=1)
+        val t=g.begin(AuthAction.LOGOUT)!!
+        assertNull(g.begin(AuthAction.LOGOUT))
+        g.complete(t)
+        assertEquals(AuthStage.CLOSING,g.state.stage)
+        g.update(AuthStage.CLOSED)
+        assertEquals(AuthStage.CLOSED,g.state.stage)
+    }
+    @Test fun blockedStateCannotBecomeReadyFromLateUpdates() {
+        val g=AuthGate()
+        g.update(AuthStage.CODE)
+        g.timeout(g.begin(AuthAction.CODE)!!)
+        g.update(AuthStage.VERIFY_IDENTITY)
+        assertEquals(AuthStage.BLOCKED,g.state.stage)
+        assertNull(g.begin(AuthAction.IDENTITY))
+        assertNotNull(g.begin(AuthAction.CLOSE))
+        g.update(AuthStage.CLOSED)
+        assertEquals(AuthStage.CLOSED,g.state.stage)
+    }
 }

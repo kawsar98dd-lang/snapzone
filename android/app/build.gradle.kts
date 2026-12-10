@@ -2,6 +2,8 @@ import java.security.MessageDigest
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 val nativeTdlib = providers.gradleProperty("nativeTdlib").orNull == "true"
+val ownerLivePilot = providers.gradleProperty("ownerLivePilot").orNull == "true"
+check(!ownerLivePilot || nativeTdlib) { "Owner live pilot requires nativeTdlib" }
 val tdlibRoot = layout.projectDirectory.dir("generated/tdlib")
 if (nativeTdlib) {
     listOf("java/org/drinkless/tdlib/Client.java", "java/org/drinkless/tdlib/TdApi.java", "libs/arm64-v8a/libtdjni.so", "libs/x86_64/libtdjni.so", "PROVENANCE.txt", "SHA256SUMS.txt").forEach {
@@ -28,12 +30,13 @@ android {
         sourceSets.getByName("androidTest").java.srcDir("src/nativeAndroidTest/java")
         defaultConfig { ndk { abiFilters += setOf("arm64-v8a", "x86_64") } }
     }
+    if (!nativeTdlib) sourceSets.getByName("main").java.srcDir("src/noNative/java")
     namespace = "com.nativeautoposter.pro"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
-    defaultConfig { applicationId = "com.nativeautoposter.pro"; minSdk = 26; targetSdk = 35; versionCode = 27; versionName = "11.0.0-native-foundation-dev"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
+    defaultConfig { applicationId = "com.nativeautoposter.pro"; minSdk = 26; targetSdk = 35; versionCode = 28; versionName = "11.1.0-live-preparation"; buildConfigField("boolean", "OWNER_LIVE_PILOT", "false"); testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     lint { abortOnError = true; textReport = true; xmlReport = true }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildTypes {
@@ -49,6 +52,15 @@ android {
             matchingFallbacks += listOf("debug")
         }
         release { isMinifyEnabled = false; isDebuggable = false }
+        create("ownerPilot") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".pilot"
+            versionNameSuffix = "-pilot"
+            isDebuggable = false
+            signingConfig = null
+            buildConfigField("boolean", "OWNER_LIVE_PILOT", ownerLivePilot.toString())
+            matchingFallbacks += listOf("release")
+        }
         create("staging") {
             initWith(getByName("release"))
             applicationIdSuffix = ".staging"

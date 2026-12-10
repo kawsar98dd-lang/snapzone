@@ -104,4 +104,14 @@ class LicenseVerifierTest {
         gate.invalidate()
         assertNull(gate.reserve(2000))
     }
+    @Test fun invalidatedLeaseCannotBeReaccepted() {
+        val registry=AccountRegistry(binding.customer,binding.license)
+        val gate=LicensedRegistry(registry,binding)
+        val lease=verify()!!
+        assertTrue(gate.accept(lease,2000))
+        gate.invalidate()
+        assertFalse(gate.accept(lease,2000))
+        assertFalse(LicensedRegistry(registry,binding).accept(lease,2000))
+        assertTrue(gate.accept(verify(token(payload(revision=2)))!!,2000))
+    }
 }

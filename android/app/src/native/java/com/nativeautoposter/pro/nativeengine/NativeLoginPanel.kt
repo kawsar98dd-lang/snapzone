@@ -1,0 +1,129 @@
+package com.nativeautoposter.pro.nativeengine
+
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+
+/** One owner session for this process. Application context only; no Activity/credential retention. */
+private object OwnerPilot {
+    var snapshot by mutableStateOf(AuthSnapshot()); private set
+    private var session: TdlibSession? = null
+    fun start(context: Context) {
+        check(session == null)
+        val created = TdlibSession(context.applicationContext) {
+            snapshot=it
+            if(it.stage==AuthStage.CLOSED) session=null
+        }
+        session=created
+        try { created.start() }
+        catch(e:Exception) { session=null; snapshot=AuthSnapshot(AuthStage.BLOCKED,error="NATIVE_ERROR"); throw e }
+    }
+    suspend fun parameters(id:Int,hash:String) { checkNotNull(session).parameters(id,hash) }
+    fun phone(value:String) { checkNotNull(session).phone(value) }
+    fun code(value:String) { checkNotNull(session).code(value) }
+    fun password(value:String) { checkNotNull(session).password(value) }
+    fun resend() { session?.resend() }
+    fun canResend() = session?.resendAvailable()==true
+    fun deliveryMethod() = session?.deliveryMethod() ?: "UNKNOWN"
+    fun close() { session?.close() }
+    fun logout() { session?.logout() }
+    fun canStart() = session==null
+}
+
+@Composable internal fun NativeLoginPanel(bn:Boolean) {
+    val context=LocalContext.current
+    val tr:(String,String)->String={b,e->if(bn)b else e}
+    val allowed=TdlibSession.REAL_AUTH_ACCEPTED && context.packageName=="com.nativeautoposter.pro.pilot" &&
+        context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE==0
+    if(!allowed) {
+        Text(tr("বাস্তব লগইন এই build-এ বন্ধ। যাচাইকৃত owner-pilot APK প্রয়োজন।","Real login is locked in this build. A verified owner-pilot APK is required."))
+        return
+    }
+    val state=OwnerPilot.snapshot
+    val scope=rememberCoroutineScope()
+    // No rememberSaveable, persistence, analytics or logging for any credential.
+    var apiId by remember(state.stage){ mutableStateOf("") }
+    var apiHash by remember(state.stage){ mutableStateOf("") }
+    var input by remember(state.stage){ mutableStateOf("") }
+    var consent by remember{mutableStateOf(false)}
+    var submitting by remember{mutableStateOf(false)}
+    var error by remember(state.stage){mutableStateOf(false)}
+    var confirmLogout by remember{mutableStateOf(false)}
+    var resend by remember(state.stage){mutableStateOf(false)}
+    LaunchedEffect(state.stage) {
+        if(state.stage==AuthStage.CODE) while(true){resend=OwnerPilot.canResend();delay(1000)}
+    }
+    fun submit(op:suspend ()->Unit) {
+        if(submitting || state.busy)return
+        submitting=true;error=false
+        scope.launch {
+            try {op()} catch(e:CancellationException){throw e} catch(_:Exception){error=true}
+            finally{submitting=false}
+        }
+    }
+    Text(tr("ব্যক্তিগত লাইভ পরীক্ষা · একটি নিজের অ্যাকাউন্ট","Private live pilot · one owned account"),color=MaterialTheme.colorScheme.primary)
+    Text(tr("এটি বিক্রির জন্য প্রস্তুত নয়। OTP ও 2FA শুধু এই ফোনে দিন; কখনো কারও কাছে পাঠাবেন না।","Not ready for sale. Enter OTP and 2FA only on this phone; never share them."))
+    if(error || state.error!=null) Text(tr("কাজ সম্পন্ন হয়নি। নিরাপদ কোড: ","Operation not completed. Safe code: ")+(state.error?:"LOCAL_ERROR"),color=MaterialTheme.colorScheme.error)
+    if(state.busy || submitting) LinearProgressIndicator(Modifier.fillMaxWidth())
+    val enabled=!state.busy&&!submitting
+    when(state.stage) {
+        AuthStage.START,AuthStage.CLOSED -> {
+            if(OwnerPilot.canStart()) {
+                Row{Checkbox(checked=consent,onCheckedChange={consent=it});Text(tr("আমি নিজের অ্যাকাউন্টে এই পরীক্ষা অনুমোদন করছি।","I authorize this test on my own account."))}
+                Button(enabled=consent&&enabled,onClick={submit{OwnerPilot.start(context)}},modifier=Modifier.fillMaxWidth()){Text(tr("বাস্তব সংযোগ শুরু","Start real connection"))}
+            } else Text(tr("Telegram-এর উত্তর অপেক্ষমাণ।","Awaiting Telegram response."))
+        }
+        AuthStage.PARAMETERS -> {
+            Text(tr("নিজের API তথ্য দিন। পুনরায় চালুর সময় আবার প্রয়োজন হতে পারে।","Enter your own API credentials. They may be required again after restart."))
+            OutlinedTextField(apiId,{apiId=it.filter(Char::isDigit).take(10)},label={Text("API ID")},singleLine=true,enabled=enabled,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
+            OutlinedTextField(apiHash,{apiHash=it.take(32)},label={Text("API Hash")},singleLine=true,enabled=enabled,visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),modifier=Modifier.fillMaxWidth())
+            Button(enabled=enabled&&(apiId.toIntOrNull()?:0)>0&&apiHash.matches(Regex("[0-9a-fA-F]{32}")),onClick={
+                val id=apiId.toInt();val hash=apiHash;apiId="";apiHash=""
+                submit{OwnerPilot.parameters(id,hash)}
+            },modifier=Modifier.fillMaxWidth()){Text(tr("চালিয়ে যান","Continue"))}
+        }
+        AuthStage.PHONE,AuthStage.CODE,AuthStage.PASSWORD -> {
+            val stage=state.stage
+            val label=when(stage){AuthStage.PHONE->tr("আন্তর্জাতিক ফোন নম্বর","International phone number");AuthStage.CODE->tr("Telegram-এর লগইন কোড","Telegram login code");else->tr("2FA পাসওয়ার্ড","2FA password")}
+            if(stage==AuthStage.CODE)Text(when(OwnerPilot.deliveryMethod()) {
+                "TELEGRAM" -> tr("Telegram-এর অন্য লগইন করা ডিভাইসে কোড দেখুন।","Check the code on another signed-in Telegram device.")
+                "SMS" -> tr("Telegram SMS কোড পাঠানোর পদ্ধতি জানিয়েছে।","Telegram reports SMS as the delivery method.")
+                "CALL" -> tr("Telegram কলভিত্তিক কোডের পদ্ধতি জানিয়েছে।","Telegram reports a call-based delivery method.")
+                else -> tr("Telegram নির্দেশিত কোডের পদ্ধতি অনুসরণ করুন। SMS নিশ্চিত নয়।","Follow Telegram’s indicated delivery method. SMS is not guaranteed.")
+            })
+            OutlinedTextField(input,{input=it.take(if(stage==AuthStage.PHONE)16 else if(stage==AuthStage.CODE)32 else 256)},label={Text(label)},singleLine=true,enabled=enabled,visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),modifier=Modifier.fillMaxWidth())
+            val valid=if(stage==AuthStage.PHONE)input.matches(Regex("\\+[1-9][0-9]{6,14}"))else input.isNotEmpty()
+            Button(enabled=enabled&&valid,onClick={
+                val value=input;input=""
+                submit{when(stage){AuthStage.PHONE->OwnerPilot.phone(value);AuthStage.CODE->OwnerPilot.code(value);else->OwnerPilot.password(value)}}
+            },modifier=Modifier.fillMaxWidth()){Text(tr("যাচাই করুন","Verify"))}
+            if(stage==AuthStage.CODE)TextButton(enabled=enabled&&resend,onClick={submit{OwnerPilot.resend()}}){Text(tr("কোড পুনরায় পাঠান","Resend code"))}
+        }
+        AuthStage.VERIFY_IDENTITY -> Text(tr("Telegram পরিচয় যাচাই হচ্ছে।","Verifying Telegram identity."))
+        AuthStage.READY -> {
+            Text(tr("Telegram পরিচয় যাচাই হয়েছে।","Telegram identity verified."),style=MaterialTheme.typography.titleLarge)
+            Text(tr("পোস্টিং ও বাণিজ্যিক লাইসেন্স এই pilot-এ চালু নয়।","Posting and commercial licensing are not enabled in this pilot."))
+            OutlinedButton(enabled=enabled,onClick={confirmLogout=true}){Text(tr("Telegram লগআউট","Telegram logout"))}
+        }
+        AuthStage.BLOCKED -> {
+            Text(tr("সংযোগ আটকে আছে। বন্ধ করে আবার চেষ্টা করার আগে অবস্থা যাচাই করুন।","Connection blocked. Verify the state before retrying."))
+            if(OwnerPilot.canStart()) TextButton(enabled=enabled,onClick={submit{OwnerPilot.start(context)}}){Text(tr("পুনরায় সংযোগ","Reconnect"))}
+        }
+        AuthStage.CLOSING -> Text(tr("Telegram সংযোগ বন্ধ হওয়ার অপেক্ষায়।","Waiting for Telegram to close the connection."))
+    }
+    if(!OwnerPilot.canStart() && state.stage!=AuthStage.CLOSING) {
+        OutlinedButton(enabled=!submitting,onClick={OwnerPilot.close()},modifier=Modifier.fillMaxWidth()){Text(tr("সংযোগ বন্ধ করুন","Close connection"))}
+    }
+    if(confirmLogout)AlertDialog(onDismissRequest={confirmLogout=false},title={Text(tr("Telegram থেকে লগআউট?","Log out of Telegram?"))},text={Text(tr("এতে এই client-এর Telegram session বাতিল করার অনুরোধ যাবে। আগের scheduled post বাতিল হবে এমন নিশ্চয়তা নেই।","Requests revocation of this client's Telegram session. Previously scheduled posts are not guaranteed to be cancelled."))},confirmButton={TextButton(onClick={confirmLogout=false;submit{OwnerPilot.logout()}}){Text(tr("লগআউট","Log out"))}},dismissButton={TextButton(onClick={confirmLogout=false}){Text(tr("বাতিল","Cancel"))}})
+}
