@@ -18,6 +18,9 @@ internal object ClientRules {
         if(!debug || !review || busy || inputPresent) return true
         return if(enrolled) page !in setOf("Home","Analytics","Health","Diagnostics","More","Settings") else page !in setOf("Home","Diagnostics","Settings")
     }
+    fun ownerAuthError(code:String):String = if(code in setOf("DENIED","EXPIRED","TELEGRAM_CODE_UNAVAILABLE","CODE_REJECTED_OR_UNAVAILABLE","PASSWORD_REJECTED_OR_UNAVAILABLE","ACCOUNT_ALREADY_CONNECTED","ACCOUNT_QUARANTINED","SESSION_SAVE_FAILED_REVOKE_IN_TELEGRAM","AUTHORIZATION_NOT_CONFIRMED","INVALID_STATE"))code else "INVALID_OR_UNAVAILABLE"
+    fun ownerAuthInput(url:String,pin:String,invite:String,phone:String):Boolean =
+        runCatching{origin(url)}.isSuccess && pin.replace(":","").matches(Regex("[0-9a-fA-F]{64}")) && invite.matches(Regex("[A-Za-z0-9_-]{43,128}")) && phone.matches(Regex("[+][1-9][0-9]{6,14}"))
     fun safeFailure(code:String):String = if(code in setOf("API_ERROR","AUTH_EXPIRED","CONFLICT","DEPLOYMENT_MISMATCH","DNS_FAILURE","INVALID_API_RESPONSE","INVALID_API_URL","INVALID_REQUEST","INVALID_SCHEDULE_TIME","LICENSE_EXPIRED","LICENSE_INVALID","MEDIA_DISABLED","NETWORK_FAILURE","NETWORK_TIMEOUT","NOT_FOUND","NOT_IMPLEMENTED","PERMISSION_DENIED","QUOTA_EXCEEDED","RATE_LIMITED","SESSION_STORAGE_FAILED","TELEGRAM_AUTH_REQUIRED","TLS_FAILURE")) code else "API_ERROR"
     fun origin(raw: String): String {
         val u = URI(raw.trim().trimEnd('/'))

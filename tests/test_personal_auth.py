@@ -54,6 +54,18 @@ class PersonalAuthTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(AuthError,'CODE_REJECTED_OR_UNAVAILABLE'):await a.dispatch('code',token,{'code':'12345'})
         with self.assertRaises(AuthError):await a.dispatch('code',token,{'code':'12345'})
         self.assertEqual(self.adapter.calls.count('code'),1);self.assertFalse(self.vault.path.exists())
+    async def test_expiry_during_code_request_never_issues_challenge(self):
+        a=self.make()
+        async def late(phone):self.now=302
+        self.adapter.begin=late
+        with self.assertRaisesRegex(AuthError,'EXPIRED'):await self.begin(a)
+        self.assertEqual(a.stage,'cancelled');self.assertEqual(a.token,'');self.assertFalse(self.vault.path.exists())
+    async def test_expiry_during_identity_does_not_save_session(self):
+        a=self.make();token=await self.begin(a)
+        async def late():self.now=302;return '12345','fixture'
+        self.adapter.identity=late
+        with self.assertRaisesRegex(AuthError,'SESSION_SAVE_FAILED_REVOKE_IN_TELEGRAM'):await a.dispatch('code',token,{'code':'12345'})
+        self.assertFalse(self.vault.path.exists());self.assertIn('revoke',self.adapter.calls)
     async def test_cancel(self):
         a=self.make();token=await self.begin(a);self.assertEqual(await a.dispatch('cancel',token,{}),{'state':'cancelled'})
         self.assertFalse(self.vault.path.exists());self.assertEqual(a.token,'');self.assertIn('revoke',self.adapter.calls)

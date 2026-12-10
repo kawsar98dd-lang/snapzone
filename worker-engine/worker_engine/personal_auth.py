@@ -70,6 +70,8 @@ class OwnerAuth:
                 try: await asyncio.wait_for(self.adapter.begin(self.phone),30)
                 except Exception:
                     await self.abort();raise AuthError('TELEGRAM_CODE_UNAVAILABLE') from None
+                if self.clock()>=self.expires:
+                    await self.abort();raise AuthError('EXPIRED')
                 self.token=secrets.token_urlsafe(32);self.stage='code'
                 return {'state':'code','challenge':self.token,'expires_in':max(0,int(self.expires-self.clock()))}
             if not self.token or not hmac.compare_digest(token,self.token):raise AuthError('DENIED')
@@ -79,7 +81,10 @@ class OwnerAuth:
                 try: result=await asyncio.wait_for(self.adapter.code(body['code']),30)
                 except Exception:
                     await self.abort();raise AuthError('CODE_REJECTED_OR_UNAVAILABLE') from None
-                if result=='password':self.stage='password';return {'state':'password'}
+                if result=='password':
+                    if self.clock()>=self.expires:
+                        await self.abort();raise AuthError('EXPIRED')
+                    self.stage='password';return {'state':'password'}
             elif action=='password' and self.stage=='password' and isinstance(body.get('password'),str) and 0<len(body['password'])<=256:
                 self.stage='verifying'
                 try: result=await asyncio.wait_for(self.adapter.password(body['password']),30)
@@ -90,6 +95,7 @@ class OwnerAuth:
                 await self.abort();raise AuthError('AUTHORIZATION_NOT_CONFIRMED')
             try:
                 account,session=await asyncio.wait_for(self.adapter.identity(),15)
+                if self.clock()>=self.expires:raise AuthError('EXPIRED')
                 self.vault.save(account,session)
             except Exception:
                 await self.abort();raise AuthError('SESSION_SAVE_FAILED_REVOKE_IN_TELEGRAM') from None

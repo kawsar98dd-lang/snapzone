@@ -364,3 +364,13 @@ test('Android edit aliases do not bypass customer entitlement or device auth',as
  assert.equal((await f.call('/templates/'+t,'DELETE',null,f.auth,'delete',{'If-Match':'1'})).status,403);
  assert.equal(f.db.prepare('SELECT body FROM posts WHERE id=?').get(p).body,'old');
 });
+
+test('dashboard separates mock receipt from real failed count without changing stored job state',async()=>{
+ const f=await fixture();let p=await f.call('/posts','POST',{body:'fixture'},f.auth,'p');
+ for(const k of ['s1','s2'])assert.equal((await f.call('/posts/'+p.data.id+'/send','POST',{account_id:f.account,group_ids:[f.group]},f.auth,k)).status,202);
+ let instance_id=crypto.randomUUID();let l=await f.call('/internal/lease/acquire','POST',{instance_id},f.worker);let ctx={instance_id,fence:l.data.generation,limit:5};
+ let jobs=(await f.call('/internal/jobs/claim','POST',ctx,f.worker)).data.items;assert.equal(jobs.length,2);
+ for(const [i,j] of jobs.entries()){const a={...ctx,attempt_id:j.attempt_id};assert.equal((await f.call('/internal/jobs/'+j.id+'/start','POST',a,f.worker)).status,200);assert.equal((await f.call('/internal/jobs/'+j.id+'/result','POST',{...a,outcome:i===0?'simulated':'failed'},f.worker)).status,200)}
+ const d=(await f.call('/dashboard','GET',null,f.auth)).data;assert.deepEqual(d.jobs,[{state:'failed',total:2}]);assert.deepEqual(d.jobs_display,[{state:'failed',total:1},{state:'simulated',total:1}]);
+ assert.equal(f.db.prepare("SELECT count(*) n FROM jobs WHERE state='sent'").get().n,0);
+});

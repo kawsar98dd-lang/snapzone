@@ -168,7 +168,18 @@ class MainActivity:ComponentActivity(){
                             MetricTile(tr("অ্যাকাউন্ট","Accounts"),d.optJSONObject("accounts")?.optInt("total")?:0,Modifier.weight(1f))
                             MetricTile(tr("গন্তব্য","Destinations"),d.optJSONObject("groups")?.optInt("total")?:0,Modifier.weight(1f))
                         }
-                        val jobs=d.optJSONArray("jobs");if(jobs!=null)for(i in 0 until jobs.length()){val j=jobs.optJSONObject(i)?:continue;Text(j.optString("state")+": "+j.optInt("total"))}
+                        val display=d.optJSONArray("jobs_display")
+                        val jobs=display?:d.optJSONArray("jobs")
+                        if(jobs!=null)for(i in 0 until jobs.length()){
+                            val j=jobs.optJSONObject(i)?:continue
+                            val label=when(j.optString("state")){
+                                "simulated"->tr("সিমুলেশন সম্পন্ন (বাস্তব পোস্ট নয়)","Simulations completed (not sent)")
+                                "failed"->if(display!=null)tr("প্রকৃত ব্যর্থ জব","Failed jobs")else tr("ব্যর্থ/সিমুলেশন (পুরোনো API)","Failed/simulated (legacy API)")
+                                "sent"->tr("পাঠানো জব (সার্ভার রিপোর্ট)","Sent jobs (server reported)")
+                                else->j.optString("state")
+                            }
+                            Text(label+": "+j.optInt("total"))
+                        }
                         Text(tr("লাইভ ডেলিভারি স্বাধীনভাবে যাচাই করা হয়নি।","Live delivery has not been independently verified."),style=MaterialTheme.typography.bodySmall)
                     }else if(page=="Analytics"){
                         val items=d.optJSONArray("items");if(items==null||items.length()==0)Text(tr("কোনো জব নেই","No jobs"));if(items!=null)for(i in 0 until items.length()){val j=items.optJSONObject(i)?:continue;Text(j.optString("state")+": "+j.optInt("total"))}

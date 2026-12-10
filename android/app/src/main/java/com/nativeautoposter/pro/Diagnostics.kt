@@ -48,7 +48,7 @@ internal fun networkFailure(e:Exception):String=when(e){
             if(diagnosticVersion.isNotBlank())Text("API version: $diagnosticVersion")
             HorizontalDivider()
             Text(tr("নিরাপদ রিপোর্ট (কপি করে জানাতে পারেন)","Safe report (share manually)"),fontWeight=FontWeight.SemiBold)
-            SelectionContainer{Text("App: V10.3.2\nWorkspace: ${if(enrolled)"ENROLLED" else "NOT_ENROLLED"}\nAPI: $diagnostic\nLast operation error: $lastFailure\nScreen protection: ${if(secure)"ON" else "OFF"}\nProduction: BLOCKED")}
+            SelectionContainer{Text("App: V10.4\nWorkspace: ${if(enrolled)"ENROLLED" else "NOT_ENROLLED"}\nAPI: $diagnostic\nLast operation error: $lastFailure\nScreen protection: ${if(secure)"ON" else "OFF"}\nProduction: BLOCKED")}
             Text(tr("রিপোর্টে কোনো URL, ফোন নম্বর, টোকেন বা সেশন নেই। সমস্যা হলে শুধু রিপোর্টের তথ্য জানান।","Report contains no URL, phone number, token or session. Share only report values."),style=MaterialTheme.typography.bodySmall)
             if(!enrolled)OutlinedButton(enabled=!working&&url.isNotBlank(),onClick=onClear){Text(tr("URL লুকিয়ে রিপোর্ট দেখুন","Clear URL for report screenshot"))}
         }

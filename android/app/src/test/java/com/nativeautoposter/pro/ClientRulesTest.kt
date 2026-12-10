@@ -29,6 +29,15 @@ class ClientRulesTest {
         assertTrue(ClientRules.secureScreen(true,true,true,"Home",false,true))
         assertEquals("API_ERROR",ClientRules.safeFailure("SECRET_UNKNOWN"))
     }
+    @Test fun ownerAuthReadinessAndSafeErrors() {
+        assertTrue(ClientRules.ownerAuthInput("https://example.test","a".repeat(64),"A".repeat(43),"+15555550123"))
+        assertFalse(ClientRules.ownerAuthInput("http://example.test","a".repeat(64),"A".repeat(43),"+15555550123"))
+        assertFalse(ClientRules.ownerAuthInput("https://example.test","bad","A".repeat(43),"+15555550123"))
+        assertFalse(ClientRules.ownerAuthInput("https://example.test","a".repeat(64),"short","+15555550123"))
+        assertFalse(ClientRules.ownerAuthInput("https://example.test","a".repeat(64),"A".repeat(43),"01555550123"))
+        assertEquals("EXPIRED",ClientRules.ownerAuthError("EXPIRED"))
+        assertEquals("INVALID_OR_UNAVAILABLE",ClientRules.ownerAuthError("raw private error"))
+    }
     @Test fun originValidation() {
         assertEquals("https://example.test", ClientRules.origin("https://example.test/"))
         for (value in listOf("http://example.test", "https://u:p@example.test", "https://example.test/path", "https://example.test:99999")) {
