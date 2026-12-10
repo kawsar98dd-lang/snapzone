@@ -17,7 +17,7 @@ internal class CommercialLicenseClient(context:Context,private val origin:String
     private val verifier=LicenseVerifier(trustedSpki)
     private val store=CommercialEnrollmentStore(app)
     private val random=SecureRandom()
-    private var registry:LicensedRegistry?=null
+    @Volatile private var registry:LicensedRegistry?=null
     private var registryBinding:LicenseBinding?=null
     init{
         val uri=java.net.URI(origin)
@@ -153,7 +153,27 @@ internal class CommercialLicenseClient(context:Context,private val origin:String
                 registry?.takeIf{registryBinding==record.binding}?.view(SystemClock.elapsedRealtime()))
         }
     }
-    // Deliberately no raw registry, posting or session access until
-    // the commercial lifecycle/gate has been integrated and tested.
+    /** Read-only in-memory admission. The UI owner serializes network/slot actions
+     * against session startup. No network or Keystore reads on the main thread. */
+    fun eligibleSlots():List<AccountSlot> = registry?.eligibleSlots(SystemClock.elapsedRealtime())?:emptyList()
+    fun canStart(scope:AccountScope):Boolean = registry?.canStart(scope,SystemClock.elapsedRealtime())==true
+    /** Native GetMe only, on IO. Binding and registry must match; vault mismatch fails closed.
+     * No old owner catalog or legacy session is adopted. */
+    fun verifyNativeIdentity(scope:AccountScope,id:Long):Boolean=synchronized(lock){
+        val b=store.load().binding ?: return@synchronized false
+        if(b!=registryBinding||scope.customer!=b.customer||scope.license!=b.license||id<=0)return@synchronized false
+        val r=registry ?: return@synchronized false
+        if(!r.canStart(scope,SystemClock.elapsedRealtime()))return@synchronized false
+        val vault=NativeVault(app,scope)
+        val old=vault.boundId()
+        if(old!=null&&old!=id)return@synchronized false
+        if(!r.verifyIdentity(scope,id,SystemClock.elapsedRealtime()))return@synchronized false
+        try{
+            vault.bind(id)
+            r.canStart(scope,SystemClock.elapsedRealtime())
+        }catch(e:Exception){r.disconnect(scope);throw e}
+    }
+    fun disconnect(scope:AccountScope){registry?.disconnect(scope)}
+    // No customer posting, scheduling or group operations exposed by this batch.
     companion object{private val lock=Any()}
 }

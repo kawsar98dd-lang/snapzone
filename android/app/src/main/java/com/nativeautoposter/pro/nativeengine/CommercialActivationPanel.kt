@@ -23,6 +23,16 @@ internal object CommercialCandidateConfig {
     private const val ORIGIN=""
     private const val KID=""
     private const val SPKI=""
+    // Release gates: product's own registered Telegram application credentials;
+    // never prompt customers for API credentials. No sample or borrowed pair.
+    private const val NATIVE_LOGIN_ENABLED=false
+    private const val TELEGRAM_API_ID=0
+    private const val TELEGRAM_API_HASH=""
+    fun appConfig(context:Context):SavedApiConfig? {
+        if(!isCandidate(context)||!NATIVE_LOGIN_ENABLED||TELEGRAM_API_ID<=0||
+            !TELEGRAM_API_HASH.matches(Regex("[0-9a-fA-F]{32}")))return null
+        return SavedApiConfig(TELEGRAM_API_ID,TELEGRAM_API_HASH)
+    }
     fun isCandidate(context:Context)=BuildConfig.COMMERCIAL_CANDIDATE &&
         context.packageName=="com.nativeautoposter.pro.customer" &&
         context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE==0
@@ -35,7 +45,7 @@ internal object CommercialCandidateConfig {
 }
 /** Single process owner. Only called on main. IO finishes even if an Activity is
  * recreated; do not discard an uncertain activation. No work starts in background. */
-private object CustomerLicenseOwner {
+internal object CustomerLicenseOwner {
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     private var client:CommercialLicenseClient?=null
     private var timer:Job?=null
@@ -46,6 +56,14 @@ private object CustomerLicenseOwner {
     var busy by mutableStateOf(false);private set
     var status by mutableStateOf<CommercialLicenseStatus?>(null);private set
     var notice by mutableStateOf("NONE");private set
+    var slots by mutableStateOf<List<AccountSlot>>(emptyList());private set
+    fun allows(scope:AccountScope):Boolean =
+        foreground&&!busy&&client?.canStart(scope)==true
+    suspend fun verifyNativeIdentity(scope:AccountScope,id:Long):Boolean {
+        val c=client ?: return false
+        return withContext(Dispatchers.IO){c.verifyNativeIdentity(scope,id)}
+    }
+    fun disconnected(scope:AccountScope){client?.disconnect(scope)}
 
     fun initialize(context:Context){
         if(initialized)return
@@ -57,12 +75,14 @@ private object CustomerLicenseOwner {
         runAction(false){ c -> statusRead(c) }
     }
     private suspend fun statusRead(c:CommercialLicenseClient){
-        status=withContext(Dispatchers.IO){c.status()}
+        val result=withContext(Dispatchers.IO){c.status() to c.eligibleSlots()}
+        status=result.first;slots=result.second
     }
     private fun runAction(network:Boolean,action:suspend (CommercialLicenseClient)->Unit){
         val c=client?:return
         if(busy||(network&&!foreground))return
         timer?.cancel();timer=null
+        nativeCommercialStop()
         busy=true;notice="NONE"
         if(network)lastAttempt=SystemClock.elapsedRealtime()
         scope.launch {
@@ -122,6 +142,7 @@ private object CustomerLicenseOwner {
     }
     fun foregroundChanged(value:Boolean){
         foreground=value;timer?.cancel();timer=null
+        if(!value)nativeCommercialStop()
         if(value&&configured&&!busy)refresh()
     }
     private fun plan(){
@@ -204,5 +225,6 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
         "VERIFIED"->Text(tr("সর্বশেষ লাইসেন্স যাচাই সফল।","Latest license verification succeeded."))
     }
     HorizontalDivider()
-    Text(tr("Telegram account login, posting ও schedule এখনো commercial candidate-এ বন্ধ।","Telegram login, posting and scheduling remain locked in this commercial candidate."),style=MaterialTheme.typography.bodySmall)
+    if(state?.phase==EnrollmentPhase.BOUND) CommercialNativeLoginPanel(bn)
+    Text(tr("Customer posting ও schedule এখনো বন্ধ। Native login-এর release provisioning ও verification প্রয়োজন।","Customer posting and scheduling remain locked. Native login requires release provisioning and verification."),style=MaterialTheme.typography.bodySmall)
 }

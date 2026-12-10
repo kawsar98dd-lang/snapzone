@@ -101,6 +101,10 @@ internal class AccountRegistry(private val customer: UUID, private val license: 
         currentIdentities.add(scope.slot)
         return true
     }
+    /** Closing a connection is not deleting a slot. Invalidate only process-local identity. */
+    @Synchronized fun disconnect(scope:AccountScope) {
+        if(owns(scope))currentIdentities.remove(scope.slot)
+    }
     /** Expired licenses may still safely close; poisoned storage needs explicit recovery. */
     @Synchronized fun beginClose(scope: AccountScope): Boolean {
         if (poisoned || !owns(scope)) return false

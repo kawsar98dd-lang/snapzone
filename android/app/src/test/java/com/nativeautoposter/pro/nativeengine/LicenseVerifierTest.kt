@@ -137,4 +137,33 @@ class LicenseVerifierTest {
             binding.fingerprint,b64(challenge),now.toString()).joinToString("\n"),String(proof,Charsets.US_ASCII))
         assertTrue(runCatching{CommercialDeviceProof.recovery(binding.device,binding.fingerprint,ByteArray(31),now)}.isFailure)
     }
+
+    @Test fun disconnectPreservesSlotButRequiresFreshProviderIdentity(){
+        val r=AccountRegistry(binding.customer,binding.license)
+        val gate=LicensedRegistry(r,binding)
+        assertTrue(gate.accept(verify()!!,2000))
+        val slot=gate.reserve(2000)!!.scope
+        assertTrue(gate.verifyIdentity(slot,77,2000))
+        assertTrue(gate.permits(slot,PostingFeature.TEXT,2000))
+        gate.disconnect(slot)
+        assertFalse(gate.permits(slot,PostingFeature.TEXT,2000))
+        assertTrue(gate.canStart(slot,2000))
+        assertEquals(1,r.snapshot().size)
+        assertEquals(77L,r.snapshot().single().providerId)
+        assertFalse(gate.verifyIdentity(slot,78,2000))
+        assertTrue(gate.verifyIdentity(slot,77,2000))
+    }
+    @Test fun eligibleSlotsExcludeDowngradeAndExpiredOrInvalidatedLease(){
+        val r=AccountRegistry(binding.customer,binding.license)
+        val gate=LicensedRegistry(r,binding)
+        assertTrue(gate.eligibleSlots(2000).isEmpty())
+        assertTrue(gate.accept(verify(token(payload(limit=10)))!!,2000))
+        repeat(10){assertNotNull(gate.reserve(2000))}
+        assertEquals(10,gate.eligibleSlots(2000).size)
+        assertTrue(gate.accept(verify(token(payload(revision=2,limit=5)))!!,2000))
+        assertEquals(5,gate.eligibleSlots(2000).size)
+        assertEquals(10,r.snapshot().size)
+        assertTrue(gate.eligibleSlots(61_000).isEmpty())
+        gate.invalidate();assertTrue(gate.eligibleSlots(2000).isEmpty())
+    }
 }

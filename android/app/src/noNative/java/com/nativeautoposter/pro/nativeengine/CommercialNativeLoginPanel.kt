@@ -1,0 +1,7 @@
+package com.nativeautoposter.pro.nativeengine
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+internal fun nativeCommercialStop()=Unit
+@Composable internal fun CommercialNativeLoginPanel(bn:Boolean){
+    Text(if(bn)"এই candidate-এ native TDLib নেই।" else "Native TDLib is not included in this candidate.")
+}

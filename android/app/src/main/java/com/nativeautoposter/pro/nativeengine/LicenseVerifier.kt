@@ -144,6 +144,13 @@ internal class LicensedRegistry(private val registry: AccountRegistry, private v
         return CommercialLeaseView(current.limit,current.featureMask,current.expiresAt,
             current.expiresAt-now,registry.snapshot().size)
     }
+    @Synchronized fun eligibleSlots(elapsed:Long):List<AccountSlot> {
+        val active=lease ?: return emptyList()
+        val now=active.trustedNow(elapsed) ?: return emptyList()
+        if(!active.enabled)return emptyList()
+        return registry.snapshot().filter{registry.canStart(it.scope,now)}
+    }
+    @Synchronized fun disconnect(scope:AccountScope){registry.disconnect(scope)}
     @Synchronized fun canStart(scope:AccountScope,elapsed:Long):Boolean {
         val active=lease ?: return false
         val now=active.trustedNow(elapsed) ?: return false

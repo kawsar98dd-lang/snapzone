@@ -29,3 +29,6 @@ Isolated customerCandidate variant with activation and foreground-only lease ren
 
 ## Commercial slot and recovery batch
 Read-only device binding recovery, signed-lease empty slot allocation and disabled admin deployment example. See ../../docs/V11_COMMERCIAL_SLOT_RECOVERY_BN.md. No actual native customer login or live deployment.
+
+## Licensed native login adapter
+Separate locked commercial native login source; no registered app credentials, real endpoint or enablement. See ../../docs/V11_LICENSED_NATIVE_LOGIN_BN.md. Native build and real lifecycle validation required; customer posting remains disabled.
