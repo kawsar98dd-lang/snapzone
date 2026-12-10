@@ -71,4 +71,16 @@ class AuthGateTest {
         g.update(AuthStage.CLOSED)
         assertEquals(AuthStage.CLOSED,g.state.stage)
     }
+    @Test fun acknowledgedCloseWithoutClosedRemainsBlocked() {
+        val g=AuthGate()
+        g.update(AuthStage.PHONE)
+        assertTrue(g.complete(g.begin(AuthAction.CLOSE)!!))
+        g.closeWaitExpired()
+        assertEquals(AuthStage.BLOCKED,g.state.stage)
+        assertEquals("TIMEOUT",g.state.error)
+        g.update(AuthStage.PHONE)
+        assertEquals(AuthStage.BLOCKED,g.state.stage)
+        g.update(AuthStage.CLOSED)
+        assertEquals(AuthStage.CLOSED,g.state.stage)
+    }
 }

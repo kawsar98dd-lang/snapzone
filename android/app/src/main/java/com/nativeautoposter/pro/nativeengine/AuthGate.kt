@@ -51,6 +51,14 @@ class AuthGate {
         }
         return true
     }
+    /** A provider may acknowledge Close/LogOut yet never report Closed.
+     * Keep the session quarantined; only the provider Closed update releases ownership. */
+    fun closeWaitExpired() {
+        if (state.stage == AuthStage.CLOSING) {
+            pending = null
+            state = AuthSnapshot(AuthStage.BLOCKED, error = "TIMEOUT")
+        }
+    }
     fun timeout(ticket: Ticket) {
         if (pending != ticket) return
         pending = null

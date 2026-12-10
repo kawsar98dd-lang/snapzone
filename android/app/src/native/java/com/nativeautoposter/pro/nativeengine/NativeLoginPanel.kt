@@ -19,12 +19,14 @@ import kotlinx.coroutines.delay
 private object OwnerPilot {
     var snapshot by mutableStateOf(AuthSnapshot()); private set
     private var session: TdlibSession? = null
+    var lastClosure by mutableStateOf("NONE"); private set
     fun start(context: Context) {
         check(session == null)
         val created = TdlibSession(context.applicationContext) {
             snapshot=it
-            if(it.stage==AuthStage.CLOSED) session=null
+            if(it.stage==AuthStage.CLOSED) { lastClosure=session?.closureStatus() ?: "NONE"; session=null }
         }
+        lastClosure="NONE"
         session=created
         try { created.start() }
         catch(e:Exception) { session=null; snapshot=AuthSnapshot(AuthStage.BLOCKED,error="NATIVE_ERROR"); throw e }
@@ -51,6 +53,7 @@ private object OwnerPilot {
         return
     }
     val state=OwnerPilot.snapshot
+    val lastClosure=OwnerPilot.lastClosure
     val scope=rememberCoroutineScope()
     // No rememberSaveable, persistence, analytics or logging for any credential.
     var apiId by remember(state.stage){ mutableStateOf("") }
@@ -74,6 +77,8 @@ private object OwnerPilot {
     }
     Text(tr("ব্যক্তিগত লাইভ পরীক্ষা · একটি নিজের অ্যাকাউন্ট","Private live pilot · one owned account"),color=MaterialTheme.colorScheme.primary)
     Text(tr("এটি বিক্রির জন্য প্রস্তুত নয়। OTP ও 2FA শুধু এই ফোনে দিন; কখনো কারও কাছে পাঠাবেন না।","Not ready for sale. Enter OTP and 2FA only on this phone; never share them."))
+    if(lastClosure=="LOGOUT_STATE_AND_CLOSED") Text(tr("Telegram logout state ও Closed নিশ্চিত হয়েছে। Telegram Settings → Devices থেকে session বাতিল হয়েছে কি না যাচাই করুন।","Telegram reported logout state and Closed. Confirm session removal in Telegram Settings → Devices."))
+    else if(lastClosure=="CLOSED_ONLY") Text(tr("সংযোগ বন্ধ হয়েছে। এটি Telegram logout নিশ্চিত করে না।","Connection closed. This alone does not establish Telegram logout."))
     if(error || state.error!=null) Text(tr("কাজ সম্পন্ন হয়নি। নিরাপদ কোড: ","Operation not completed. Safe code: ")+(state.error?:"LOCAL_ERROR"),color=MaterialTheme.colorScheme.error)
     if(state.busy || submitting) LinearProgressIndicator(Modifier.fillMaxWidth())
     val enabled=!state.busy&&!submitting
@@ -118,7 +123,7 @@ private object OwnerPilot {
         }
         AuthStage.BLOCKED -> {
             Text(tr("সংযোগ আটকে আছে। বন্ধ করে আবার চেষ্টা করার আগে অবস্থা যাচাই করুন।","Connection blocked. Verify the state before retrying."))
-            if(OwnerPilot.canStart()) TextButton(enabled=enabled,onClick={submit{OwnerPilot.start(context)}}){Text(tr("পুনরায় সংযোগ","Reconnect"))}
+            if(OwnerPilot.canStart()) TextButton(enabled=enabled&&consent,onClick={submit{OwnerPilot.start(context)}}){Text(tr("পুনরায় সংযোগ","Reconnect"))}
         }
         AuthStage.CLOSING -> Text(tr("Telegram সংযোগ বন্ধ হওয়ার অপেক্ষায়।","Waiting for Telegram to close the connection."))
     }

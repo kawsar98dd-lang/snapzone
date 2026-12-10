@@ -69,3 +69,91 @@ jobs:
           path: verified-review/
           if-no-files-found: error
           retention-days: 30
+  owner-pilot:
+    # Use the already registered manual workflow, but only on this reviewed pilot branch.
+    # Never change the old main/review signing route or environment protection.
+    if: github.ref == 'refs/heads/development/v11-live-acceptance' && github.repository == 'kawsar98dd-lang/snapzone' && github.actor == 'kawsar98dd-lang' && github.triggering_actor == 'kawsar98dd-lang'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    environment: apk-development
+    steps:
+      # Do not checkout or execute application code in the job that receives signing secrets.
+      - name: Require successful exact-source CI and retrieve unsigned APK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          native=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/native-foundation.yml/runs?head_sha=$GITHUB_SHA&per_page=100" | jq -ce --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '[.workflow_runs[] | select(.head_sha==$sha and .head_repository.full_name==$repo and .head_branch=="development/v11-live-acceptance" and .event=="pull_request")] | sort_by(.run_number) | last | select(.status=="completed" and .conclusion=="success")')
+          development=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&per_page=100" | jq -ce --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '[.workflow_runs[] | select(.head_sha==$sha and .head_repository.full_name==$repo and .head_branch=="development/v11-live-acceptance" and .event=="push")] | sort_by(.run_number) | last | select(.status=="completed" and .conclusion=="success")')
+          run_id=$(jq -er .id <<< "$native")
+          dev_id=$(jq -er .id <<< "$development")
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name unsigned-owner-pilot-signing-input --dir "$RUNNER_TEMP/pilot-input"
+          cd "$RUNNER_TEMP/pilot-input"
+          test "$(cat source.txt)" = "$GITHUB_SHA"
+          [[ "$(cat SHA256SUMS.txt)" =~ ^[a-f0-9]{64}[[:space:]][[:space:]]owner-pilot-unsigned\.apk$ ]]
+          sha256sum --check SHA256SUMS.txt
+          printf 'native_run=%s\ndevelopment_run=%s\nsource=%s\n' "$run_id" "$dev_id" "$GITHUB_SHA" > accepted-ci.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Verify unsigned pilot metadata before signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          input="$RUNNER_TEMP/pilot-input/owner-pilot-unsigned.apk"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p verified-pilot
+          "$tools/aapt" dump badging "$input" > verified-pilot/badging.txt
+          grep -Eq "^package: name='com\.nativeautoposter\.pro\.pilot' versionCode='28' versionName='11\.1\.0-live-preparation-pilot'" verified-pilot/badging.txt
+          if grep -q '^application-debuggable' verified-pilot/badging.txt; then exit 1; fi
+          grep -Fx "sdkVersion:'26'" verified-pilot/badging.txt
+          grep -Fx "targetSdkVersion:'35'" verified-pilot/badging.txt
+          if "$tools/apksigner" verify "$input" >/dev/null 2>&1; then echo "Unexpected pre-signed input"; exit 1; fi
+          cp "$RUNNER_TEMP/pilot-input/accepted-ci.txt" verified-pilot/
+      - name: Sign isolated owner pilot with existing permanent Review key
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.DEV_APK_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.DEV_APK_STORE_PASSWORD }}
+          EXPECTED_CERT: ${{ vars.DEV_APK_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KEYSTORE_B64:?Missing existing keystore}" "${STORE_PASSWORD:?Missing password}" "${EXPECTED_CERT:?Missing pinned certificate}"
+          [[ "$EXPECTED_CERT" =~ ^[a-f0-9]{64}$ ]]
+          tmp=$(mktemp -d "$RUNNER_TEMP/pilot-sign.XXXXXXXX")
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$tmp/review.p12"
+          unset KEYSTORE_B64
+          keytool -exportcert -alias native-review -storetype PKCS12 -keystore "$tmp/review.p12" -storepass:env STORE_PASSWORD -file "$tmp/cert.der" >/dev/null 2>&1
+          test "$(sha256sum "$tmp/cert.der" | cut -d' ' -f1)" = "$EXPECTED_CERT"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/zipalign" -P 16 -f 4 "$RUNNER_TEMP/pilot-input/owner-pilot-unsigned.apk" "$tmp/aligned.apk"
+          output=verified-pilot/NativeAutoPoster-OwnerPilot.apk
+          "$tools/apksigner" sign --ks "$tmp/review.p12" --ks-type PKCS12 --ks-key-alias native-review --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD --out "$output" "$tmp/aligned.apk"
+          unset STORE_PASSWORD
+          "$tools/zipalign" -c -P 16 4 "$output"
+          "$tools/apksigner" verify --verbose --print-certs "$output" > verified-pilot/certificates.txt
+          grep -Eq "^Verified using v2 scheme .*: true[[:space:]]*$" verified-pilot/certificates.txt
+          test "$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' verified-pilot/certificates.txt)" = 1
+          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*//p' verified-pilot/certificates.txt | tr -d ':\r' | tr '[:upper:]' '[:lower:]')
+          test "$actual" = "$EXPECTED_CERT"
+          "$tools/aapt" dump badging "$output" > verified-pilot/signed-badging.txt
+          cmp verified-pilot/badging.txt verified-pilot/signed-badging.txt
+          (cd verified-pilot && sha256sum NativeAutoPoster-OwnerPilot.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-owner-live-pilot
+          path: verified-pilot/
+          if-no-files-found: error
+          retention-days: 7

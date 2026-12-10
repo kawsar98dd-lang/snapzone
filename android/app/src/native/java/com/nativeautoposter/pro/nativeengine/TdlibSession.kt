@@ -8,6 +8,11 @@ import android.os.Looper
 import com.nativeautoposter.pro.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
 import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
 
@@ -15,6 +20,10 @@ import org.drinkless.tdlib.TdApi
 internal class TdlibSession(private val context: Context, private val publish: (AuthSnapshot) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val gate = AuthGate()
+    private val tasks = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var closeWatch: Runnable? = null
+    private var logoutObserved = false
+    private var closureKind = "NONE"
     private val vault = NativeVault(context)
     private var client: Client? = null
     private var nextResendAt = Long.MAX_VALUE
@@ -23,12 +32,22 @@ internal class TdlibSession(private val context: Context, private val publish: (
     private var epoch = 0L
     private fun checkThread() = check(Looper.myLooper() == Looper.getMainLooper())
     private fun emit() = publish(gate.state)
+    private fun watchClosing() {
+        if (gate.state.stage != AuthStage.CLOSING || closeWatch != null) return
+        val current = epoch
+        val watch = Runnable {
+            closeWatch = null
+            if (epoch == current) { gate.closeWaitExpired(); emit() }
+        }
+        closeWatch = watch
+        main.postDelayed(watch, 60_000L)
+    }
     fun start() {
         checkThread()
         // Explicit compile-time lock: enabling credentials requires a separately reviewed pilot commit.
         check(REAL_AUTH_ACCEPTED && context.packageName == "com.nativeautoposter.pro.pilot" && context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) { "PILOT_LOCKED" }
         check(client == null && owner == null)
-        gate.reset(); emit()
+        gate.reset(); logoutObserved = false; closureKind = "NONE"; emit()
         configureLogging()
         owner = this
         val current = ++epoch
@@ -56,14 +75,20 @@ internal class TdlibSession(private val context: Context, private val publish: (
             }
             is TdApi.AuthorizationStateWaitPassword -> AuthStage.PASSWORD
             is TdApi.AuthorizationStateReady -> AuthStage.VERIFY_IDENTITY
-            is TdApi.AuthorizationStateClosing, is TdApi.AuthorizationStateLoggingOut -> AuthStage.CLOSING
+            is TdApi.AuthorizationStateLoggingOut -> { logoutObserved = true; AuthStage.CLOSING }
+            is TdApi.AuthorizationStateClosing -> AuthStage.CLOSING
             is TdApi.AuthorizationStateClosed -> AuthStage.CLOSED
             else -> AuthStage.BLOCKED // registration, premium, email, QR etc: no workaround
         }
         // A duplicate Ready update must not downgrade an already verified identity.
         if (stage == AuthStage.VERIFY_IDENTITY && gate.state.stage == AuthStage.READY) return
         gate.update(stage)
-        if (stage == AuthStage.CLOSED) { client = null; epoch++; if(owner === this) owner = null }
+        if (stage == AuthStage.CLOSED) {
+            closeWatch?.let { main.removeCallbacks(it) }; closeWatch = null
+            closureKind = if (logoutObserved) "LOGOUT_STATE_AND_CLOSED" else "CLOSED_ONLY"
+            client = null; epoch++; tasks.cancel(); if(owner === this) owner = null
+        }
+        watchClosing()
         emit()
         if (gate.state.stage == AuthStage.VERIFY_IDENTITY) request(AuthAction.IDENTITY, TdApi.GetMe())
     }
@@ -71,15 +96,15 @@ internal class TdlibSession(private val context: Context, private val publish: (
         checkThread(); require(apiId > 0 && apiHash.matches(Regex("[0-9a-fA-F]{32}")))
         if (gate.state.stage != AuthStage.PARAMETERS || gate.state.busy) return
         val current = epoch
-        val key = withContext(Dispatchers.IO) {
-            val k = vault.databaseKey()
-            try {
+        var temporary: ByteArray? = null
+        try {
+            val key = withContext(Dispatchers.IO) {
+                val k = vault.databaseKey()
+                temporary = k
                 check(vault.database.isDirectory || vault.database.mkdirs())
                 check(vault.files.isDirectory || vault.files.mkdirs())
                 k
-            } catch (e: Exception) { k.fill(0); throw e }
-        }
-        try {
+            }
             if (current != epoch || gate.state.stage != AuthStage.PARAMETERS || gate.state.busy) return
             val p = TdApi.SetTdlibParameters().apply {
                 useTestDc = false
@@ -97,7 +122,7 @@ internal class TdlibSession(private val context: Context, private val publish: (
                 applicationVersion = "11.0.0"
             }
             request(AuthAction.PARAMETERS, p)
-        } finally { key.fill(0) }
+        } finally { temporary?.fill(0) }
     }
     fun phone(number: String) { checkThread(); require(number.matches(Regex("\\+[1-9][0-9]{6,14}"))); request(AuthAction.PHONE, TdApi.SetAuthenticationPhoneNumber(number, null)) }
     fun code(value: String) { checkThread(); require(value.length in 1..32); request(AuthAction.CODE, TdApi.CheckAuthenticationCode(value)) }
@@ -109,6 +134,7 @@ internal class TdlibSession(private val context: Context, private val publish: (
     }
     fun close() { checkThread(); request(AuthAction.CLOSE, TdApi.Close()) }
     fun logout() { checkThread(); request(AuthAction.LOGOUT, TdApi.LogOut()) }
+    fun closureStatus(): String = closureKind
     fun deliveryMethod(): String = delivery
     fun resendAvailable(): Boolean = canResend && android.os.SystemClock.elapsedRealtime() >= nextResendAt
     private fun request(action: AuthAction, function: TdApi.Function<*>): Boolean {
@@ -122,18 +148,34 @@ internal class TdlibSession(private val context: Context, private val publish: (
         main.postDelayed(timeout, 45_000L)
         try {
             active.send(function) { value -> main.post {
+                if (epoch != current || !gate.isPending(ticket)) { main.removeCallbacks(timeout); return@post }
+                if (action == AuthAction.IDENTITY && value is TdApi.User) {
+                    val id = value.id
+                    tasks.launch {
+                        try {
+                            val bound = withContext(Dispatchers.IO) {
+                                val existing = vault.boundId()
+                                if (id > 0 && (existing == null || existing == id)) vault.bind(id)
+                                existing
+                            }
+                            if (epoch == current && gate.isPending(ticket))
+                                gate.complete(ticket, identity = id, boundIdentity = bound)
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) {
+                            if (epoch == current) gate.complete(ticket,error="STORAGE")
+                        } finally {
+                            main.removeCallbacks(timeout)
+                            if (epoch == current) emit()
+                        }
+                    }
+                    return@post
+                }
                 main.removeCallbacks(timeout)
-                if (epoch != current || !gate.isPending(ticket)) return@post
                 if (value is TdApi.Error) {
                     gate.complete(ticket, error = when (value.code) { 429 -> "RATE_LIMIT"; in 500..599 -> "NETWORK"; else -> "REJECTED" })
-                } else if (action == AuthAction.IDENTITY && value is TdApi.User) {
-                    try {
-                        val bound = vault.boundId()
-                        if (bound == null || bound == value.id) vault.bind(value.id)
-                        gate.complete(ticket, identity = value.id, boundIdentity = bound)
-                    } catch (_: Exception) { gate.complete(ticket, error = "STORAGE") }
                 } else if (action == AuthAction.IDENTITY) gate.complete(ticket, error = "NATIVE_ERROR")
                 else gate.complete(ticket, error = if (value is TdApi.Ok) null else "NATIVE_ERROR")
+                watchClosing()
                 emit()
             } }
         } catch (_: Exception) { main.removeCallbacks(timeout); gate.complete(ticket, error = "NATIVE_ERROR"); emit() }

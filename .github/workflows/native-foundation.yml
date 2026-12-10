@@ -17,6 +17,9 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -98,6 +101,28 @@ jobs:
           gradle -PnativeTdlib=true :app:nativeDependencyInventory --no-daemon
           cd ..
           python3 scripts/audit_maven_runtime.py android/app/build/reports/security/maven-runtime.tsv android/app/build/reports/security/maven-osv.json
+      - name: Prepare exact-source unsigned pilot signing input
+        if: success()
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE"
+          shopt -s nullglob
+          apks=(android/app/build/outputs/apk/ownerPilot/*-unsigned.apk)
+          test "${#apks[@]}" = 1
+          mkdir -p pilot-signing-input
+          cp "${apks[0]}" pilot-signing-input/owner-pilot-unsigned.apk
+          printf '%s\n' "$EXPECTED_SOURCE" > pilot-signing-input/source.txt
+          (cd pilot-signing-input && sha256sum owner-pilot-unsigned.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: unsigned-owner-pilot-signing-input
+          path: pilot-signing-input/
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
