@@ -429,7 +429,10 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     var input by remember(state.stage,session,CustomerLicenseOwner.isForeground){mutableStateOf("")}
     val enabled=CustomerLicenseOwner.isForeground&&!state.busy&&!CustomerLicenseOwner.busy
     Text(tr("Telegram অ্যাকাউন্ট","Telegram account"),style=MaterialTheme.typography.titleLarge)
-    if(!configured){Text(tr("অ্যাপের নিজস্ব Telegram API configuration ও release অনুমোদন এখনো বাকি।","Registered app API configuration and release approval are pending."));return}
+    if(!configured){
+        Text(tr("Telegram সংযোগ এখনো চালু হয়নি। অ্যাডমিনের পরবর্তী যাচাইকৃত বিল্ড প্রয়োজন।","Telegram connection is not enabled yet. An administrator-provisioned verified build is required."))
+        return
+    }
     // A snapshot is display-only; every start/action rechecks live monotonic lease.
     if(session==null){
         if(CommercialCandidateConfig.ownedMediaEnabled(context)){
@@ -442,7 +445,12 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
                 OutlinedButton(onClick={media=null}){Text(tr("সরান","Clear"))}
             }
         }
-        val index=slots.indexOfFirst{it.scope==selected}
+        // Default only the first allocated slot when no explicit selection was made.
+        // A stale explicit selection must never silently switch to another account.
+        val selectedScope=selected?:slots.firstOrNull()?.scope
+        val index=slots.indexOfFirst{it.scope==selectedScope}
+        Text(tr("১. অ্যাকাউন্ট নির্বাচন করুন","1. Choose an account"),style=MaterialTheme.typography.titleMedium)
+        if(slots.isEmpty())Text(tr("উপরে লাইসেন্স থেকে একটি খালি স্লট বরাদ্দ করুন।","Allocate an empty slot in the license section above."))
         Box {
             OutlinedButton(enabled=enabled&&slots.isNotEmpty(),onClick={expanded=true},modifier=Modifier.fillMaxWidth()){
                 Text(if(index>=0)tr("স্লট ","Slot ")+(index+1) else tr("স্লট নির্বাচন","Select slot"))
@@ -454,8 +462,8 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
                 }
             }
         }
-        Button(enabled=enabled&&index>=0,onClick={selected?.let{CommercialNativeOwner.start(context,it)}},modifier=Modifier.fillMaxWidth()){
-            Text(tr("বাস্তব সংযোগ শুরু","Start real connection"))
+        Button(enabled=enabled&&index>=0,onClick={selectedScope?.let{CommercialNativeOwner.start(context,it)}},modifier=Modifier.fillMaxWidth()){
+            Text(tr("Telegram সংযোগ করুন","Connect Telegram"))
         }
         return
     }
@@ -523,7 +531,8 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     // Invalidate confirmation if any displayed input, permission, or foreground gate changes.
     var confirmation by remember(session,permission,parsed,text,media,available,releaseEnabled,record){mutableStateOf(false)}
     HorizontalDivider()
-    Text(tr("নিজের চ্যানেল যাচাই","Verify an owned channel"),style=MaterialTheme.typography.titleLarge)
+    Text(tr("২. নিজের চ্যানেল নির্বাচন করুন","2. Choose your owned channel"),style=MaterialTheme.typography.titleLarge)
+    Text(tr("শুধু আপনার মালিকানাধীন যাচাইকৃত চ্যানেলেই একটি করে পোস্ট পাঠানো যাবে।","Send one confirmed post at a time only to a verified channel you own."),style=MaterialTheme.typography.bodySmall)
     OutlinedTextField(query,{query=it.take(80)},label={Text(tr("পরিচিত চ্যানেলের নাম","Known channel name"))},singleLine=true,enabled=available,modifier=Modifier.fillMaxWidth())
     OutlinedButton(enabled=available&&LiveChatRules.validSearch(query),onClick={session.findChannels(query)},modifier=Modifier.fillMaxWidth()){
         Text(tr("লোকাল চ্যানেল খুঁজুন","Find known channels"))
@@ -554,6 +563,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         }
     }
     if(owned){
+        Text(tr("৩. পোস্ট লিখুন ও নিশ্চিত করুন","3. Compose and confirm"),style=MaterialTheme.typography.titleMedium)
         if(media!=null){Text(tr("বাছাই করা মিডিয়া","Selected media")+" · "+media.kind.name);OutlinedButton(enabled=available,onClick=clearMedia){Text(tr("সরান","Clear"))}}
         OutlinedTextField(text,{text=it.take(if(media==null)OwnerPostRules.MAX_TEXT else 1024)},label={Text(if(media==null)tr("একটি টেক্সট পোস্ট","One text post") else tr("ক্যাপশন (ঐচ্ছিক)","Caption (optional)"))},enabled=available,modifier=Modifier.fillMaxWidth(),minLines=3)
         Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){

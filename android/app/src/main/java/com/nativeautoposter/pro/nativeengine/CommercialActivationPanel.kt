@@ -240,8 +240,9 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
                 Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                     Text(if(lease!=null)tr("যাচাইকৃত অস্থায়ী লাইসেন্স","Verified temporary lease")else tr("অনলাইন যাচাই প্রয়োজন","Online verification required"),style=MaterialTheme.typography.titleMedium)
                     if(lease!=null){
-                        Text(tr("অ্যাকাউন্ট সীমা: ","Account limit: ")+lease.limit)
+                        Text(tr("আপনার প্যাকেজ: ","Your package: ")+lease.limit+tr(" অ্যাকাউন্ট"," accounts"),style=MaterialTheme.typography.titleMedium)
                         Text(tr("বরাদ্দ স্লট: ","Allocated slots: ")+lease.allocated)
+                        Text(tr("স্লট বরাদ্দের পরে Telegram-এ আলাদাভাবে সংযোগ করতে হবে।","An allocated slot still needs a Telegram connection."),style=MaterialTheme.typography.bodySmall)
                         Text(tr("লাইসেন্সে অনুমোদিত ফিচার","License entitlements"),style=MaterialTheme.typography.titleSmall)
                         val features=listOf(PostingFeature.TEXT to tr("টেক্সট","Text"),PostingFeature.MEDIA to tr("মিডিয়া","Media"),PostingFeature.ONCE to tr("একবারের শিডিউল","Once scheduling"))
                         features.forEach { (feature,label) ->
