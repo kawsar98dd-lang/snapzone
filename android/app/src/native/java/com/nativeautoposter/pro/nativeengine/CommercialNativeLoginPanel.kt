@@ -522,6 +522,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     var date by remember(session){mutableStateOf("")}
     val available=enabled&&!session.operationBusy
     val permission=session.destination
+    val selectedTitle=permission?.let{p->session.channelRows.firstOrNull{it.id==p.chatId}?.title}
     val opBase=when(media?.kind){null->CommercialOperation.TEXT;OwnerMediaKind.PHOTO->CommercialOperation.PHOTO;OwnerMediaKind.VIDEO->CommercialOperation.VIDEO}
     val owned=permission!=null&&CommercialContentRules.permits(permission,permission.accountId,permission.chatId,opBase)
     val releaseEnabled=if(media==null)CommercialCandidateConfig.ownedTextEnabled(context) else CommercialCandidateConfig.ownedMediaEnabled(context)
@@ -529,7 +530,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         ?.takeIf{OwnerPostRules.validSchedule(it,System.currentTimeMillis()/1000L)}?.toInt()
     val record=session.lastRecord
     // Invalidate confirmation if any displayed input, permission, or foreground gate changes.
-    var confirmation by remember(session,permission,parsed,text,media,available,releaseEnabled,record){mutableStateOf(false)}
+    var confirmation by remember(session,permission,selectedTitle,parsed,text,media,available,releaseEnabled,record){mutableStateOf(false)}
     HorizontalDivider()
     Text(tr("২. নিজের চ্যানেল নির্বাচন করুন","2. Choose your owned channel"),style=MaterialTheme.typography.titleLarge)
     Text(tr("শুধু আপনার মালিকানাধীন যাচাইকৃত চ্যানেলেই একটি করে পোস্ট পাঠানো যাবে।","Send one confirmed post at a time only to a verified channel you own."),style=MaterialTheme.typography.bodySmall)
@@ -543,7 +544,10 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
             Text(row.title+" · "+row.id)
         }
     }
-    if(permission!=null)Text(if(owned)tr("মালিকানা যাচাই হয়েছে।","Channel ownership verified.") else tr("মালিকানা নিশ্চিত নয়; পোস্ট বন্ধ।","Ownership not confirmed; posting denied."))
+    if(permission!=null){
+        Text(tr("নির্বাচিত চ্যানেল: ","Selected channel: ")+(selectedTitle?.takeIf{it.isNotBlank()}?:permission.chatId.toString())+" · "+permission.chatId)
+        Text(if(owned)tr("মালিকানা যাচাই হয়েছে।","Channel ownership verified.") else tr("মালিকানা নিশ্চিত নয়; পোস্ট বন্ধ।","Ownership not confirmed; posting denied."))
+    }
     if(record!=null)Text(tr("সর্বশেষ রেকর্ড: ","Last record: ")+record.state.name)
     OutlinedButton(enabled=available,onClick={session.loadHistory()},modifier=Modifier.fillMaxWidth()){
         Text(tr("সর্বশেষ ৫০টি রেকর্ড","Last 50 receipts"))
@@ -570,7 +574,12 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
             Checkbox(checked=once,onCheckedChange={once=it},enabled=available)
             Text(tr("একবার নির্ধারিত সময়ে","Schedule once"))
         }
-        if(once)OutlinedTextField(date,{date=it.take(16)},label={Text("YYYY-MM-DD HH:mm")},singleLine=true,enabled=available,modifier=Modifier.fillMaxWidth())
+        if(once){
+            OutlinedTextField(date,{date=it.take(16)},label={Text("YYYY-MM-DD HH:mm")},singleLine=true,enabled=available,modifier=Modifier.fillMaxWidth(),
+                isError=date.isNotBlank()&&parsed==null)
+            Text(tr("ফোনের সময় অঞ্চল: ","Phone time zone: ")+java.time.ZoneId.systemDefault().id,style=MaterialTheme.typography.bodySmall)
+            Text(tr("এখন থেকে ৫ মিনিট থেকে ৭ দিনের মধ্যে সময় বাছুন।","Choose a time 5 minutes to 7 days from now."),style=MaterialTheme.typography.bodySmall)
+        }
         if(!releaseEnabled)Text(tr("চ্যানেল যাচাই ও পোস্ট প্রস্তুতি মাত্র; এই build-এ প্রেরণ বন্ধ।","Channel verification and preparation only; sending is locked in this build."),style=MaterialTheme.typography.bodySmall)
         val op=when(media?.kind){
             null->CommercialTextRules.operation(parsed?:0)
@@ -584,7 +593,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
             record?.state!=OwnerPostState.IN_FLIGHT&&CustomerLicenseOwner.permitsOperation(session.scope,op))AlertDialog(
             onDismissRequest={confirmation=false},
             title={Text(tr("একটি পোস্ট পাঠাবেন?","Send one post?"))},
-            text={Text(tr("চ্যানেল: ","Channel: ")+permission.chatId+"\n"+(media?.kind?.name?:"TEXT")+"\n"+(if(parsed==0)tr("এখন","Now") else OwnerSchedulePlanner.display(parsed.toLong(),java.time.ZoneId.systemDefault()))+"\n"+text)},
+            text={Text(tr("চ্যানেল: ","Channel: ")+(selectedTitle?.takeIf{it.isNotBlank()}?:permission.chatId.toString())+" · "+permission.chatId+"\n"+(media?.kind?.name?:"TEXT")+"\n"+(if(parsed==0)tr("এখন","Now") else OwnerSchedulePlanner.display(parsed.toLong(),java.time.ZoneId.systemDefault()))+"\n"+text)},
             confirmButton={TextButton(onClick={
                 confirmation=false;session.postContent(permission.chatId,text,parsed,media,true);text="";clearMedia()
             }){Text(tr("নিশ্চিত","Confirm"))}},

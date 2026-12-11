@@ -4,6 +4,24 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 val nativeTdlib = providers.gradleProperty("nativeTdlib").orNull == "true"
 val ownerLivePilot = providers.gradleProperty("ownerLivePilot").orNull == "true"
 check(!ownerLivePilot || nativeTdlib) { "Owner live pilot requires nativeTdlib" }
+// Private login acceptance only. Never inject credentials into the existing public CI artifacts.
+// Installed APKs are inspectable; this is not a secret-storage mechanism.
+val privateLoginAcceptance = providers.environmentVariable("TGPOSTONE_PRIVATE_LOGIN_ACCEPTANCE").orNull == "true"
+val privateApiId = providers.environmentVariable("TGPOSTONE_TELEGRAM_API_ID").orNull
+val privateApiHash = providers.environmentVariable("TGPOSTONE_TELEGRAM_API_HASH").orNull
+if (privateLoginAcceptance) {
+    check(nativeTdlib && !ownerLivePilot) { "Private customer login requires native TDLib" }
+    check(providers.environmentVariable("GITHUB_ACTIONS").orNull != "true") {
+        "Private credential build is not permitted in the existing public artifact workflows"
+    }
+    check(privateApiId?.matches(Regex("[1-9][0-9]{0,9}")) == true &&
+        (privateApiId.toIntOrNull() ?: 0) > 0 &&
+        privateApiHash?.matches(Regex("[0-9a-fA-F]{32}")) == true) {
+        "Registered product Telegram application configuration required"
+    }
+} else {
+    check(privateApiId == null && privateApiHash == null) { "Unexpected private Telegram configuration" }
+}
 val tdlibRoot = layout.projectDirectory.dir("generated/tdlib")
 if (nativeTdlib) {
     listOf("java/org/drinkless/tdlib/Client.java", "java/org/drinkless/tdlib/TdApi.java", "libs/arm64-v8a/libtdjni.so", "libs/x86_64/libtdjni.so", "PROVENANCE.txt", "SHA256SUMS.txt").forEach {
@@ -34,7 +52,7 @@ android {
     namespace = "com.nativeautoposter.pro"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
-    defaultConfig { applicationId = "com.nativeautoposter.pro"; minSdk = 26; targetSdk = 35; versionCode = 34; versionName = "11.2.3"; buildConfigField("boolean", "OWNER_LIVE_PILOT", "false"); buildConfigField("boolean", "COMMERCIAL_CANDIDATE", "false"); testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
+    defaultConfig { applicationId = "com.nativeautoposter.pro"; minSdk = 26; targetSdk = 35; versionCode = 34; versionName = "11.2.3"; buildConfigField("boolean", "OWNER_LIVE_PILOT", "false"); buildConfigField("boolean", "COMMERCIAL_CANDIDATE", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_LOGIN", "false"); buildConfigField("int", "CUSTOMER_TELEGRAM_API_ID", "0"); buildConfigField("String", "CUSTOMER_TELEGRAM_API_HASH", "\"\""); testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     lint { abortOnError = true; textReport = true; xmlReport = true }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -69,6 +87,11 @@ android {
             isDebuggable = false
             signingConfig = null
             buildConfigField("boolean", "COMMERCIAL_CANDIDATE", "true")
+            if (privateLoginAcceptance) {
+                buildConfigField("boolean", "CUSTOMER_PRIVATE_LOGIN", "true")
+                buildConfigField("int", "CUSTOMER_TELEGRAM_API_ID", checkNotNull(privateApiId))
+                buildConfigField("String", "CUSTOMER_TELEGRAM_API_HASH", "\"" + checkNotNull(privateApiHash) + "\"")
+            }
             matchingFallbacks += listOf("release")
         }
         create("staging") {

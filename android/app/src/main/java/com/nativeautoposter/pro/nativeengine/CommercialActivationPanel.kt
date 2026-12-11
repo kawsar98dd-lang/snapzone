@@ -28,17 +28,17 @@ internal object CommercialCandidateConfig {
     private const val COMMERCIAL_ACTIVATION_ENABLED=true
     // Release gates: product's own registered Telegram application credentials;
     // never prompt customers for API credentials. No sample or borrowed pair.
-    private const val NATIVE_LOGIN_ENABLED=false
+    // Private owner-controlled login acceptance; public CI always leaves this false.
     private const val OWNED_TEXT_ENABLED=false
     private const val OWNED_MEDIA_ENABLED=false
     fun ownedMediaEnabled(context:Context)=OWNED_MEDIA_ENABLED&&appConfig(context)!=null
     fun ownedTextEnabled(context:Context)=OWNED_TEXT_ENABLED&&appConfig(context)!=null
-    private const val TELEGRAM_API_ID=0
-    private const val TELEGRAM_API_HASH=""
     fun appConfig(context:Context):SavedApiConfig? {
-        if(!isCandidate(context)||!NATIVE_LOGIN_ENABLED||TELEGRAM_API_ID<=0||
-            !TELEGRAM_API_HASH.matches(Regex("[0-9a-fA-F]{32}")))return null
-        return SavedApiConfig(TELEGRAM_API_ID,TELEGRAM_API_HASH)
+        if(!isCandidate(context)||!BuildConfig.CUSTOMER_PRIVATE_LOGIN)return null
+        val id=BuildConfig.CUSTOMER_TELEGRAM_API_ID
+        val hash=BuildConfig.CUSTOMER_TELEGRAM_API_HASH
+        if(id<=0||!hash.matches(Regex("[0-9a-fA-F]{32}")))return null
+        return SavedApiConfig(id,hash)
     }
     fun isCandidate(context:Context)=BuildConfig.COMMERCIAL_CANDIDATE &&
         context.packageName=="com.nativeautoposter.pro.customer" &&
