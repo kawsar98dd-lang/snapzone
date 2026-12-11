@@ -68,3 +68,21 @@ test('commercial table failure reports only the numbered stage and stops immedia
   },async()=>true),{message:'COMMERCIAL_DATA_04:HTTP_400'});
   assert.equal(probes,4);
 });
+
+test('post-provisioning review accepts exact secret metadata only, never reads values',async()=>{
+  const mutate=(p,r)=>{
+    const required=p.includes('nap-commercial-admin')?['ACTIVATION_HMAC_HEX']:['ACTIVATION_HMAC_HEX','LEASE_SIGNER_PKCS8_B64URL'];
+    const entries=required.map(name=>({name,type:'secret_text'}));
+    if(p.endsWith('/secrets'))return entries;
+    if(p.endsWith('/settings'))return {...r,bindings:[...r.bindings,...entries]};
+    return r;
+  };
+  const f=fixture(mutate);assert.equal(await verifyFirstRuntime(input,f.request,async()=>true,'provisioned'),true);
+  assert.equal(f.calls.length,16);
+  for(const patch of [[],[{name:'ACTIVATION_HMAC_HEX',type:'plain_text'}],[{name:'ACTIVATION_HMAC_HEX',type:'secret_text'},{name:'extra',type:'secret_text'}]]){
+    const bad=fixture((p,r)=>p.endsWith('/secrets')?patch:mutate(p,r));
+    await assert.rejects(verifyFirstRuntime(input,bad.request,async()=>true,'provisioned'),{message:'ADMIN_SECRETS:SECRET_SET'});
+  }
+  const bad=fixture((p,r)=>p.endsWith('/settings')?r:mutate(p,r));
+  await assert.rejects(verifyFirstRuntime(input,bad.request,async()=>true,'provisioned'),{message:'ADMIN_BINDINGS:BINDINGS'});
+});

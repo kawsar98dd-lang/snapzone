@@ -22,11 +22,13 @@ jobs:
           node-version: '22'
       - name: Commercial and branding regression
         run: node --test license-api/commercial/test/*.test.mjs
-      - name: Live first-provisioning review (no writes)
+      - name: Live provisioned secret metadata review (no writes)
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           COMMERCIAL_D1_ID: ${{ vars.COMMERCIAL_D1_ID }}
           COMMERCIAL_ADMIN_AUD: ${{ secrets.COMMERCIAL_ADMIN_AUD }}
           COMMERCIAL_ADMIN_EMAIL: ${{ secrets.COMMERCIAL_ADMIN_EMAIL }}
-        run: node license-api/commercial/scripts/runtime-readiness.mjs
+        run: |
+          node license-api/commercial/scripts/runtime-readiness.mjs provisioned
+          node license-api/commercial/scripts/prepare-runtime-candidate.mjs

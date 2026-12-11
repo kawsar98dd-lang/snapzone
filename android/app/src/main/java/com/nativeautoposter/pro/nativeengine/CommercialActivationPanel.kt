@@ -18,11 +18,12 @@ import java.util.Base64
 
 /** Only the separate candidate package can enter this flow. Production endpoint and
  * public trust root are reviewed release constants, never entered by a customer.
- * Deliberately empty until provisioning; no example credentials or live endpoint. */
+ * Owner-provided public trust metadata reviewed; activation remains locked until live signer acceptance. */
 internal object CommercialCandidateConfig {
-    private const val ORIGIN=""
-    private const val KID=""
-    private const val SPKI=""
+    private const val ORIGIN="https://api.tgautopost.eu.cc"
+    private const val KID="tgpo-70d1c2ac77d4d3895cb8412e"
+    private const val SPKI="MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4TQJctnFhqghNMgOUxD0HDhUQxfRbOauQEtsZnZfwt7LkbfRVBVNax9FPVNY5zoW1DiN7n_dOXyygdpOYuSZpQ"
+    private const val COMMERCIAL_ACTIVATION_ENABLED=false
     // Release gates: product's own registered Telegram application credentials;
     // never prompt customers for API credentials. No sample or borrowed pair.
     private const val NATIVE_LOGIN_ENABLED=false
@@ -41,7 +42,7 @@ internal object CommercialCandidateConfig {
         context.packageName=="com.nativeautoposter.pro.customer" &&
         context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE==0
     fun create(context:Context):CommercialLicenseClient? {
-        if(!isCandidate(context)||ORIGIN.isEmpty()||KID.isEmpty()||SPKI.isEmpty())return null
+        if(!COMMERCIAL_ACTIVATION_ENABLED||!isCandidate(context)||ORIGIN.isEmpty()||KID.isEmpty()||SPKI.isEmpty())return null
         val key=Base64.getUrlDecoder().decode(SPKI)
         require(CommercialDeviceProof.b64(key)==SPKI)
         return CommercialLicenseClient(context.applicationContext,ORIGIN,mapOf(KID to key))

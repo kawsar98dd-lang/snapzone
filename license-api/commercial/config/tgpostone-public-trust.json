@@ -1,0 +1,11 @@
+{
+  "origin": "https://api.tgautopost.eu.cc",
+  "kid": "tgpo-70d1c2ac77d4d3895cb8412e",
+  "publicSpki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4TQJctnFhqghNMgOUxD0HDhUQxfRbOauQEtsZnZfwt7LkbfRVBVNax9FPVNY5zoW1DiN7n_dOXyygdpOYuSZpQ",
+  "rateLimitNamespace": "701238412",
+  "rateLimitNamespaceStatus": "proposed-unverified",
+  "nativeLoginEnabled": false,
+  "ownedTextEnabled": false,
+  "ownedMediaEnabled": false,
+  "activationEnabled": false
+}
