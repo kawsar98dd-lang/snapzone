@@ -1,0 +1,62 @@
+name: Commercial Workers - approved disabled bootstrap
+on:
+  push:
+    branches: ['deployment/v11-commercial-workers']
+permissions:
+  contents: read
+concurrency:
+  group: commercial-worker-bootstrap
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/deployment/v11-commercial-workers'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: commercial-workers
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify commercial regression tests
+        run: node --test license-api/commercial/test/*.test.mjs
+      - name: Install pinned Wrangler without cloud credentials
+        run: npm install --prefix "$RUNNER_TEMP/nap-wrangler" --no-audit --no-fund --save-exact wrangler@4.169.1
+      - name: Verify migrated D1 and absent Worker names, generate disabled configs
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          COMMERCIAL_D1_ID: ${{ vars.COMMERCIAL_D1_ID }}
+          COMMERCIAL_ADMIN_AUD: ${{ secrets.COMMERCIAL_ADMIN_AUD }}
+          COMMERCIAL_ADMIN_EMAIL: ${{ secrets.COMMERCIAL_ADMIN_EMAIL }}
+        run: node license-api/commercial/scripts/prepare-worker-bootstrap.mjs prepare
+      - name: Dry-run both disabled Worker bundles before any deployment
+        working-directory: license-api/commercial
+        run: |
+          set -euo pipefail
+          for role in admin customer; do
+            "$RUNNER_TEMP/nap-wrangler/node_modules/.bin/wrangler" deploy --dry-run --config "wrangler.$role.bootstrap.private.json" --outdir "$RUNNER_TEMP/nap-dry-$role"
+          done
+      - name: First deploy only, both disabled, no routes
+        working-directory: license-api/commercial
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          COMMERCIAL_D1_ID: ${{ vars.COMMERCIAL_D1_ID }}
+          COMMERCIAL_ADMIN_AUD: ${{ secrets.COMMERCIAL_ADMIN_AUD }}
+          COMMERCIAL_ADMIN_EMAIL: ${{ secrets.COMMERCIAL_ADMIN_EMAIL }}
+          CI: 'true'
+        run: |
+          set -euo pipefail
+          # Refresh live checks immediately before first deployment.
+          rm -f wrangler.admin.bootstrap.private.json wrangler.customer.bootstrap.private.json
+          node scripts/prepare-worker-bootstrap.mjs prepare
+          for role in admin customer; do
+            "$RUNNER_TEMP/nap-wrangler/node_modules/.bin/wrangler" deploy --config "wrangler.$role.bootstrap.private.json"
+          done
+          node scripts/prepare-worker-bootstrap.mjs after
+      - name: Remove generated private configuration
+        if: always()
+        run: rm -f license-api/commercial/wrangler.admin.bootstrap.private.json license-api/commercial/wrangler.customer.bootstrap.private.json

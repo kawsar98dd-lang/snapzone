@@ -42,3 +42,7 @@ android-public-review.json
 
 # Local migration-only generated config
 wrangler.migration-only.private.json
+
+# Generated first-deploy private configs
+wrangler.admin.bootstrap.private.json
+wrangler.customer.bootstrap.private.json
