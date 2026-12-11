@@ -18,12 +18,12 @@ import java.util.Base64
 
 /** Only the separate candidate package can enter this flow. Production endpoint and
  * public trust root are reviewed release constants, never entered by a customer.
- * Owner-provided public trust metadata reviewed; activation remains locked until live signer acceptance. */
+ * Owner-provided public trust metadata reviewed; live signer acceptance completed; isolated candidate enrollment enabled. */
 internal object CommercialCandidateConfig {
     private const val ORIGIN="https://api.tgautopost.eu.cc"
     private const val KID="tgpo-70d1c2ac77d4d3895cb8412e"
     private const val SPKI="MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4TQJctnFhqghNMgOUxD0HDhUQxfRbOauQEtsZnZfwt7LkbfRVBVNax9FPVNY5zoW1DiN7n_dOXyygdpOYuSZpQ"
-    private const val COMMERCIAL_ACTIVATION_ENABLED=false
+    private const val COMMERCIAL_ACTIVATION_ENABLED=true
     // Release gates: product's own registered Telegram application credentials;
     // never prompt customers for API credentials. No sample or borrowed pair.
     private const val NATIVE_LOGIN_ENABLED=false
@@ -204,7 +204,7 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
     DisposableEffect(Unit){onDispose{code=""}}
     Text(tr("লাইসেন্স ও অ্যাক্টিভেশন","License & activation"),style=MaterialTheme.typography.headlineMedium)
     if(!CustomerLicenseOwner.configured){
-        Text(tr("এই customer build এখনো provision করা হয়নি। কোনো activation বা Telegram login চালু নয়।","This customer build is not provisioned. Activation and Telegram login are locked."),color=MaterialTheme.colorScheme.error)
+        Text(tr("এই customer build এখনো provision করা হয়নি। কোনো activation বা Telegram login চালু নয়।","This build is not an eligible signed customer candidate. Activation and Telegram login are locked."),color=MaterialTheme.colorScheme.error)
         return
     }
     if(working)LinearProgressIndicator(Modifier.fillMaxWidth())

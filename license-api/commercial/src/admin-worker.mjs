@@ -1,6 +1,5 @@
-// Directly Access-protected Worker only. No static-assets router; proof-only outbound service binding; no
+// Directly Access-protected Worker only. No static-assets router, service binding,
 // public customer routes, dev identity override, or header-based authentication.
-import {ADMIN_PROOF_PATH,verifyRuntimeViaBinding,ownerProofFailure} from './runtime-proof.mjs';
 import {createCustomer,changeCustomer,listCustomers} from "./admin-core.mjs";
 import {createActivationGrant} from "./activation.mjs";
 import {dashboardHtml,dashboardCss,dashboardJs} from "./admin-dashboard.mjs";
@@ -82,11 +81,6 @@ async function auditList(db,customer){
 export default {
   async fetch(request,env,ctx){
     const url=new URL(request.url);
-    if(env.ADMIN_ENABLED==="false"&&url.pathname===ADMIN_PROOF_PATH&&request.method==="GET"&&!url.search){
-      // Reuse exactly the existing Access audience + owner identity checks.
-      if(url.origin!==env.ADMIN_ORIGIN||!await authenticated(ctx,env))return error(403,"ACCESS_DENIED");
-      try{return reply(200,await verifyRuntimeViaBinding(env));}catch(e){return reply(503,{error:"RUNTIME_PROOF_FAILED",stage:ownerProofFailure(e)});}
-    }
     if(!configured(env))return error(503,"ADMIN_UNAVAILABLE");
     if(url.origin!==env.ADMIN_ORIGIN)return error(403,"ACCESS_DENIED");
     if(!await authenticated(ctx,env))return error(403,"ACCESS_DENIED");

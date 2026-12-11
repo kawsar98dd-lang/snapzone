@@ -2,12 +2,14 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {metadata,validatePublicTrust,prepareRuntimeCandidate} from '../scripts/prepare-runtime-candidate.mjs';
-test('owner public trust fingerprint matches P-256 and Android remains locked',()=>{
+test('owner public trust fingerprint matches P-256; isolated candidate enrollment enabled, Telegram gates locked',()=>{
  assert.equal(validatePublicTrust(),true);
  for(const patch of [{kid:'tgpo-'+'0'.repeat(24)},{publicSpki:'abc'},{activationEnabled:true},{nativeLoginEnabled:true}])assert.throws(()=>validatePublicTrust({...metadata,...patch}));
  const kt=readFileSync(new URL('../../../android/app/src/main/java/com/nativeautoposter/pro/nativeengine/CommercialActivationPanel.kt',import.meta.url),'utf8');
  for(const [key,value] of Object.entries({ORIGIN:metadata.origin,KID:metadata.kid,SPKI:metadata.publicSpki}))assert.ok(kt.includes('private const val '+key+'="'+value+'"'));
- for(const flag of ['COMMERCIAL_ACTIVATION_ENABLED','NATIVE_LOGIN_ENABLED','OWNED_TEXT_ENABLED','OWNED_MEDIA_ENABLED'])assert.ok(kt.includes('private const val '+flag+'=false'));
+ assert.equal(metadata.candidateActivationEnabled,true);
+ assert.ok(kt.includes('private const val COMMERCIAL_ACTIVATION_ENABLED=true'));
+ for(const flag of ['NATIVE_LOGIN_ENABLED','OWNED_TEXT_ENABLED','OWNED_MEDIA_ENABLED'])assert.ok(kt.includes('private const val '+flag+'=false'));
  assert.ok(kt.includes('if(!COMMERCIAL_ACTIVATION_ENABLED||!isCandidate(context)'));
 });
 test('runtime plan keeps disabled origins, permanent D1, required secrets and bounded rate limit',async()=>{

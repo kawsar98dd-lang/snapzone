@@ -1,7 +1,6 @@
 // Separate direct HTTPS Worker, same commercial D1; never exposes admin endpoints.
 // Disabled unless explicitly configured. Cloudflare rate limiting is approximate;
 // atomic grant and nonce receipts remain authoritative.
-import {PROOF_PATH,answerRuntimeProof,authenticatedProofFailure} from './runtime-proof.mjs';
 import {redeemActivation} from "./activation.mjs";
 import {recoverBinding} from "./device-recovery.mjs";
 import {issueLease,encode64} from "./lease-issuer.mjs";
@@ -46,7 +45,8 @@ async function signer(env){
   const kid=env.LEASE_KEY_ID,encoded=env.LEASE_SIGNER_PKCS8_B64URL;
   if(typeof kid!=="string"||!/^[A-Za-z0-9_-]{1,32}$/.test(kid)||
      typeof encoded!=="string"||encoded.length>1024||!/^[A-Za-z0-9_-]+$/.test(encoded))throw Error("CONFIG");
-  const bytes=Uint8Array.from(atob(encoded.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
+  const standard=encoded.replace(/-/g,"+").replace(/_/g,"/");
+  const bytes=Uint8Array.from(atob(standard+"=".repeat((4-standard.length%4)%4)),c=>c.charCodeAt(0));
   try{
     if(encode64(bytes)!==encoded)throw Error("CONFIG");
     const key=await crypto.subtle.importKey("pkcs8",bytes,{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
@@ -56,10 +56,6 @@ async function signer(env){
 export default {
   async fetch(request,env){
     const url=new URL(request.url);
-    if(env.CUSTOMER_ENABLED==="false"&&url.pathname===PROOF_PATH&&request.method==="POST"&&!url.search){
-      if(url.origin!==env.CUSTOMER_ORIGIN||request.headers.has("Origin")||request.headers.has("Cookie"))return reject(403,"REQUEST_DENIED");
-      try{return reply(200,await answerRuntimeProof(env,await readBody(request)));}catch(e){const reason=authenticatedProofFailure(e);return reason?reject(503,reason):reject(403,"PROOF_DENIED");}
-    }
     if(!configured(env))return reject(503,"CUSTOMER_UNAVAILABLE");
     if(url.origin!==env.CUSTOMER_ORIGIN)return reject(403,"REQUEST_DENIED");
     const path=url.pathname;

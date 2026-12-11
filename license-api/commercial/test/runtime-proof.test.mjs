@@ -8,13 +8,21 @@ import {encode64} from '../src/lease-issuer.mjs';
 const config=JSON.parse(readFileSync(new URL('../config/tgpostone-public-trust.json',import.meta.url),'utf8'));
 const env={ADMIN_ENABLED:'false',ADMIN_ORIGIN,ADMIN_AUD:'a'.repeat(64),ADMIN_EMAIL:'owner@example.org',ACTIVATION_HMAC_HEX:'a'.repeat(64)};
 const ce={CUSTOMER_ENABLED:'false',CUSTOMER_ORIGIN,LEASE_KEY_ID:KID,ACTIVATION_HMAC_HEX:env.ACTIVATION_HMAC_HEX,CUSTOMER_RATE_LIMIT:{limit:async()=>({success:true})}};
-test('proof trust pins equal owner metadata; disabled endpoints remain disabled; unauthorized admin denied',async()=>{
+test('retired proof endpoints cannot be used; owner-only authentication remains enforced',async()=>{
  assert.equal(KID,config.kid);assert.equal(SPKI,config.publicSpki);
- assert.equal((await admin.fetch(new Request(ADMIN_ORIGIN),env,{})).status,503);
- assert.equal((await customer.fetch(new Request(CUSTOMER_ORIGIN),ce)).status,503);
+ const owner={access:{aud:env.ADMIN_AUD,getIdentity:async()=>({email:env.ADMIN_EMAIL})}};
+ const neverDb={prepare(){throw Error('NO_DATABASE_ACCESS_ALLOWED');}};
+ const activeAdmin={...env,ADMIN_ENABLED:'true',COMMERCIAL_DB:neverDb};
+ const activeCustomer={...ce,CUSTOMER_ENABLED:'true',COMMERCIAL_DB:neverDb};
+ assert.equal((await admin.fetch(new Request(ADMIN_ORIGIN+ADMIN_PROOF_PATH),env,owner)).status,503);
  for(const ctx of [{},{access:{aud:'b'.repeat(64),getIdentity:async()=>({email:env.ADMIN_EMAIL})}},{access:{aud:env.ADMIN_AUD,getIdentity:async()=>({email:'other@example.org'})}}]){
-  assert.equal((await admin.fetch(new Request(ADMIN_ORIGIN+ADMIN_PROOF_PATH),env,ctx)).status,403);
+  assert.equal((await admin.fetch(new Request(ADMIN_ORIGIN+'/admin/v1/session'),activeAdmin,ctx)).status,403);
  }
+ const session=await admin.fetch(new Request(ADMIN_ORIGIN+'/admin/v1/session'),activeAdmin,owner);
+ assert.equal(session.status,200);assert.deepEqual(await session.json(),{authenticated:true});
+ assert.equal((await admin.fetch(new Request(ADMIN_ORIGIN+ADMIN_PROOF_PATH),activeAdmin,owner)).status,404);
+ assert.equal((await customer.fetch(new Request(CUSTOMER_ORIGIN+PROOF_PATH,{method:'POST'}),activeCustomer)).status,404);
+ assert.equal((await customer.fetch(new Request(CUSTOMER_ORIGIN+PROOF_PATH,{method:'POST'}),ce)).status,503);
 });
 test('owner-only proof generates a fixed domain-separated MAC; wrong HMAC, expiry and invalid signature fail closed',async()=>{
  let captured;
@@ -64,26 +72,18 @@ test('owner receives bounded diagnostic codes, arbitrary remote error text is ne
  await assert.rejects(verifyRuntimeFromAdmin(env,async()=>{throw Error('secret detail');},()=>1000),{message:'CUSTOMER_FETCH_FAILED'});
  await assert.rejects(verifyRuntimeFromAdmin({...env,ACTIVATION_HMAC_HEX:'bad'},async()=>{throw Error('must not fetch');},()=>1000),{message:'ADMIN_HMAC_FAILED'});
 });
-test('customer route keeps unauthenticated requests generic; authenticated bad signer receives only fixed diagnostic',async()=>{
- let captured;
- await assert.rejects(verifyRuntimeFromAdmin(env,async(url,o)=>{captured=o.body;return new Response(null,{status:403});},()=>Math.floor(Date.now()/1000)));
- const req=body=>new Request(CUSTOMER_ORIGIN+PROOF_PATH,{method:'POST',headers:{'Content-Type':'application/json'},body});
- const e={...ce,LEASE_SIGNER_PKCS8_B64URL:'invalid'};
- const bad=await customer.fetch(req(JSON.stringify({...JSON.parse(captured),mac:encode64(new Uint8Array(32))})),e);
- assert.equal(bad.status,403);assert.deepEqual(await bad.json(),{error:'PROOF_DENIED'});
- const good=await customer.fetch(req(captured),e);assert.equal(good.status,503);assert.deepEqual(await good.json(),{error:'SIGNER_IMPORT_FAILED'});
-});
 
-test('owner proof uses only the internal service binding, fails closed if missing, and never forwards browser credentials',async()=>{
+test('historical proof helper still rejects unauthenticated proof and produces only bounded diagnostic codes',async()=>{
+ let captured;
+ await assert.rejects(verifyRuntimeFromAdmin(env,async(url,o)=>{captured=JSON.parse(o.body);return new Response(null,{status:403});},()=>1000));
+ const e={...ce,LEASE_SIGNER_PKCS8_B64URL:'invalid'};
+ await assert.rejects(answerRuntimeProof(e,{...captured,mac:encode64(new Uint8Array(32))},()=>1000),{message:'PROOF'});
+ await assert.rejects(answerRuntimeProof(e,captured,()=>1000),{message:'SIGNER_IMPORT_FAILED'});
+});
+test('retired internal transport cannot trigger outbound fetch even with owner credentials',async()=>{
  const ctx={access:{aud:env.ADMIN_AUD,getIdentity:async()=>({email:env.ADMIN_EMAIL})}};
- const req=()=>new Request(ADMIN_ORIGIN+ADMIN_PROOF_PATH,{headers:{Cookie:'browser-session','CF-Access-Jwt-Assertion':'private'}});
- const missing=await admin.fetch(req(),env,ctx);assert.equal(missing.status,503);assert.equal((await missing.json()).stage,'SERVICE_BINDING_MISSING');
  let calls=0;
- const bound={...env,CUSTOMER_PROOF_SERVICE:{async fetch(request){
-  calls++;assert.equal(request.url,CUSTOMER_ORIGIN+PROOF_PATH);assert.equal(request.method,'POST');assert.equal(request.redirect,'manual');assert.equal(request.headers.has('Cookie'),false);assert.equal(request.headers.has('CF-Access-Jwt-Assertion'),false);
-  assert.deepEqual(Object.keys(await request.json()).sort(),['mac','nonce','timestamp']);
-  return Response.json({error:'PROOF_DENIED'},{status:403});
- }}};
- const denied=await admin.fetch(req(),bound,{});assert.equal(denied.status,403);assert.equal(calls,0);
- const result=await admin.fetch(req(),bound,ctx);assert.equal(result.status,503);assert.equal((await result.json()).stage,'CUSTOMER_PROOF_DENIED');assert.equal(calls,1);
+ const bound={...env,ADMIN_ENABLED:'true',COMMERCIAL_DB:{},CUSTOMER_PROOF_SERVICE:{async fetch(){calls++;throw Error('UNEXPECTED');}}};
+ const result=await admin.fetch(new Request(ADMIN_ORIGIN+ADMIN_PROOF_PATH),bound,ctx);
+ assert.equal(result.status,404);assert.equal(calls,0);
 });
