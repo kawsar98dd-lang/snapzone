@@ -180,7 +180,10 @@ private class CommercialNativeSession(
             val w=Watch(chatId,at);watch=w
             try{
                 check(permitted())
-                val staged=if(media==null)null else withContext(Dispatchers.IO){OwnerMediaStage.prepare(context,scope.slot,record.attempt,media,text)}
+                val staged=if(media==null)null else withContext(Dispatchers.IO){
+                    val ioContext=currentCoroutineContext()
+                    OwnerMediaStage.prepare(context,scope.slot,record.attempt,media,text){ioContext.ensureActive()}
+                }
                 check(permitted())
                 check(CommercialContentRules.permits(freshOwnership(account,chatId),account,chatId,op))
                 check(permitted()&&CommercialContentRules.valid(text,op,at,System.currentTimeMillis()/1000L))
@@ -430,10 +433,11 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     // Ephemeral user selection made before starting a native connection.
     var media by remember{mutableStateOf<OwnerMediaInput?>(null)}
     val choosePhoto=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
-        media=uri?.takeIf{it.scheme=="content"}?.let{OwnerMediaInput(it,OwnerMediaKind.PHOTO)}
+        // Cancelling a picker must not discard a previously selected file.
+        if(uri?.scheme=="content")media=OwnerMediaInput(uri,OwnerMediaKind.PHOTO)
     }
     val chooseVideo=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
-        media=uri?.takeIf{it.scheme=="content"}?.let{OwnerMediaInput(it,OwnerMediaKind.VIDEO)}
+        if(uri?.scheme=="content")media=OwnerMediaInput(uri,OwnerMediaKind.VIDEO)
     }
     var expanded by remember{mutableStateOf(false)}
     var input by remember(state.stage,session,CustomerLicenseOwner.isForeground){mutableStateOf("")}
@@ -452,12 +456,21 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     if(session==null){
         if(CommercialCandidateConfig.ownedMediaEnabled(context)){
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                OutlinedButton(enabled=enabled,onClick={choosePhoto.launch("image/*")}){Text(tr("ছবি বাছাই","Choose photo"))}
-                OutlinedButton(enabled=enabled,onClick={chooseVideo.launch("video/mp4")}){Text(tr("ভিডিও বাছাই","Choose video"))}
+                OutlinedButton(enabled=enabled,onClick={choosePhoto.launch("image/*")},modifier=Modifier.weight(1f)){Text(tr("ছবি বাছাই","Choose photo"))}
+                OutlinedButton(enabled=enabled,onClick={chooseVideo.launch("video/mp4")},modifier=Modifier.weight(1f)){Text(tr("ভিডিও বাছাই","Choose video"))}
             }
-            if(media!=null){
-                Text(tr("মিডিয়া বাছাই হয়েছে","Media selected")+" · "+media?.kind?.name)
-                OutlinedButton(onClick={media=null}){Text(tr("সরান","Clear"))}
+            Text(tr("JPEG/PNG সর্বোচ্চ ১০ MiB · MP4 (H.264) সর্বোচ্চ ৫০ MiB / ১০ মিনিট।","JPEG/PNG up to 10 MiB · MP4 (H.264) up to 50 MiB / 10 minutes."),style=MaterialTheme.typography.bodySmall)
+            Text(tr("ফাইল সরাসরি Telegram-এ যাবে। আলাদা হোস্টিং নেই।","Files go directly to Telegram. No separate hosting."),style=MaterialTheme.typography.bodySmall)
+            media?.let{picked->
+                OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp)){
+                    Row(Modifier.padding(12.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                        Column(Modifier.weight(1f)){
+                            Text(if(picked.kind==OwnerMediaKind.PHOTO)tr("ছবি নির্বাচিত","Photo selected")else tr("ভিডিও নির্বাচিত","Video selected"),style=MaterialTheme.typography.titleSmall)
+                            Text(tr("পাঠানোর আগে ফাইল যাচাই হবে","File checked before sending"),style=MaterialTheme.typography.bodySmall)
+                        }
+                        TextButton(enabled=enabled,onClick={media=null}){Text(tr("সরান","Clear"))}
+                    }
+                }
             }
         }
         // Default only the first allocated slot when no explicit selection was made.
