@@ -29,6 +29,9 @@ internal object OwnerSchedulePlanner {
             .mapNotNull{uniqueEpoch(it.atTime(localTime),zone)}
             .firstOrNull{OwnerPostRules.validSchedule(it,now)}
     }.getOrNull()
+    /** Format one explicit next occurrence, never a recurring schedule. */
+    fun nextDate(time:String,weekday:DayOfWeek?,now:Long,zone:ZoneId):String? =
+        next(time,weekday,now,zone)?.let{display(it,zone)}
     /** Local one-time suggestion only; never creates a job or sends anything.
      * Round upward to a full minute, then recheck uniqueness and allowed horizon. */
     fun suggestedOnce(now:Long,minutes:Int,zone:ZoneId):String? = runCatching{

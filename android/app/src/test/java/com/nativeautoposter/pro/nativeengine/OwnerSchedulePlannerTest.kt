@@ -19,6 +19,12 @@ class OwnerSchedulePlannerTest {
         assertEquals("2026-12-11 09:00",OwnerSchedulePlanner.display(at,dhaka))
         assertNull(OwnerSchedulePlanner.next("20:03",DayOfWeek.THURSDAY,now,dhaka))
     }
+    @Test fun nextDateIsOneOccurrenceOnly(){
+        assertEquals("2026-12-11 20:01",OwnerSchedulePlanner.nextDate("20:01",null,now,dhaka))
+        assertEquals("2026-12-11 09:00",OwnerSchedulePlanner.nextDate("09:00",DayOfWeek.FRIDAY,now,dhaka))
+        assertNull(OwnerSchedulePlanner.nextDate("20:03",DayOfWeek.THURSDAY,now,dhaka))
+        assertNull(OwnerSchedulePlanner.nextDate("25:00",null,now,dhaka))
+    }
     @Test fun invalidDatesAndAmbiguousTimesRejected() {
         val ny=ZoneId.of("America/New_York")
         assertNull(OwnerSchedulePlanner.parseOnce("2026-03-08 02:30",ny))

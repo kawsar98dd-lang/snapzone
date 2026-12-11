@@ -732,7 +732,11 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     var receiptsExpanded by remember(session){mutableStateOf(false)}
     var forwardMode by remember(session){mutableStateOf(false)}
     var forwardChoice by remember(session,session.forwardRows){mutableStateOf<ForwardChoice?>(null)}
-    var forwardConfirm by remember(session,forwardChoice,session.destination,enabled,session.operationBusy){mutableStateOf(false)}
+    var forwardOnce by remember(session){mutableStateOf(false)}
+    var forwardDate by remember(session){mutableStateOf("")}
+    val forwardAt=if(!forwardOnce)0 else OwnerSchedulePlanner.parseOnce(forwardDate,java.time.ZoneId.systemDefault())
+        ?.takeIf{OwnerPostRules.validSchedule(it,System.currentTimeMillis()/1000L)}?.toInt()
+    var forwardConfirm by remember(session,forwardChoice,session.destination,enabled,session.operationBusy,forwardOnce,forwardDate,forwardAt,forwardMode){mutableStateOf(false)}
     val available=enabled&&!session.operationBusy
     val permission=session.destination
     val selectedTitle=permission?.let{p->session.channelRows.firstOrNull{it.id==p.chatId}?.title}
@@ -843,18 +847,23 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         Text(tr("মূল উৎস বজায় থাকবে। Telegram অনুমতি না দিলে ফরোয়ার্ড হবে না।","Original attribution is retained. Telegram must allow forwarding."),style=MaterialTheme.typography.bodySmall)
         if(!CommercialCandidateConfig.ownedForwardEnabled(context))Text(tr("ফরোয়ার্ড এখন পরীক্ষাধীন; প্রেরণ বন্ধ।","Forwarding is in acceptance; sending is locked."),style=MaterialTheme.typography.bodySmall)
         val picked=forwardChoice
-        // Initial acceptance only: one immediate forward. Once and recurrence are separate gates.
-        val canForward=picked!=null&&permission!=null&&CommercialForwardRules.valid(picked,permission.chatId,0,System.currentTimeMillis()/1000L)&&
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            FilterChip(selected=!forwardOnce,onClick={forwardOnce=false},enabled=available,label={Text(tr("এখন","Now"))})
+            FilterChip(selected=forwardOnce,onClick={forwardOnce=true},enabled=available,label={Text(tr("একবার","Once"))})
+        }
+        if(forwardOnce)CommercialOnceDateInput(bn,forwardDate,{forwardDate=it},available)
+        val canForward=picked!=null&&permission!=null&&forwardAt!=null&&CommercialForwardRules.valid(picked,permission.chatId,forwardAt,System.currentTimeMillis()/1000L)&&
             CommercialCandidateConfig.ownedForwardEnabled(context)&&available&&OwnerPostRules.canStart(record)&&
-            CustomerLicenseOwner.permitsOperation(session.scope,CommercialForwardRules.operation(picked.kind,0))
+            CommercialContentRules.permits(permission,permission.accountId,permission.chatId,CommercialForwardRules.operation(picked.kind,forwardAt))&&
+            CustomerLicenseOwner.permitsOperation(session.scope,CommercialForwardRules.operation(picked.kind,forwardAt))
         Button(enabled=canForward,onClick={forwardConfirm=true},modifier=Modifier.fillMaxWidth()){
             Text(tr("ফরোয়ার্ড পর্যালোচনা","Review forward"))
         }
-        if(forwardConfirm&&canForward&&picked!=null&&permission!=null)AlertDialog(
+        if(forwardConfirm&&canForward&&picked!=null&&permission!=null&&forwardAt!=null)AlertDialog(
             onDismissRequest={forwardConfirm=false},
             title={Text(tr("একটি পোস্ট ফরোয়ার্ড করবেন?","Forward one post?"))},
-            text={Text(tr("উৎস: ","Source: ")+session.forwardSourceTitle+" · "+picked.messageId+"\n"+tr("গন্তব্য: ","Destination: ")+(selectedTitle?:permission.chatId.toString())+" · "+permission.chatId)},
-            confirmButton={TextButton(onClick={forwardConfirm=false;session.postContent(permission.chatId,"",0,null,true,picked)}){Text(tr("নিশ্চিত","Confirm"))}},
+            text={Text(tr("উৎস: ","Source: ")+session.forwardSourceTitle+" · "+picked.messageId+"\n"+tr("গন্তব্য: ","Destination: ")+(selectedTitle?:permission.chatId.toString())+" · "+permission.chatId+"\n"+(if(forwardAt==0)tr("এখন","Now")else OwnerSchedulePlanner.display(forwardAt.toLong(),java.time.ZoneId.systemDefault())))},
+            confirmButton={TextButton(onClick={forwardConfirm=false;session.postContent(permission.chatId,"",forwardAt,null,true,picked)}){Text(tr("নিশ্চিত","Confirm"))}},
             dismissButton={TextButton(onClick={forwardConfirm=false}){Text(tr("বাতিল","Cancel"))}}
         )
     }
@@ -869,20 +878,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
             FilterChip(selected=!once,onClick={once=false},enabled=available,label={Text(tr("এখন","Now"))})
             FilterChip(selected=once,onClick={once=true},enabled=available,label={Text(tr("একবার","Once"))})
         }
-        if(once){
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                listOf(15 to tr("১৫ মিনিট পরে","In 15 min"),60 to tr("১ ঘণ্টা পরে","In 1 hour")).forEach{(minutes,label)->
-                    OutlinedButton(enabled=available,onClick={
-                        OwnerSchedulePlanner.suggestedOnce(System.currentTimeMillis()/1000L,minutes,java.time.ZoneId.systemDefault())?.let{date=it}
-                    },modifier=Modifier.weight(1f)){Text(label)}
-                }
-            }
-            OutlinedTextField(date,{date=it.take(16)},label={Text("YYYY-MM-DD HH:mm")},singleLine=true,enabled=available,modifier=Modifier.fillMaxWidth(),
-                isError=date.isNotBlank()&&parsed==null)
-            Text(tr("ফোনের সময় অঞ্চল: ","Phone time zone: ")+java.time.ZoneId.systemDefault().id,style=MaterialTheme.typography.bodySmall)
-            Text(tr("এখন থেকে ৫ মিনিট থেকে ৭ দিনের মধ্যে সময় বাছুন।","Choose a time 5 minutes to 7 days from now."),style=MaterialTheme.typography.bodySmall)
-            if(parsed!=null)Text(tr("নির্বাচিত সময়: ","Selected time: ")+OwnerSchedulePlanner.display(parsed.toLong(),java.time.ZoneId.systemDefault()),color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.bodyMedium)
-        }
+        if(once)CommercialOnceDateInput(bn,date,{date=it},available)
         if(!releaseEnabled)Text(tr("চ্যানেল যাচাই ও পোস্ট প্রস্তুতি মাত্র; এই build-এ প্রেরণ বন্ধ।","Channel verification and preparation only; sending is locked in this build."),style=MaterialTheme.typography.bodySmall)
         val op=when(media?.kind){
             null->CommercialTextRules.operation(parsed?:0)
@@ -977,5 +973,50 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
             text={Text(tr("এটি বর্তমান composer-এর খসড়া প্রতিস্থাপন করবে। পুরোনো শিডিউল অক্ষত থাকবে; নতুন সময় ও অনুমোদন ছাড়া কিছু পাঠানো হবে না।","This replaces the composer draft. The original schedule stays unchanged; nothing sends without a new time and confirmation."))},
             confirmButton={TextButton(enabled=enabled,onClick={applyDraft(draft);session.clearDuplicateDraft()}){Text(tr("ড্রাফট ব্যবহার","Use draft"))}},
             dismissButton={TextButton(onClick={session.clearDuplicateDraft()}){Text(tr("বাতিল","Cancel"))}})
+    }
+}
+
+/** A local calendar helper, not a repeat job or a background sender. */
+@Composable private fun CommercialOnceDateInput(bn:Boolean,date:String,setDate:(String)->Unit,enabled:Boolean){
+    val tr:(String,String)->String={b,e->if(bn)b else e}
+    val zone=java.time.ZoneId.systemDefault()
+    var planner by remember{mutableStateOf(false)}
+    var weekly by remember{mutableStateOf(false)}
+    var day by remember{mutableStateOf(java.time.DayOfWeek.MONDAY)}
+    var time by remember{mutableStateOf("")}
+    var menu by remember{mutableStateOf(false)}
+    var invalid by remember{mutableStateOf(false)}
+    val days=listOf(tr("সোমবার","Mon"),tr("মঙ্গলবার","Tue"),tr("বুধবার","Wed"),tr("বৃহস্পতিবার","Thu"),tr("শুক্রবার","Fri"),tr("শনিবার","Sat"),tr("রবিবার","Sun"))
+    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        listOf(15 to tr("১৫ মিনিট পরে","In 15 min"),60 to tr("১ ঘণ্টা পরে","In 1 hour")).forEach{(minutes,label)->
+            OutlinedButton(enabled=enabled,onClick={OwnerSchedulePlanner.suggestedOnce(System.currentTimeMillis()/1000L,minutes,zone)?.let(setDate)},modifier=Modifier.weight(1f)){Text(label)}
+        }
+    }
+    OutlinedTextField(date,{setDate(it.take(16))},label={Text("YYYY-MM-DD HH:mm")},singleLine=true,enabled=enabled,modifier=Modifier.fillMaxWidth(),
+        isError=date.isNotBlank()&&OwnerSchedulePlanner.parseOnce(date,zone)?.let{OwnerPostRules.validSchedule(it,System.currentTimeMillis()/1000L)}!=true)
+    Text(tr("সময় অঞ্চল: ","Time zone: ")+zone.id+" · "+tr("৫ মিনিট থেকে ৭ দিন","5 minutes to 7 days"),style=MaterialTheme.typography.bodySmall)
+    TextButton(enabled=enabled,onClick={planner=!planner}){Text(if(planner)tr("ক্যালেন্ডার বন্ধ","Close planner")else tr("Daily / Weekly সময় বাছাই","Daily / Weekly date helper"))}
+    if(planner){
+        OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp)){
+            Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Text(tr("শুধু পরবর্তী একটি তারিখ। স্বয়ংক্রিয় পুনরাবৃত্তি নয়। Telegram-এর নিজস্ব Repeat-এর জন্য Premium প্রয়োজন।","Select one next date only. No automatic repeat. Native Telegram repeat requires Premium."),style=MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    FilterChip(selected=!weekly,onClick={weekly=false;invalid=false},enabled=enabled,label={Text(tr("দৈনিক সময়","Daily time"))})
+                    FilterChip(selected=weekly,onClick={weekly=true;invalid=false},enabled=enabled,label={Text(tr("সাপ্তাহিক সময়","Weekly time"))})
+                }
+                if(weekly)Box{
+                    OutlinedButton(enabled=enabled,onClick={menu=true},modifier=Modifier.fillMaxWidth()){Text(days[day.value-1])}
+                    DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
+                        java.time.DayOfWeek.values().forEach{d->DropdownMenuItem(text={Text(days[d.value-1])},onClick={day=d;menu=false;invalid=false})}
+                    }
+                }
+                OutlinedTextField(time,{time=it.take(5);invalid=false},label={Text("HH:mm")},singleLine=true,enabled=enabled,isError=invalid,modifier=Modifier.fillMaxWidth())
+                if(invalid)Text(tr("৭ দিনের মধ্যে বৈধ সময় পাওয়া যায়নি।","No valid date within seven days."),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+                Button(enabled=enabled,onClick={
+                    val next=OwnerSchedulePlanner.nextDate(time,if(weekly)day else null,System.currentTimeMillis()/1000L,zone)
+                    if(next==null)invalid=true else{setDate(next);invalid=false;planner=false}
+                },modifier=Modifier.fillMaxWidth()){Text(tr("পরবর্তী একটি তারিখ ব্যবহার করুন","Use next single date"))}
+            }
+        }
     }
 }
