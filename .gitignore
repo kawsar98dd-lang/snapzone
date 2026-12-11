@@ -39,3 +39,6 @@ backup-????????T??????Z-*/
 wrangler.admin.disabled.json
 wrangler.customer.disabled.json
 android-public-review.json
+
+# Local migration-only generated config
+wrangler.migration-only.private.json

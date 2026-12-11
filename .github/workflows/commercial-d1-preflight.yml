@@ -1,0 +1,30 @@
+name: Commercial D1 - read-only preflight
+on:
+  push:
+    branches: ['deployment/v11-commercial-preflight']
+permissions:
+  contents: read
+concurrency:
+  group: commercial-d1-preflight
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/deployment/v11-commercial-preflight'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: commercial-preflight
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify local commercial regressions
+        run: node --test license-api/commercial/test/*.test.mjs
+      - name: Confirm live D1 identity and initial schema (no writes)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          COMMERCIAL_D1_ID: ${{ vars.COMMERCIAL_D1_ID }}
+        run: node license-api/commercial/scripts/permanent-d1-preflight.mjs
