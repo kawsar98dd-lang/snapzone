@@ -42,6 +42,54 @@ jobs:
         env:
           JAVA_TOOL_OPTIONS: '-Didea.max.intellisense.filesize=32768 -Didea.max.content.load.filesize=32768'
         run: gradle -PnativeTdlib=true :app:lintCustomerCandidate :app:lintDebug :app:lintRelease --no-daemon
+      - name: Resolve UTP dependencies before emulator boot (bounded transient retry)
+        id: utp
+        working-directory: android
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Resolve actual artifacts (not just the dependency report).
+          # Use the same official repos and versions. No fallback mirrors.
+          for attempt in 1 2 3; do
+            if gradle -PnativeTdlib=true :app:prepareNativeInstrumentationDependencies --no-daemon > utp-preflight.log 2>&1; then
+              cat utp-preflight.log
+              exit 0
+            fi
+            cat utp-preflight.log
+            if ! grep -Eq 'Received status code (429|502|503|504)' utp-preflight.log || [ "$attempt" = 3 ]; then exit 1; fi
+            sleep $((attempt * 60))
+          done
+          exit 1
+      - name: Enable KVM
+        id: kvm
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 4096 && cd android && gradle -PnativeTdlib=true :app:connectedDebugAndroidTest --no-daemon
+      - name: Preserve 4KB instrumentation evidence
+        run: |
+          mkdir -p android/app/build/reports/security/device-4kb
+          if [ -d android/app/build/outputs/androidTest-results ]; then cp -a android/app/build/outputs/androidTest-results/. android/app/build/reports/security/device-4kb/; fi
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis_ps16k
+          disable-animations: true
+          script: test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 16384 && cd android && gradle -PnativeTdlib=true :app:connectedDebugAndroidTest --no-daemon
+      - name: Android runtime dependency inventory and OSV scan
+        run: |
+          cd android
+          gradle -PnativeTdlib=true :app:nativeDependencyInventory --no-daemon
+          cd ..
+          python3 scripts/audit_maven_runtime.py android/app/build/reports/security/maven-runtime.tsv android/app/build/reports/security/maven-osv.json
       - name: Verify exact-source unsigned candidate, ABI and alignment
         shell: bash
         run: |
@@ -73,6 +121,7 @@ jobs:
           name: tgpostone-customer-build-evidence
           path: |
             android/app/build/reports/
+            android/app/build/outputs/androidTest-results/
             android/app/generated/tdlib/PROVENANCE.txt
             android/app/generated/tdlib/SHA256SUMS.txt
           if-no-files-found: warn
