@@ -52,7 +52,9 @@ import android.content.Context
     )
     val tr: (String,String)->String = { b,e -> if(bn)b else e }
     // Activity applies temporary owner-pilot capture exception; production policy unchanged.
-    SideEffect { if(pilot || customer) setSecure(true) }
+    // Customer capture is intentionally permitted on every foreground screen.
+    // The activity also enforces this policy if another screen requests security.
+    SideEffect { if(customer) setSecure(false) else if(pilot) setSecure(true) }
     LaunchedEffect(pilot,customer) { if(!pilot && !customer) { withFrameNanos {}; withFrameNanos {}; setSecure(false) } }
     MaterialTheme(colorScheme=colors) {
         Surface(Modifier.fillMaxSize(),color=colors.background) {

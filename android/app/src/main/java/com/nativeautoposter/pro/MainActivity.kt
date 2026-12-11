@@ -30,7 +30,7 @@ class MainActivity:ComponentActivity(){
     private val debugBuild: Boolean
         get() = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     private val captureAll: Boolean
-        get() = ClientRules.allowAllScreenshots(debugBuild, packageName, BuildConfig.OWNER_LIVE_PILOT)
+        get() = ClientRules.allowAllScreenshots(debugBuild, packageName, BuildConfig.OWNER_LIVE_PILOT, BuildConfig.COMMERCIAL_CANDIDATE)
 
     private fun secureWindow(secure:Boolean){
         if(secure && !captureAll) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)

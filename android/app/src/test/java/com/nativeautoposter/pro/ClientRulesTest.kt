@@ -13,6 +13,19 @@ class ClientRulesTest {
             assertFalse(ClientRules.allowAllScreenshots(false,packageName))
         }
     }
+    @Test fun commercialCaptureIsPersistentAndRestrictedToExactCustomerVariant() {
+        val customer="com.nativeautoposter.pro.customer"
+        assertTrue(ClientRules.allowAllScreenshots(false,customer,false,true))
+        assertTrue(ClientRules.allowAllScreenshots(false,customer,true,true))
+        assertFalse(ClientRules.allowAllScreenshots(false,customer,false,false))
+        assertFalse(ClientRules.allowAllScreenshots(true,customer,false,true))
+        for(pkg in listOf("com.nativeautoposter.pro","com.nativeautoposter.pro.staging","com.nativeautoposter.pro.dev","com.nativeautoposter.pro.customer.fake","")) {
+            assertFalse(ClientRules.allowAllScreenshots(false,pkg,false,true))
+            assertFalse(ClientRules.allowAllScreenshots(true,pkg,false,true))
+        }
+        // The generic secure requests still fail closed; activity overrides only the reviewed variant.
+        assertTrue(ClientRules.secureScreen(false,false,true,"Accounts",true,true))
+    }
     @Test fun screenshotPolicy() {
         assertFalse(ClientRules.secureScreen(true,true,false,"Home",false,false))
         assertFalse(ClientRules.secureScreen(true,true,true,"Home",false,false))

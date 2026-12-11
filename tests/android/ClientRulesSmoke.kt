@@ -31,6 +31,15 @@ fun main() {
         check(!ClientRules.allowAllScreenshots(false,"com.nativeautoposter.pro.review"))
         for(p in listOf("com.nativeautoposter.pro","com.nativeautoposter.pro.dev","com.nativeautoposter.pro.staging","com.nativeautoposter.pro.review.fake"))check(!ClientRules.allowAllScreenshots(true,p))
     }
+    test("persistent customer foreground screenshot policy") {
+        val pkg="com.nativeautoposter.pro.customer"
+        check(ClientRules.allowAllScreenshots(false,pkg,false,true))
+        check(!ClientRules.allowAllScreenshots(false,pkg,false,false))
+        check(!ClientRules.allowAllScreenshots(true,pkg,false,true))
+        for(other in listOf("com.nativeautoposter.pro","com.nativeautoposter.pro.staging","com.nativeautoposter.pro.dev","com.nativeautoposter.pro.customer.fake","")) {
+            check(!ClientRules.allowAllScreenshots(false,other,false,true))
+        }
+    }
     test("review switch off") {check(ClientRules.secureScreen(true,false,false,"Home",false,false))}
     test("input and pending operation protected") {for(e in listOf(false,true))for(p in listOf("Home","Diagnostics")){check(ClientRules.secureScreen(true,true,e,p,true,false));check(ClientRules.secureScreen(true,true,e,p,false,true))}}
     test("safe error codes only") {check(ClientRules.safeFailure("AUTH_EXPIRED")=="AUTH_EXPIRED");check(ClientRules.safeFailure("SECRET_UNKNOWN")=="API_ERROR");check(ClientRules.safeFailure("https://secret.test")=="API_ERROR")}

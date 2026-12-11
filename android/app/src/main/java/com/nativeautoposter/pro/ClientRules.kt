@@ -8,12 +8,15 @@ import java.time.format.ResolverStyle
 import java.util.UUID
 
 internal object ClientRules {
-    // Temporary owner troubleshooting exception. Never grant this to customer/release/staging.
-    fun allowAllScreenshots(debug:Boolean, packageName:String, ownerLivePilot:Boolean=false):Boolean =
+    // Owner-requested persistent foreground capture policy for the exact customer variant.
+    // No timer, preference, lease or screen-specific condition can re-enable FLAG_SECURE there.
+    // Existing review/pilot exceptions and unrelated release/staging policy remain unchanged.
+    fun allowAllScreenshots(debug:Boolean, packageName:String, ownerLivePilot:Boolean=false, commercialCandidate:Boolean=false):Boolean =
         (debug && packageName=="com.nativeautoposter.pro.review") ||
-            (!debug && ownerLivePilot && packageName=="com.nativeautoposter.pro.pilot")
+            (!debug && ownerLivePilot && packageName=="com.nativeautoposter.pro.pilot") ||
+            (!debug && commercialCandidate && packageName=="com.nativeautoposter.pro.customer")
 
-    // Fail closed for all non-debug builds, sensitive pages, input and active operations.
+    // Screen security requests for other variants; MainActivity applies the explicit capture policy above.
     fun secureScreen(debug:Boolean, review:Boolean, enrolled:Boolean, page:String, inputPresent:Boolean, busy:Boolean):Boolean {
         if(!debug || !review || busy || inputPresent) return true
         return if(enrolled) page !in setOf("Home","Analytics","Health","Diagnostics","More","Settings") else page !in setOf("Home","Diagnostics","Settings")
