@@ -21,6 +21,13 @@ class OwnerPostHistoryTest {
         assertTrue(runCatching{OwnerPostHistory.decode(OwnerPostHistory.encode(listOf(item),42),43)}.isFailure)
         assertTrue(runCatching{OwnerPostHistory.encode(listOf(item,item),42)}.isFailure)
     }
+    @Test fun interruptedArchiveAllowsOnlyIdenticalDuplicate() {
+        val item=receipt()
+        assertEquals(listOf(item),OwnerPostHistory.mergeCurrent(item,listOf(item),42))
+        assertTrue(runCatching{OwnerPostHistory.mergeCurrent(item.copy(state=OwnerPostState.IN_FLIGHT),listOf(item),42)}.isFailure)
+        assertTrue(runCatching{OwnerPostHistory.mergeCurrent(null,listOf(item),42)}.isFailure)
+        assertTrue(runCatching{OwnerPostHistory.mergeCurrent(item,emptyList(),43)}.isFailure)
+    }
     @Test fun localRejectionIsNotTelegramFailureOrUnknown() {
         val attempt=receipt(state=OwnerPostState.IN_FLIGHT)
         val rejected=OwnerPostRules.finish(attempt,attempt.attempt,42,-100,OwnerPostState.NOT_DISPATCHED,0)

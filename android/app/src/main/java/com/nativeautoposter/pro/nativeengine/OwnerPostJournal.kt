@@ -67,10 +67,7 @@ internal class OwnerPostJournal(context:Context,slot:UUID) {
     fun history(account:Long):List<OwnerPostRecord> = synchronized(lock) {
         val current=last(account)
         val archived=readHistoryLocked(account)
-        if(current==null) {
-            check(archived.isEmpty()) { "STORAGE" }
-            archived
-        } else (listOf(current)+archived.filterNot{it.attempt==current.attempt}).take(OwnerPostHistory.LIMIT)
+        OwnerPostHistory.mergeCurrent(current,archived,account)
     }
     fun begin(account:Long,chat:Long,scheduledAt:Int=0):OwnerPostRecord=synchronized(lock){
         val previous=last(account)

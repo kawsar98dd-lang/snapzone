@@ -18,6 +18,15 @@ internal object OwnerPostHistory {
         require(existing==null || existing==previous)
         return (listOf(previous)+records.filterNot{it.attempt==previous.attempt}).take(LIMIT)
     }
+    /** A duplicate after interrupted archive is valid only if both copies agree. */
+    fun mergeCurrent(current:OwnerPostRecord?,archived:List<OwnerPostRecord>,account:Long):List<OwnerPostRecord> {
+        validate(archived,account)
+        if(current==null){require(archived.isEmpty());return emptyList()}
+        require(current.accountId==account)
+        val duplicate=archived.firstOrNull{it.attempt==current.attempt}
+        require(duplicate==null||duplicate==current)
+        return (listOf(current)+archived.filterNot{it.attempt==current.attempt}).take(LIMIT)
+    }
     fun encode(records:List<OwnerPostRecord>,account:Long):ByteArray {
         validate(records,account)
         val out=ByteBuffer.allocate(8+records.size*OwnerPostRules.BYTES).putInt(0x4e415048).putInt(records.size)

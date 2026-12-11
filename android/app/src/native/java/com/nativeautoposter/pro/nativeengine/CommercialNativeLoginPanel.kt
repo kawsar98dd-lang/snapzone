@@ -52,8 +52,11 @@ private class CommercialNativeSession(
         if(!confirmed||attemptStartedThisConnection||expected.state!=OwnerPostState.IN_FLIGHT)return
         perform { account->
             check(expected.accountId==account&&ready(account))
-            lastRecord=withContext(NonCancellable+Dispatchers.IO){journal.acknowledgeUncertain(expected,account,true)}
-            history=withContext(Dispatchers.IO){journal.history(account)}
+            history=emptyList()
+            val reviewed=withContext(NonCancellable+Dispatchers.IO){journal.acknowledgeUncertain(expected,account,true)}
+            val rows=withContext(Dispatchers.IO){journal.history(account)}
+            check(ready(account)&&rows.firstOrNull()==reviewed)
+            lastRecord=reviewed;history=rows
             operationNotice="REVIEWED_UNCERTAIN"
         }
     }
@@ -95,10 +98,14 @@ private class CommercialNativeSession(
         operationBusy=true;operationNotice=""
         trackIo {
             try{block(account)}
-            catch(e:CancellationException){throw e}
-            catch(_:Exception){operationNotice="UNCONFIRMED";destination=null}
+            catch(_:TimeoutCancellationException){invalidateReceiptView()}
+            catch(e:CancellationException){invalidateReceiptView();throw e}
+            catch(_:Exception){invalidateReceiptView()}
             finally{operationBusy=false}
         }
+    }
+    private fun invalidateReceiptView(){
+        operationNotice="UNCONFIRMED";destination=null;lastRecord=null;history=emptyList()
     }
     /** Explicit local chat search only. No public search, membership enumeration or join. */
     fun findChannels(query:String){
@@ -143,7 +150,7 @@ private class CommercialNativeSession(
             check(ready(account));lastRecord=last;destination=result
         }
     }
-    /** Single user-confirmed text, no media, no repeat, no automatic retry.
+    /** Single user-confirmed text or local media, no repeat, no automatic retry.
      * No dispatch before durable marker, fresh provider ownership and current lease.
      * Remains hard-locked until actual native and physical acceptance. */
     fun postContent(chatId:Long,text:String,at:Int,media:OwnerMediaInput?,confirmed:Boolean){
@@ -159,6 +166,7 @@ private class CommercialNativeSession(
             check(permitted()&&chatId in listedIds)
             check(CommercialContentRules.permits(checkNotNull(destination),account,chatId,op))
             attemptStartedThisConnection=true
+            history=emptyList()
             val record=withContext(NonCancellable+Dispatchers.IO){journal.begin(account,chatId,at)}
             lastRecord=record
             var invoked=false
@@ -504,7 +512,6 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     var text by remember(session){mutableStateOf("")}
     var once by remember(session){mutableStateOf(false)}
     var date by remember(session){mutableStateOf("")}
-    var confirmation by remember(session){mutableStateOf(false)}
     val available=enabled&&!session.operationBusy
     val permission=session.destination
     val opBase=when(media?.kind){null->CommercialOperation.TEXT;OwnerMediaKind.PHOTO->CommercialOperation.PHOTO;OwnerMediaKind.VIDEO->CommercialOperation.VIDEO}
@@ -513,6 +520,8 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     val parsed=if(!once)0 else OwnerSchedulePlanner.parseOnce(date,java.time.ZoneId.systemDefault())
         ?.takeIf{OwnerPostRules.validSchedule(it,System.currentTimeMillis()/1000L)}?.toInt()
     val record=session.lastRecord
+    // Invalidate confirmation if any displayed input, permission, or foreground gate changes.
+    var confirmation by remember(session,permission,parsed,text,media,available,releaseEnabled,record){mutableStateOf(false)}
     HorizontalDivider()
     Text(tr("নিজের চ্যানেল যাচাই","Verify an owned channel"),style=MaterialTheme.typography.titleLarge)
     OutlinedTextField(query,{query=it.take(80)},label={Text(tr("পরিচিত চ্যানেলের নাম","Known channel name"))},singleLine=true,enabled=available,modifier=Modifier.fillMaxWidth())
@@ -561,7 +570,8 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         Button(enabled=available&&releaseEnabled&&parsed!=null&&CommercialContentRules.valid(text,op,parsed,System.currentTimeMillis()/1000L)&&
             record?.state!=OwnerPostState.IN_FLIGHT&&CustomerLicenseOwner.permitsOperation(session.scope,op),
             onClick={confirmation=true},modifier=Modifier.fillMaxWidth()){Text(tr("একটি পোস্ট নিশ্চিত করুন","Confirm one post"))}
-        if(confirmation&&permission!=null&&parsed!=null)AlertDialog(
+        if(confirmation&&available&&releaseEnabled&&permission!=null&&parsed!=null&&
+            record?.state!=OwnerPostState.IN_FLIGHT&&CustomerLicenseOwner.permitsOperation(session.scope,op))AlertDialog(
             onDismissRequest={confirmation=false},
             title={Text(tr("একটি পোস্ট পাঠাবেন?","Send one post?"))},
             text={Text(tr("চ্যানেল: ","Channel: ")+permission.chatId+"\n"+(media?.kind?.name?:"TEXT")+"\n"+(if(parsed==0)tr("এখন","Now") else OwnerSchedulePlanner.display(parsed.toLong(),java.time.ZoneId.systemDefault()))+"\n"+text)},
@@ -571,5 +581,8 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
             dismissButton={TextButton(onClick={confirmation=false}){Text(tr("বাতিল","Cancel"))}}
         )
     }
-    if(session.operationNotice.isNotEmpty())Text(session.operationNotice,style=MaterialTheme.typography.bodySmall)
+    if(session.operationNotice=="UNCONFIRMED")Text(tr(
+        "ফল নিশ্চিত নয়। রেকর্ড পুনরায় পড়ুন এবং Telegram-এ যাচাই করুন; একই পোস্ট আবার পাঠাবেন না।",
+        "Result unconfirmed. Reload receipts and check Telegram; do not resend the same post."),color=MaterialTheme.colorScheme.error)
+    else if(session.operationNotice.isNotEmpty())Text(session.operationNotice,style=MaterialTheme.typography.bodySmall)
 }

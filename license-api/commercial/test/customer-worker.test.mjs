@@ -1,3 +1,4 @@
+import {bindD1TestArgs} from "./sqlite-bindings.mjs";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
@@ -16,8 +17,8 @@ async function fixture(t){
   for(const name of ["0001_control_plane.sql","0002_lease_issuance.sql","0003_activation_grants.sql","0004_admin_commands.sql"])
     sql.exec(readFileSync(new URL("../migrations/"+name,import.meta.url),"utf8"));
   const db={prepare(q){return{bind(...args){return{
-    async first(){return sql.prepare(q).get(...args)??null},
-    async all(){return {results:sql.prepare(q).all(...args)}}
+    async first(){return sql.prepare(q).get(...bindD1TestArgs(q,args))??null},
+    async all(){return {results:sql.prepare(q).all(...bindD1TestArgs(q,args))}}
   }}}}};
   const pair=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},false,["sign","verify"]);
   const issuer=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);

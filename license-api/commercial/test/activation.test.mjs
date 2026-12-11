@@ -1,3 +1,4 @@
+import {bindD1TestArgs} from "./sqlite-bindings.mjs";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
@@ -12,7 +13,7 @@ async function fixture(t) {
   sql.exec("PRAGMA foreign_keys=ON");
   for(const name of ["0001_control_plane.sql","0002_lease_issuance.sql","0003_activation_grants.sql"])
     sql.exec(readFileSync(new URL("../migrations/"+name,import.meta.url),"utf8"));
-  const db={prepare(query){return{bind(...args){return{async first(){return sql.prepare(query).get(...args)??null}}}}}};
+  const db={prepare(query){return{bind(...args){return{async first(){return sql.prepare(query).get(...bindD1TestArgs(query,args))??null}}}}}};
   const customer=randomUUID(),license=randomUUID();
   sql.prepare("INSERT INTO commercial_customers VALUES(?,?,?,?)").run(customer,"fixture","active",now-100);
   sql.prepare("INSERT INTO commercial_licenses VALUES(?,?,?,?,?,?,?,?)").run(customer,license,10,7,"active",1,now-100,now+3600);
