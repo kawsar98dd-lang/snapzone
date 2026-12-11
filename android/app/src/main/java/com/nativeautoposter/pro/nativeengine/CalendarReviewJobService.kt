@@ -24,20 +24,28 @@ internal object CalendarReviewJobs{
     const val JOB_ID=0x485952
     const val CHANNEL="calendar_review"
     private const val PREFS="calendar_review_v1"
-    internal fun scheduler(c:Context)=c.getSystemService(JobScheduler::class.java)
-    internal fun manager(c:Context)=c.getSystemService(NotificationManager::class.java)
+    internal fun scheduler(c:Context)=checkNotNull(c.getSystemService(JobScheduler::class.java))
+    internal fun manager(c:Context)=checkNotNull(c.getSystemService(NotificationManager::class.java))
     fun canNotify(c:Context):Boolean =
         (Build.VERSION.SDK_INT<33||c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)&&
-        manager(c).areNotificationsEnabled()
+        manager(c).areNotificationsEnabled()&&
+        manager(c).getNotificationChannel(CHANNEL)?.importance!=NotificationManager.IMPORTANCE_NONE
     internal fun token(draft:HybridDraft)=draft.plan.id.toString()+":"+draft.plan.revision
     private fun extras(draft:HybridDraft,bn:Boolean)=PersistableBundle().apply{
         val p=draft.plan
         putString("customer",p.scope.customer.toString());putString("license",p.scope.license.toString());putString("slot",p.scope.slot.toString())
         putLong("account",p.accountId);putString("token",token(draft));putBoolean("bn",bn)
     }
+    fun isArmed(c:Context,draft:HybridDraft):Boolean=runCatching{current(c,token(draft))}.getOrDefault(false)
+    fun hasOtherPlan(c:Context,draft:HybridDraft):Boolean=runCatching{
+        val pending=scheduler(c).getPendingJob(JOB_ID)
+        pending!=null&&!current(c,token(draft))
+    }.getOrDefault(true)
     fun arm(c:Context,draft:HybridDraft,bn:Boolean):Boolean = runCatching{
         check(CommercialCandidateConfig.isCandidate(c)&&canNotify(c)&&draft.state==HybridDraftState.DRAFT&&draft.plan.startAt>1L)
         check(HybridSchedulerRules.nextCalendarDate(draft.plan,System.currentTimeMillis()/1000L)!=null)
+        if(current(c,token(draft)))return@runCatching true
+        check(!hasOtherPlan(c,draft)){"ANOTHER_PLAN"}
         val info=JobInfo.Builder(JOB_ID,ComponentName(c,CalendarReviewJobService::class.java))
             .setExtras(extras(draft,bn)).setPeriodic(3600000L).setPersisted(true).build()
         scheduler(c).schedule(info)==JobScheduler.RESULT_SUCCESS
@@ -48,7 +56,12 @@ internal object CalendarReviewJobs{
     internal fun current(c:Context,token:String)=scheduler(c).getPendingJob(JOB_ID)?.extras?.getString("token")==token
     internal fun read(c:Context,e:PersistableBundle):HybridDraft?{
         val scope=AccountScope(UUID.fromString(checkNotNull(e.getString("customer"))),UUID.fromString(checkNotNull(e.getString("license"))),UUID.fromString(checkNotNull(e.getString("slot"))))
-        val d=HybridDraftStore(c,scope,e.getLong("account")).load()?:return null
+        val account=e.getLong("account")
+        // Local reminder is not live authorization; nevertheless reject a removed
+        // or closing slot. Never reopen a session or renew a license here.
+        val registry=EncryptedRegistryStore(c,scope.customer,scope.license).load()
+        if(!CalendarReviewRules.matchesSlot(registry,scope,account))return null
+        val d=HybridDraftStore(c,scope,account).load()?:return null
         return d.takeIf{token(it)==e.getString("token")&&it.state==HybridDraftState.DRAFT&&it.plan.startAt>1L}
     }
     internal fun last(c:Context,token:String):Long{
@@ -84,14 +97,18 @@ class CalendarReviewJobService:JobService(){
                 val token=checkNotNull(params.extras.getString("token"))
                 val draft=withContext(Dispatchers.IO){CalendarReviewJobs.read(this@CalendarReviewJobService,params.extras)}
                 val now=System.currentTimeMillis()/1000L
-                if(draft==null||now>=draft.plan.endAt||!CalendarReviewJobs.canNotify(this@CalendarReviewJobService))stop=true
+                if(draft==null||HybridSchedulerRules.nextCalendarDate(draft.plan,now)==null||!CalendarReviewJobs.canNotify(this@CalendarReviewJobService))stop=true
                 else{
                     val at=withContext(Dispatchers.IO){
-                        val due=CalendarReviewRules.due(draft,now,CalendarReviewJobs.last(this@CalendarReviewJobService,token))
-                        if(due!=null&&CalendarReviewJobs.mark(this@CalendarReviewJobService,token,due))due else null
+                        val refreshed=CalendarReviewJobs.read(this@CalendarReviewJobService,params.extras)
+                        if(refreshed!=draft)null else CalendarReviewRules.due(draft,System.currentTimeMillis()/1000L,CalendarReviewJobs.last(this@CalendarReviewJobService,token))
                     }
                     if(at!=null&&active===params&&CalendarReviewJobs.current(this@CalendarReviewJobService,token)){
-                        CalendarReviewJobs.notifyReview(this@CalendarReviewJobService,params.extras.getBoolean("bn"))
+                        // Start the durable mark only after checking that this job
+                        // has not been replaced or cancelled. No post is dispatched.
+                        val recorded=withContext(Dispatchers.IO){CalendarReviewJobs.mark(this@CalendarReviewJobService,token,at)}
+                        if(recorded&&active===params&&CalendarReviewJobs.current(this@CalendarReviewJobService,token))
+                            CalendarReviewJobs.notifyReview(this@CalendarReviewJobService,params.extras.getBoolean("bn"))
                     }
                 }
             }catch(e:CancellationException){throw e}

@@ -27,6 +27,15 @@ class CalendarReviewRulesTest{
         assertEquals(d,HybridDraftCodec.decode(scope,42,bytes))
         assertEquals(1L,HybridDraftCodec.decode(scope,42,bytes.copyOf(bytes.size-8)).plan.startAt)
     }
+    @Test fun remindersRejectRemovedClosingAndMismatchedSlots(){
+        val slot=AccountSlot(scope,SlotPhase.VERIFIED,42)
+        val registry=RegistryState(slots=listOf(slot))
+        assertTrue(CalendarReviewRules.matchesSlot(registry,scope,42))
+        assertFalse(CalendarReviewRules.matchesSlot(registry,scope,43))
+        assertFalse(CalendarReviewRules.matchesSlot(registry,scope.copy(slot=UUID.randomUUID()),42))
+        assertFalse(CalendarReviewRules.matchesSlot(RegistryState(),scope,42))
+        assertFalse(CalendarReviewRules.matchesSlot(registry.copy(slots=listOf(slot.copy(phase=SlotPhase.CLOSING))),scope,42))
+    }
     @Test fun explicitGroupAuthorizationAndSingleTextOnly(){
         val p=LiveDestinationPermission(-100,42,DestinationAssessment(DestinationPermissionState.AVAILABLE,ContentPermissions(text=true)))
         assertTrue(GroupSinglePostRules.permits(p,42,-100,true,CommercialOperation.TEXT))

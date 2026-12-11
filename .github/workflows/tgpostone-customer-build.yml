@@ -36,7 +36,7 @@ jobs:
           gradle-version: '8.10.2'
       - name: Native customer and debug build and unit tests
         working-directory: android
-        run: gradle -PnativeTdlib=true :app:assembleCustomerCandidate :app:assembleDebug :app:testDebugUnitTest :app:testCustomerCandidateUnitTest --no-daemon
+        run: gradle -PnativeTdlib=true :app:assembleCustomerCandidate :app:assembleDebug :app:testDebugUnitTest :app:testCustomerCandidateUnitTest :app:assembleDebugAndroidTest --no-daemon
       - name: Android lint
         working-directory: android
         env:

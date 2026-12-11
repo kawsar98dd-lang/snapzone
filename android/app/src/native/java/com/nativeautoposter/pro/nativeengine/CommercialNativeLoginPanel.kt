@@ -1169,10 +1169,17 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
                             if(android.os.Build.VERSION.SDK_INT>=33&&!CalendarReviewJobs.canNotify(context)){
                                 requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                             }else{
-                                reminderMessage=if(CalendarReviewJobs.arm(context,draft,bn))tr("রিমাইন্ডার চালু","Reminder enabled")else tr("চালু হয়নি; অনুমতি বা মেয়াদ দেখুন।","Not enabled; check permission or dates.")
+                                reminderMessage=when{
+                                    CalendarReviewJobs.hasOtherPlan(context,draft)->tr("অন্য পরিকল্পনার রিমাইন্ডার চালু আছে। আগে সেটি বন্ধ করুন।","Another plan has reminders. Disable that plan first.")
+                                    CalendarReviewJobs.arm(context,draft,bn)->tr("রিমাইন্ডার চালু","Reminder enabled")
+                                    else->tr("চালু হয়নি; অনুমতি বা মেয়াদ দেখুন।","Not enabled; check permission or dates.")
+                                }
                             }
                         },modifier=Modifier.fillMaxWidth()){Text(tr("এই পরিকল্পনার রিমাইন্ডার চালু","Enable reminders for this plan"))}
-                        TextButton(enabled=enabled,onClick={CalendarReviewJobs.cancelMatching(context,draft);reminderMessage=tr("রিমাইন্ডার বন্ধ","Reminder off")}){
+                        TextButton(enabled=enabled,onClick={
+                            CalendarReviewJobs.cancelMatching(context,draft)
+                            reminderMessage=if(CalendarReviewJobs.isArmed(context,draft))tr("বন্ধ নিশ্চিত নয়","Disable not confirmed")else tr("এই পরিকল্পনার রিমাইন্ডার বন্ধ","Reminders off for this plan")
+                        }){
                             Text(tr("রিমাইন্ডার বন্ধ করুন","Disable reminders"))
                         }
                         if(reminderMessage.isNotEmpty())Text(reminderMessage,style=MaterialTheme.typography.bodySmall)
@@ -1202,8 +1209,10 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         val prior=draft?.plan
         val zone=java.time.ZoneId.systemDefault()
         var weekly by remember{mutableStateOf(prior?.cadence==HybridCadence.WEEKLY)}
-        var date by remember{mutableStateOf("")}
-        var end by remember{mutableStateOf(prior?.let{OwnerSchedulePlanner.display(it.endAt,zone)}?:"")}
+        var date by remember{mutableStateOf(prior?.takeIf{draft?.state!=HybridDraftState.CANCELLED}?.let{
+            HybridSchedulerRules.nextCalendarDate(it,System.currentTimeMillis()/1000L)?.let{at->OwnerSchedulePlanner.display(at,zone)}
+        }?:"")}
+        var end by remember{mutableStateOf(prior?.takeIf{draft?.state!=HybridDraftState.CANCELLED}?.let{OwnerSchedulePlanner.display(it.endAt,zone)}?:"")}
         val now=System.currentTimeMillis()/1000L
         val at=OwnerSchedulePlanner.parseOnce(date,zone)
         val until=OwnerSchedulePlanner.parseOnce(end,zone)
