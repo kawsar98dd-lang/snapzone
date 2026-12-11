@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.SystemClock
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -202,7 +204,14 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
     val working=CustomerLicenseOwner.busy
     var code by remember(CustomerLicenseOwner.isForeground){mutableStateOf("")}
     DisposableEffect(Unit){onDispose{code=""}}
-    Text(tr("লাইসেন্স ও অ্যাক্টিভেশন","License & activation"),style=MaterialTheme.typography.headlineMedium)
+    Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer,contentColor=MaterialTheme.colorScheme.onPrimaryContainer)){
+        Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text(tr("গ্রাহক ওয়ার্কস্পেস","CUSTOMER WORKSPACE"),style=MaterialTheme.typography.labelMedium)
+            Text(tr("লাইসেন্স ও অ্যাক্টিভেশন","License & activation"),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+            Text(tr("আপনার অনুমোদিত প্যাকেজ এই ফোনে নিরাপদে যুক্ত করুন।","Connect your authorized package securely to this phone."),style=MaterialTheme.typography.bodyMedium)
+            Text(tr("লাইভ লাইসেন্স পরীক্ষা • পরীক্ষামূলক বিল্ড","Live license acceptance · candidate build"),style=MaterialTheme.typography.labelSmall)
+        }
+    }
     if(!CustomerLicenseOwner.configured){
         Text(tr("এই customer build এখনো provision করা হয়নি। কোনো activation বা Telegram login চালু নয়।","This build is not an eligible signed customer candidate. Activation and Telegram login are locked."),color=MaterialTheme.colorScheme.error)
         return
@@ -211,12 +220,12 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
     when(state?.phase){
         EnrollmentPhase.NEW->{
             Text(tr("অ্যাডমিন থেকে পাওয়া একবার ব্যবহারযোগ্য Activation Key দিন।","Enter the one-time activation key from the administrator."))
-            OutlinedTextField(value=code,onValueChange={code=it.take(50)},label={Text("Activation Key")},
-                singleLine=true,enabled=!working,visualTransformation=PasswordVisualTransformation(),
+            OutlinedTextField(value=code,onValueChange={code=it.take(50)},label={Text(tr("অ্যাক্টিভেশন কী","Activation key"))},
+                singleLine=true,enabled=!working,shape=RoundedCornerShape(14.dp),visualTransformation=PasswordVisualTransformation(),
                 keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),modifier=Modifier.fillMaxWidth())
             Button(enabled=!working&&CommercialDeviceProof.validCode(code.trim()),onClick={
                 val value=code.trim();code="";CustomerLicenseOwner.activate(value)
-            },modifier=Modifier.fillMaxWidth()){Text(tr("অ্যাক্টিভেশন যাচাই করুন","Verify activation"))}
+            },modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(14.dp)){Text(tr("অ্যাক্টিভেশন যাচাই করুন","Verify activation"))}
         }
         EnrollmentPhase.PENDING->{
             Text(tr("আগের অ্যাক্টিভেশনের ফল অনিশ্চিত। একই ফোনের key দিয়ে বিদ্যমান সংযোগ উদ্ধারের চেষ্টা করুন। নতুন key তৈরি হবে না।","Previous activation is unconfirmed. Try recovering the existing binding using this phone's key. No new key is created."),color=MaterialTheme.colorScheme.error)
@@ -265,5 +274,10 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
     }
     HorizontalDivider()
     if(state?.phase==EnrollmentPhase.BOUND) CommercialNativeLoginPanel(bn)
-    Text(tr("Customer posting ও schedule এখনো বন্ধ। Native login-এর release provisioning ও verification প্রয়োজন।","Customer posting and scheduling remain locked. Native login requires release provisioning and verification."),style=MaterialTheme.typography.bodySmall)
+    OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp)){
+        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+            Text(tr("বর্তমান বিল্ডের সীমা","Current build limits"),style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
+            Text(tr("লাইসেন্স যাচাই করা যাবে। Telegram login, posting ও scheduling এখনও বন্ধ; বাস্তব যাচাইয়ের পরে চালু হবে।","License enrollment is available. Telegram login, posting and scheduling are locked until live acceptance."),style=MaterialTheme.typography.bodySmall)
+        }
+    }
 }

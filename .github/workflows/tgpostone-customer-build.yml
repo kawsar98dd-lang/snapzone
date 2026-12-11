@@ -1,0 +1,78 @@
+name: TGPostOne Customer Candidate Build
+on:
+  push:
+    branches: ['verification/v11-tgpostone-customer-branding']
+permissions:
+  contents: read
+concurrency:
+  group: tgpostone-customer-branding
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Commercial regression
+        run: node --test license-api/commercial/test/*.test.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;28.2.13676358 cmake;3.22.1'
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+      - run: sudo apt-get update && sudo apt-get install -y gperf php-cli ninja-build perl
+      - run: bash scripts/build_tdlib_android.sh
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Native customer and debug build and unit tests
+        working-directory: android
+        run: gradle -PnativeTdlib=true :app:assembleCustomerCandidate :app:assembleDebug :app:testDebugUnitTest :app:testCustomerCandidateUnitTest --no-daemon
+      - name: Android lint
+        working-directory: android
+        env:
+          JAVA_TOOL_OPTIONS: '-Didea.max.intellisense.filesize=32768 -Didea.max.content.load.filesize=32768'
+        run: gradle -PnativeTdlib=true :app:lintCustomerCandidate :app:lintDebug :app:lintRelease --no-daemon
+      - name: Verify exact-source unsigned candidate, ABI and alignment
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          shopt -s nullglob
+          apks=(android/app/build/outputs/apk/customerCandidate/*-unsigned.apk)
+          test "${#apks[@]}" = 1
+          mkdir -p customer-signing-input
+          apk="${apks[0]}"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > customer-signing-input/badging.txt
+          grep -F "package: name='com.nativeautoposter.pro.customer'" customer-signing-input/badging.txt
+          grep -F "application-label:'TGPostOne'" customer-signing-input/badging.txt
+          if grep -q '^application-debuggable' customer-signing-input/badging.txt; then exit 1; fi
+          python3 scripts/verify_tdlib_apk.py "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 "$apk"
+          cp "$apk" customer-signing-input/TGPostOne-customer-unsigned.apk
+          printf '%s\n' "$GITHUB_SHA" > customer-signing-input/source.txt
+          (cd customer-signing-input && sha256sum TGPostOne-customer-unsigned.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tgpostone-customer-unsigned-signing-input
+          path: customer-signing-input/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tgpostone-customer-build-evidence
+          path: |
+            android/app/build/reports/
+            android/app/generated/tdlib/PROVENANCE.txt
+            android/app/generated/tdlib/SHA256SUMS.txt
+          if-no-files-found: warn

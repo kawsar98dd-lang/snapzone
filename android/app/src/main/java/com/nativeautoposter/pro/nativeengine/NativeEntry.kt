@@ -8,6 +8,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.nativeautoposter.pro.R
+import com.nativeautoposter.pro.BuildConfig
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -29,7 +35,21 @@ import android.content.Context
     var bn by remember { mutableStateOf(prefs.getBoolean("bn", true)) }
     var mode by remember { mutableIntStateOf(prefs.getInt("theme_mode",0).coerceIn(0,2)) }
     val dark = mode == 2 || (mode == 0 && isSystemInDarkTheme())
-    val colors = if (dark) darkColorScheme(primary=Color(0xFF9DBBFF),background=Color(0xFF0D1422),surface=Color(0xFF141E2D)) else lightColorScheme(primary=Color(0xFF2857A5),background=Color(0xFFF5F7FB),surface=Color.White)
+    val colors = if (dark) darkColorScheme(
+        primary=Color(0xFF72D9BA),onPrimary=Color(0xFF00382C),
+        primaryContainer=Color(0xFF16493E),onPrimaryContainer=Color(0xFFB2F3DE),
+        secondary=Color(0xFFA7CBBF),background=Color(0xFF10191B),
+        surface=Color(0xFF172426),surfaceVariant=Color(0xFF243435),
+        onSurface=Color(0xFFE5F1ED),onSurfaceVariant=Color(0xFFB8CDC6),
+        outline=Color(0xFF80958E)
+    ) else lightColorScheme(
+        primary=Color(0xFF006B56),onPrimary=Color.White,
+        primaryContainer=Color(0xFFB8F1DF),onPrimaryContainer=Color(0xFF002E23),
+        secondary=Color(0xFF45665B),background=Color(0xFFF3F7F5),
+        surface=Color.White,surfaceVariant=Color(0xFFE0EBE6),
+        onSurface=Color(0xFF152824),onSurfaceVariant=Color(0xFF405952),
+        outline=Color(0xFF71857C)
+    )
     val tr: (String,String)->String = { b,e -> if(bn)b else e }
     // Activity applies temporary owner-pilot capture exception; production policy unchanged.
     SideEffect { if(pilot || customer) setSecure(true) }
@@ -37,14 +57,23 @@ import android.content.Context
     MaterialTheme(colorScheme=colors) {
         Surface(Modifier.fillMaxSize(),color=colors.background) {
             Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                    Text("TGPostOne",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-                    TextButton(onClick={bn=!bn; prefs.edit().putBoolean("bn",bn).apply()}) { Text(if(bn)"EN" else "বাংলা") }
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Image(painterResource(R.drawable.tgpostone_mark),contentDescription=null,modifier=Modifier.size(48.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("TGPostOne",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                        Text(tr("নিরাপদ পোস্টিং ওয়ার্কস্পেস","SECURE POSTING WORKSPACE"),style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
+                    }
+                    OutlinedButton(onClick={bn=!bn; prefs.edit().putBoolean("bn",bn).apply()}) { Text(if(bn)"EN" else "বাংলা") }
                 }
-                Text("V11.2.1",color=colors.primary,style=MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                    listOf(tr("সিস্টেম","System"),tr("লাইট","Light"),tr("ডার্ক","Dark")).forEachIndexed { i,label ->
-                        FilterChip(selected=mode==i,onClick={mode=i; prefs.edit().putInt("theme_mode",i).apply()},label={Text(label)})
+                Text(tr("অ্যাপের সংস্করণ","App version")+" · "+BuildConfig.VERSION_NAME,color=colors.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)
+                OutlinedCard(shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        Text(tr("অ্যাপের থিম","Appearance"),style=MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            listOf(tr("সিস্টেম","System"),tr("লাইট","Light"),tr("ডার্ক","Dark")).forEachIndexed { i,label ->
+                                FilterChip(selected=mode==i,onClick={mode=i; prefs.edit().putInt("theme_mode",i).apply()},label={Text(label)})
+                            }
+                        }
                     }
                 }
                 if(customer) {
