@@ -9,7 +9,7 @@ test('owner public trust fingerprint matches P-256; isolated candidate enrollmen
  for(const [key,value] of Object.entries({ORIGIN:metadata.origin,KID:metadata.kid,SPKI:metadata.publicSpki}))assert.ok(kt.includes('private const val '+key+'="'+value+'"'));
  assert.equal(metadata.candidateActivationEnabled,true);
  assert.ok(kt.includes('private const val COMMERCIAL_ACTIVATION_ENABLED=true'));
- for(const flag of ['OWNED_TEXT_ENABLED','OWNED_MEDIA_ENABLED','OWNED_FORWARD_ENABLED','OWNED_SCHEDULE_CONTROL_ENABLED'])assert.ok(kt.includes('private const val '+flag+'=false'));
+ for(const flag of ['OWNED_TEXT_ENABLED','OWNED_MEDIA_ENABLED','OWNED_FORWARD_ENABLED','OWNED_SCHEDULE_CONTROL_ENABLED','GROUP_SINGLE_TEXT_ENABLED'])assert.ok(kt.includes('private const val '+flag+'=false'));
  assert.ok(kt.includes('if(!isCandidate(context)||!BuildConfig.CUSTOMER_PRIVATE_LOGIN)return null'));
  assert.ok(kt.includes('val id=BuildConfig.CUSTOMER_TELEGRAM_API_ID'));
  assert.ok(kt.includes('val hash=BuildConfig.CUSTOMER_TELEGRAM_API_HASH'));

@@ -72,7 +72,7 @@ private class CommercialNativeSession(
             check(!editing||prior?.chatId==chat)
             val plan=HybridPlan(if(editing)checkNotNull(prior).id else java.util.UUID.randomUUID(),scope,account,chat,
                 if(weekly)HybridCadence.WEEKLY else HybridCadence.DAILY,if(weekly)local.dayOfWeek else null,
-                local.toLocalTime(),zone,if(prior==null)1L else Math.addExact(prior.revision,1L),false,until)
+                local.toLocalTime(),zone,if(prior==null)1L else Math.addExact(prior.revision,1L),false,until,at)
             val draft=when{
                 expected==null->HybridDraftRules.create(plan)
                 editing->HybridDraftRules.edit(expected,expected.plan.revision,plan)
@@ -80,6 +80,7 @@ private class CommercialNativeSession(
             }
             check(ready(account))
             withContext(NonCancellable+Dispatchers.IO){HybridDraftStore(context,scope,account).replace(expected,draft)}
+            expected?.let{CalendarReviewJobs.cancelMatching(context,it)}
             check(ready(account));calendarDraft=draft;calendarLoaded=true
         }
     }
@@ -88,6 +89,7 @@ private class CommercialNativeSession(
         perform { account->
             val next=HybridDraftRules.transition(expected,expected.plan.revision,state)
             withContext(NonCancellable+Dispatchers.IO){HybridDraftStore(context,scope,account).replace(expected,next)}
+            CalendarReviewJobs.cancelMatching(context,expected)
             check(ready(account));calendarDraft=next;calendarLoaded=true
         }
     }
@@ -382,12 +384,16 @@ private class CommercialNativeSession(
     /** Single user-confirmed text or local media, no repeat, no automatic retry.
      * No dispatch before durable marker, fresh provider ownership and current lease.
      * Remains hard-locked until actual native and physical acceptance. */
-    fun postContent(chatId:Long,text:String,at:Int,media:OwnerMediaInput?,confirmed:Boolean,forward:ForwardChoice?=null):Boolean{
+    fun postContent(chatId:Long,text:String,at:Int,media:OwnerMediaInput?,confirmed:Boolean,forward:ForwardChoice?=null,groupConsent:Boolean=false):Boolean{
         if(!confirmed)return false
+        val group=channelRows.firstOrNull{it.id==chatId}?.kind==LiveChatKind.GROUP
+        if(group){
+            if(!groupConsent||media!=null||forward!=null||at!=0||!CommercialCandidateConfig.groupSingleTextEnabled(context))return false
+        }else if(groupConsent)return false
         if(forward!=null){
             if(media!=null||text.isNotEmpty()||!CommercialCandidateConfig.ownedForwardEnabled(context)||
                 forward !in forwardRows||forwardSource!=forward.sourceChat)return false
-        }else if(!(if(media==null)CommercialCandidateConfig.ownedTextEnabled(context) else CommercialCandidateConfig.ownedMediaEnabled(context)))return false
+        }else if(!group&&!(if(media==null)CommercialCandidateConfig.ownedTextEnabled(context) else CommercialCandidateConfig.ownedMediaEnabled(context)))return false
         val op=if(forward!=null)CommercialForwardRules.operation(forward.kind,at) else when(media?.kind){
             null->CommercialTextRules.operation(at)
             OwnerMediaKind.PHOTO->if(at==0)CommercialOperation.PHOTO else CommercialOperation.ONCE_PHOTO
@@ -398,12 +404,14 @@ private class CommercialNativeSession(
         if(!valid())return false
         val account=gate.state.accountId?:return false
         val selected=destination?:return false
+        fun eligible(p:LiveDestinationPermission,identity:Long)=if(group)
+            GroupSinglePostRules.permits(p,identity,chatId,groupConsent,op) else CommercialContentRules.permits(p,identity,chatId,op)
         if(!CustomerLicenseOwner.permitsOperation(scope,op)||chatId !in listedIds||
-            !CommercialContentRules.permits(selected,account,chatId,op)||!OwnerPostRules.canStart(lastRecord))return false
+            !eligible(selected,account)||!OwnerPostRules.canStart(lastRecord))return false
         return perform { account->
             fun permitted()=ready(account)&&CustomerLicenseOwner.permitsOperation(scope,op)
             check(permitted()&&chatId in listedIds)
-            check(CommercialContentRules.permits(checkNotNull(destination),account,chatId,op))
+            check(eligible(checkNotNull(destination),account))
             attemptStartedThisConnection=true
             history=emptyList();scheduledSnapshot=null;duplicateDraft=null
             val record=withContext(NonCancellable+Dispatchers.IO){journal.begin(account,chatId,at)}
@@ -417,7 +425,8 @@ private class CommercialNativeSession(
                     OwnerMediaStage.prepare(context,scope.slot,record.attempt,media,text){ioContext.ensureActive()}
                 }
                 check(permitted())
-                check(CommercialContentRules.permits(freshOwnership(account,chatId),account,chatId,op))
+                val fresh=if(group)inspectGroup(account,chatId)else freshOwnership(account,chatId)
+                check(eligible(fresh,account))
                 if(forward!=null)verifyForward(account,forward,op)
                 if(at>0){
                     val snapshot=readScheduled(account,chatId)
@@ -858,7 +867,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
                 Text(tr("টেক্সট","Text")+": "+if(c.text)tr("অনুমতি আছে","Allowed")else tr("বন্ধ","Denied"))
                 Text(tr("ছবি","Photo")+": "+if(c.photo)tr("অনুমতি আছে","Allowed")else tr("বন্ধ","Denied"))
                 Text(tr("ভিডিও","Video")+": "+if(c.video)tr("অনুমতি আছে","Allowed")else tr("বন্ধ","Denied"))
-                Text(tr("গ্রুপের নিয়মে স্বয়ংক্রিয় পোস্ট অনুমোদিত হতে হবে। এই বিল্ডে গ্রুপে প্রেরণ বন্ধ।","Group rules must allow automated posts. Group sending is locked in this build."),style=MaterialTheme.typography.bodySmall)
+                Text(tr("গ্রুপের নিয়মে পোস্টটি অনুমোদিত হতে হবে। বাস্তব গ্রহণযোগ্যতা পরীক্ষা পর্যন্ত গ্রুপে প্রেরণ বন্ধ।","The group must permit this post. Group sending remains locked until live acceptance."),style=MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -873,6 +882,8 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
             }
         }
     }
+    if(selectedGroup&&permission!=null&&permission.assessment.content.text)
+        CommercialGroupSinglePostPanel(session,bn,permission,selectedTitle.orEmpty(),available)
     CommercialCalendarDraftPanel(session,bn,permission,available)
     fun receiptLabel(state:OwnerPostState)=when(state){
         OwnerPostState.IN_FLIGHT->tr("ফল অনিশ্চিত","Unconfirmed")
@@ -1127,7 +1138,12 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
 @Composable private fun CommercialCalendarDraftPanel(session:CommercialNativeSession,bn:Boolean,permission:LiveDestinationPermission?,enabled:Boolean){
     val tr:(String,String)->String={b,e->if(bn)b else e}
     var open by remember(session){mutableStateOf(false)}
+    val context=LocalContext.current
     val draft=session.calendarDraft
+    var reminderMessage by remember(session,draft){mutableStateOf("")}
+    val requestNotifications=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
+        reminderMessage=if(granted)tr("অনুমতি দেওয়া হয়েছে। আবার চালু করুন চাপুন।","Permission granted. Tap enable again.")else tr("নোটিফিকেশন অনুমতি নেই।","Notification permission denied.")
+    }
     var edit by remember(session,draft,permission?.chatId,enabled){mutableStateOf(false)}
     var pendingState by remember(session,draft,enabled){mutableStateOf<HybridDraftState?>(null)}
     TextButton(enabled=enabled,onClick={open=!open;if(open)session.loadCalendarDraft()}){
@@ -1145,7 +1161,22 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
                     Text(when(draft.state){HybridDraftState.DRAFT->tr("ড্রাফট","Draft");HybridDraftState.PAUSED->tr("স্থগিত","Paused");HybridDraftState.CANCELLED->tr("বাতিল","Cancelled")})
                     Text(tr("গন্তব্য ID: ","Destination ID: ")+p.chatId)
                     Text((if(p.cadence==HybridCadence.DAILY)tr("দৈনিক","Daily")else tr("সাপ্তাহিক","Weekly")+" · "+p.weekday.toString())+" · "+p.time+" · "+p.zone.id,style=MaterialTheme.typography.bodySmall)
+                    if(p.startAt>1L)Text(tr("প্রথম সময়: ","First date: ")+OwnerSchedulePlanner.display(p.startAt,p.zone),style=MaterialTheme.typography.bodySmall)
                     Text(tr("শেষ সময়: ","End: ")+OwnerSchedulePlanner.display(p.endAt,p.zone),style=MaterialTheme.typography.bodySmall)
+                    if(draft.state==HybridDraftState.DRAFT&&p.startAt>1L){
+                        Text(tr("ব্যাকগ্রাউন্ড রিমাইন্ডার · একবারে একটি পরিকল্পনা। Telegram-এ স্বয়ংক্রিয় পোস্ট নয়।","Background review reminders · one plan at a time. No automatic Telegram posting."),style=MaterialTheme.typography.bodySmall)
+                        OutlinedButton(enabled=enabled,onClick={
+                            if(android.os.Build.VERSION.SDK_INT>=33&&!CalendarReviewJobs.canNotify(context)){
+                                requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                            }else{
+                                reminderMessage=if(CalendarReviewJobs.arm(context,draft,bn))tr("রিমাইন্ডার চালু","Reminder enabled")else tr("চালু হয়নি; অনুমতি বা মেয়াদ দেখুন।","Not enabled; check permission or dates.")
+                            }
+                        },modifier=Modifier.fillMaxWidth()){Text(tr("এই পরিকল্পনার রিমাইন্ডার চালু","Enable reminders for this plan"))}
+                        TextButton(enabled=enabled,onClick={CalendarReviewJobs.cancelMatching(context,draft);reminderMessage=tr("রিমাইন্ডার বন্ধ","Reminder off")}){
+                            Text(tr("রিমাইন্ডার বন্ধ করুন","Disable reminders"))
+                        }
+                        if(reminderMessage.isNotEmpty())Text(reminderMessage,style=MaterialTheme.typography.bodySmall)
+                    }
                     if(draft.state!=HybridDraftState.CANCELLED){
                         Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
                             TextButton(enabled=enabled,onClick={pendingState=if(draft.state==HybridDraftState.PAUSED)HybridDraftState.DRAFT else HybridDraftState.PAUSED}){Text(if(draft.state==HybridDraftState.PAUSED)tr("ড্রাফটে ফেরান","Return to draft")else tr("স্থগিত","Pause"))}
@@ -1194,4 +1225,32 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
             confirmButton={TextButton(enabled=enabled&&valid,onClick={edit=false;session.saveCalendarDraft(permission.chatId,weekly,date,end,draft)}){Text(tr("সংরক্ষণ","Save draft"))}},
             dismissButton={TextButton(onClick={edit=false}){Text(tr("বাতিল","Cancel"))}})
     }
+}
+
+/** Explicit single-text group post; no scheduling, batch, forwarding or background send. */
+@Composable private fun CommercialGroupSinglePostPanel(session:CommercialNativeSession,bn:Boolean,p:LiveDestinationPermission,title:String,enabled:Boolean){
+    val context=LocalContext.current
+    val tr:(String,String)->String={b,e->if(bn)b else e}
+    var text by remember(session,p.chatId){mutableStateOf("")}
+    var consent by remember(session,p,text,enabled){mutableStateOf(false)}
+    var review by remember(session,p,text,consent,enabled,session.lastRecord){mutableStateOf(false)}
+    val release=CommercialCandidateConfig.groupSingleTextEnabled(context)
+    val canReview=enabled&&release&&consent&&OwnerPostRules.validText(text)&&OwnerPostRules.canStart(session.lastRecord)&&
+        GroupSinglePostRules.permits(p,p.accountId,p.chatId,consent,CommercialOperation.TEXT)&&CustomerLicenseOwner.permitsOperation(session.scope,CommercialOperation.TEXT)
+    OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp)){
+        Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text(tr("একটি গ্রুপ পোস্ট","Single group post"),style=MaterialTheme.typography.titleMedium)
+            OutlinedTextField(text,{text=it.take(OwnerPostRules.MAX_TEXT)},label={Text(tr("পোস্ট লিখুন","Write post"))},modifier=Modifier.fillMaxWidth(),enabled=enabled,minLines=3,maxLines=6)
+            Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                Checkbox(checked=consent,onCheckedChange={consent=it},enabled=enabled)
+                Text(tr("গ্রুপের নিয়মে এই নির্দিষ্ট পোস্ট অনুমোদিত।","This specific post is authorized by the group's rules."),style=MaterialTheme.typography.bodySmall)
+            }
+            if(!release)Text(tr("বাস্তব যাচাই পর্যন্ত প্রেরণ বন্ধ।","Sending locked until live acceptance."),style=MaterialTheme.typography.bodySmall)
+            Button(enabled=canReview,onClick={review=true},modifier=Modifier.fillMaxWidth()){Text(tr("পোস্ট পর্যালোচনা","Review post"))}
+        }
+    }
+    if(review&&canReview)AlertDialog(onDismissRequest={review=false},title={Text(tr("এই গ্রুপে একটি পোস্ট?","Send one post to this group?"))},
+        text={Text(title+" · "+p.chatId+"\n"+text)},
+        confirmButton={TextButton(onClick={review=false;if(session.postContent(p.chatId,text,0,null,true,groupConsent=consent)){text="";consent=false}}){Text(tr("নিশ্চিত","Confirm"))}},
+        dismissButton={TextButton(onClick={review=false}){Text(tr("বাতিল","Cancel"))}})
 }

@@ -33,6 +33,8 @@ internal object CommercialCandidateConfig {
     private const val OWNED_MEDIA_ENABLED=false
     private const val OWNED_FORWARD_ENABLED=false
     private const val OWNED_SCHEDULE_CONTROL_ENABLED=false
+    private const val GROUP_SINGLE_TEXT_ENABLED=false
+    fun groupSingleTextEnabled(context:Context)=GROUP_SINGLE_TEXT_ENABLED&&appConfig(context)!=null
     fun ownedScheduleControlEnabled(context:Context)=OWNED_SCHEDULE_CONTROL_ENABLED&&appConfig(context)!=null
     fun ownedForwardEnabled(context:Context)=OWNED_FORWARD_ENABLED&&appConfig(context)!=null
     fun ownedMediaEnabled(context:Context)=OWNED_MEDIA_ENABLED&&appConfig(context)!=null

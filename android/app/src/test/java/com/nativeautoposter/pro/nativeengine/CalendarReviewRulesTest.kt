@@ -1,0 +1,41 @@
+package com.nativeautoposter.pro.nativeengine
+
+import java.time.*
+import java.util.UUID
+import org.junit.Assert.*
+import org.junit.Test
+
+class CalendarReviewRulesTest{
+    private val now=Instant.parse("2026-12-11T02:00:00Z").epochSecond
+    private val scope=AccountScope(UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID())
+    private val plan=HybridPlan(UUID.randomUUID(),scope,42,-100,HybridCadence.DAILY,null,LocalTime.of(9,0),ZoneId.of("Asia/Dhaka"),1,false,now+604800,now+3600)
+    @Test fun reminderOnlyOneFutureOccurrence(){
+        val d=HybridDraftRules.create(plan)
+        assertEquals(now+3600,CalendarReviewRules.due(d,now,0))
+        assertNull(CalendarReviewRules.due(d,now,now+3600))
+        assertNull(CalendarReviewRules.due(d,now+3601,0))
+        assertNull(CalendarReviewRules.due(HybridDraftRules.transition(d,1,HybridDraftState.PAUSED),now,0))
+        assertNull(CalendarReviewRules.due(d.copy(plan=plan.copy(startAt=1)),now,0))
+        assertNull(HybridSchedulerRules.next(d.plan,now))
+        val later=plan.copy(startAt=now+90000)
+        assertEquals(now+90000,HybridSchedulerRules.nextCalendarDate(later,now))
+    }
+    @Test fun weeklyAndLegacyCodec(){
+        val d=HybridDraftRules.create(plan.copy(cadence=HybridCadence.WEEKLY,weekday=DayOfWeek.FRIDAY))
+        assertEquals(now+3600,CalendarReviewRules.due(d,now,0))
+        val bytes=HybridDraftCodec.encode(d)
+        assertEquals(d,HybridDraftCodec.decode(scope,42,bytes))
+        assertEquals(1L,HybridDraftCodec.decode(scope,42,bytes.copyOf(bytes.size-8)).plan.startAt)
+    }
+    @Test fun explicitGroupAuthorizationAndSingleTextOnly(){
+        val p=LiveDestinationPermission(-100,42,DestinationAssessment(DestinationPermissionState.AVAILABLE,ContentPermissions(text=true)))
+        assertTrue(GroupSinglePostRules.permits(p,42,-100,true,CommercialOperation.TEXT))
+        assertFalse(GroupSinglePostRules.permits(p,42,-100,false,CommercialOperation.TEXT))
+        assertFalse(GroupSinglePostRules.permits(p,42,-101,true,CommercialOperation.TEXT))
+        assertFalse(GroupSinglePostRules.permits(p,43,-100,true,CommercialOperation.TEXT))
+        assertFalse(GroupSinglePostRules.permits(p,42,-100,true,CommercialOperation.ONCE_TEXT))
+        assertFalse(GroupSinglePostRules.permits(p,42,-100,true,CommercialOperation.PHOTO))
+        assertFalse(GroupSinglePostRules.permits(p.copy(ownedChannel=true),42,-100,true,CommercialOperation.TEXT))
+        assertFalse(GroupSinglePostRules.permits(p.copy(assessment=DestinationAssessment(DestinationPermissionState.DENIED)),42,-100,true,CommercialOperation.TEXT))
+    }
+}

@@ -13,19 +13,24 @@ internal enum class HybridContent { TEXT, PHOTO, VIDEO, FORWARD }
 internal data class HybridPlan(
     val id:UUID,val scope:AccountScope,val accountId:Long,val chatId:Long,
     val cadence:HybridCadence,val weekday:DayOfWeek?,val time:LocalTime,val zone:ZoneId,
-    val revision:Long,val enabled:Boolean,val endAt:Long
+    val revision:Long,val enabled:Boolean,val endAt:Long,val startAt:Long=1L
 ){
     init{
         require(accountId>0&&chatId!=0L&&revision>0&&endAt in 1..Int.MAX_VALUE.toLong())
         require((cadence==HybridCadence.WEEKLY)==(weekday!=null))
-        require(time.second==0&&time.nano==0)
+        require(time.second==0&&time.nano==0&&startAt in 1..endAt)
     }
 }
 internal enum class HybridDecision { WAIT, REVIEW, ELIGIBLE }
 internal object HybridSchedulerRules{
     /** One future occurrence only; no catch-up sends, no silent DST shifts. */
     fun next(plan:HybridPlan,now:Long):Long?{
-        if(!plan.enabled||now !in 1..Int.MAX_VALUE.toLong()||now>=plan.endAt)return null
+        if(!plan.enabled)return null
+        return nextCalendarDate(plan,now)
+    }
+    /** Calendar-only calculation never authorizes a send. */
+    fun nextCalendarDate(plan:HybridPlan,now:Long):Long?{
+        if(now !in 1..Int.MAX_VALUE.toLong()||now>=plan.endAt)return null
         val today=Instant.ofEpochSecond(now).atZone(plan.zone).toLocalDate()
         for(i in 0L..7L){
             val date=today.plusDays(i)
@@ -33,7 +38,7 @@ internal object HybridSchedulerRules{
             val local=LocalDateTime.of(date,plan.time)
             val offset=plan.zone.rules.getValidOffsets(local).singleOrNull()?:continue
             val at=local.toEpochSecond(offset)
-            if(at<=plan.endAt&&OwnerPostRules.validSchedule(at,now))return at
+            if(at in plan.startAt..plan.endAt&&OwnerPostRules.validSchedule(at,now))return at
         }
         return null
     }

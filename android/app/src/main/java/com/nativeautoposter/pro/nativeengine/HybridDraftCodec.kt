@@ -52,6 +52,7 @@ internal object HybridDraftCodec{
             it.writeByte(if(p.cadence==HybridCadence.DAILY)0 else 1);it.writeByte(p.weekday?.value?:0)
             it.writeShort(p.time.hour*60+p.time.minute);it.writeUTF(zone)
             it.writeByte(when(draft.state){HybridDraftState.DRAFT->0;HybridDraftState.PAUSED->1;HybridDraftState.CANCELLED->2})
+            it.writeLong(p.startAt)
         }
         return out.toByteArray().also{require(it.size in 1..MAX_BYTES)}
     }
@@ -66,8 +67,11 @@ internal object HybridDraftCodec{
             val minute=it.readUnsignedShort();require(minute in 0..1439)
             val zone=it.readUTF();require(zone.length in 1..128)
             val state=when(it.readUnsignedByte()){0->HybridDraftState.DRAFT;1->HybridDraftState.PAUSED;2->HybridDraftState.CANCELLED;else->error("STORAGE")}
+            // Existing v1 files omitted the first occurrence. Keep them readable;
+            // require an explicit new dated revision before arming reminders.
+            val start=when(it.available()){0->1L;8->it.readLong();else->error("STORAGE")}
             require(it.read()==-1)
-            return HybridDraft(HybridPlan(id,scope,accountId,chat,cadence,day,LocalTime.of(minute/60,minute%60),ZoneId.of(zone),revision,false,end),state)
+            return HybridDraft(HybridPlan(id,scope,accountId,chat,cadence,day,LocalTime.of(minute/60,minute%60),ZoneId.of(zone),revision,false,end,start),state)
         }
     }
 }
