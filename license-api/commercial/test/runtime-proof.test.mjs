@@ -19,7 +19,7 @@ test('proof trust pins equal owner metadata; disabled endpoints remain disabled;
 test('owner-only proof generates a fixed domain-separated MAC; wrong HMAC, expiry and invalid signature fail closed',async()=>{
  let captured;
  await assert.rejects(verifyRuntimeFromAdmin(env,async(url,o)=>{
-  assert.equal(url,CUSTOMER_ORIGIN+PROOF_PATH);assert.equal(o.redirect,'error');captured=JSON.parse(o.body);
+  assert.equal(url,CUSTOMER_ORIGIN+PROOF_PATH);assert.equal(o.redirect,'manual');captured=JSON.parse(o.body);
   const raw=Uint8Array.from(env.ACTIVATION_HMAC_HEX.match(/../g),x=>parseInt(x,16));
   const key=await crypto.subtle.importKey('raw',raw,{name:'HMAC',hash:'SHA-256'},false,['verify']);
   const expected=new TextEncoder().encode('TGPOSTONE-RUNTIME-PROOF-V1\nREQUEST\n'+CUSTOMER_ORIGIN+'\n'+KID+'\n'+captured.timestamp+'\n'+captured.nonce);
@@ -72,4 +72,18 @@ test('customer route keeps unauthenticated requests generic; authenticated bad s
  const bad=await customer.fetch(req(JSON.stringify({...JSON.parse(captured),mac:encode64(new Uint8Array(32))})),e);
  assert.equal(bad.status,403);assert.deepEqual(await bad.json(),{error:'PROOF_DENIED'});
  const good=await customer.fetch(req(captured),e);assert.equal(good.status,503);assert.deepEqual(await good.json(),{error:'SIGNER_IMPORT_FAILED'});
+});
+
+test('owner proof uses only the internal service binding, fails closed if missing, and never forwards browser credentials',async()=>{
+ const ctx={access:{aud:env.ADMIN_AUD,getIdentity:async()=>({email:env.ADMIN_EMAIL})}};
+ const req=()=>new Request(ADMIN_ORIGIN+ADMIN_PROOF_PATH,{headers:{Cookie:'browser-session','CF-Access-Jwt-Assertion':'private'}});
+ const missing=await admin.fetch(req(),env,ctx);assert.equal(missing.status,503);assert.equal((await missing.json()).stage,'SERVICE_BINDING_MISSING');
+ let calls=0;
+ const bound={...env,CUSTOMER_PROOF_SERVICE:{async fetch(request){
+  calls++;assert.equal(request.url,CUSTOMER_ORIGIN+PROOF_PATH);assert.equal(request.method,'POST');assert.equal(request.redirect,'manual');assert.equal(request.headers.has('Cookie'),false);assert.equal(request.headers.has('CF-Access-Jwt-Assertion'),false);
+  assert.deepEqual(Object.keys(await request.json()).sort(),['mac','nonce','timestamp']);
+  return Response.json({error:'PROOF_DENIED'},{status:403});
+ }}};
+ const denied=await admin.fetch(req(),bound,{});assert.equal(denied.status,403);assert.equal(calls,0);
+ const result=await admin.fetch(req(),bound,ctx);assert.equal(result.status,503);assert.equal((await result.json()).stage,'CUSTOMER_PROOF_DENIED');assert.equal(calls,1);
 });

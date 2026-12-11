@@ -4,7 +4,8 @@ import {prepareRuntimeCandidate} from './prepare-runtime-candidate.mjs';
 import {verifyMigration,expectedSchema} from './migration-verification.mjs';
 import {verifyEmptyCommercialTables} from './commercial-empty-check.mjs';
 import {singleActiveVersion,uploadMetadata,verifyBindings} from './upload-disabled-versions.mjs';
-export const proofBaseline=Object.freeze({"admin":"07c80022-dc85-4952-a81b-53b694cae68e","customer":"d27c83c5-b669-43fb-9801-ee1e92539d39"});
+export const proofBaseline=Object.freeze({admin:'bba48184-46f5-4071-add5-e4c54674a6d4',customer:'1ac0cb26-ff9b-4c67-864f-7a6293f1fa6d'});
+export const proofService=Object.freeze({type:'service',name:'CUSTOMER_PROOF_SERVICE',service:'nap-commercial-customer',environment:'production'});
 const roles=['admin','customer'];
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 export async function deployProofVersions(input,bundles,request=fetch,migrationCheck=verifyMigration){
@@ -25,7 +26,12 @@ export async function deployProofVersions(input,bundles,request=fetch,migrationC
  async function checkVersion(r,id){
   const v=await call(path(r)+'/versions/'+id);
   if(v.id!==id)throw Error('VERSION_ID');
-  verifyBindings(v.resources?.bindings,configs[r].bindings);
+  const expected=[...configs[r].bindings,...(r==='admin'&&id!==proofBaseline.admin?[proofService]:[])];
+  verifyBindings(v.resources?.bindings,expected);
+  if(r==='admin'&&id!==proofBaseline.admin){
+   const b=v.resources.bindings.find(x=>x.name===proofService.name);
+   if(b.service!==proofService.service||b.environment!=='production'||b.entrypoint!=null)throw Error('SERVICE_TARGET');
+  }
  }
  async function checkState(r,a,l){
   if(await active(r)!==a||await latest(r)!==l)throw Error('VERSION_DRIFT');
@@ -53,11 +59,11 @@ export async function deployProofVersions(input,bundles,request=fetch,migrationC
   await checkDomains();await checkData();
   for(const r of roles){
    stage=r.toUpperCase()+'_BASELINE';await checkState(r,old[r],old[r]);
-   if(typeof bundles[r]!=='string'||bundles[r].length<100||bundles[r].length>3000000)throw Error('BUNDLE');
+   if(r==='admin'&&(typeof bundles[r]!=='string'||bundles[r].length<100||bundles[r].length>3000000))throw Error('BUNDLE');
   }
-  for(const r of roles){
+  for(const r of ['admin']){
    stage=r.toUpperCase()+'_UPLOAD';await checkState(r,old[r],old[r]);
-   const form=new FormData(),m={...configs[r],annotations:{'workers/message':'TGPostOne disabled owner proof diagnostics candidate'}};
+   const form=new FormData(),m={...configs[r],bindings:[...configs[r].bindings,proofService],annotations:{'workers/message':'TGPostOne disabled owner proof diagnostics candidate'}};
    form.append('metadata',new Blob([JSON.stringify(m)],{type:'application/json'}));
    form.append('worker.mjs',new Blob([bundles[r]],{type:'application/javascript+module'}),'worker.mjs');
    const v=await call(path(r)+'/versions?bindings_inherit=strict',form);
@@ -65,9 +71,9 @@ export async function deployProofVersions(input,bundles,request=fetch,migrationC
    fresh[r]=v.id;console.log(r.toUpperCase()+'_PROOF_UPLOADED '+v.id);
    await checkState(r,old[r],fresh[r]);
   }
-  // Upload and validate both before either deployment. Customer first: its
-  // endpoint requires a valid owner-generated MAC even while admin is old.
-  for(const r of ['customer','admin']){
+  // Only Admin changes; Customer remains on its verified version.
+  fresh.customer=old.customer;
+  for(const r of ['admin']){
    stage=r.toUpperCase()+'_DEPLOY';await checkDomains();await checkState(r,old[r],fresh[r]);
    if(r==='admin')await checkState('customer',fresh.customer,fresh.customer);
    await call(path(r)+'/deployments',{strategy:'percentage',versions:[{version_id:fresh[r],percentage:100}],annotations:{'workers/message':'TGPostOne owner-approved disabled cryptographic proof diagnostics'}});
@@ -90,9 +96,9 @@ export async function deployProofVersions(input,bundles,request=fetch,migrationC
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
-  if(process.argv.length!==4)throw Error('INPUT');
+  if(process.argv.length!==3)throw Error('INPUT');
   const input={accountId:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,databaseId:process.env.COMMERCIAL_D1_ID,audience:process.env.COMMERCIAL_ADMIN_AUD,ownerEmail:process.env.COMMERCIAL_ADMIN_EMAIL};
-  const rec=await deployProofVersions(input,{admin:readFileSync(process.argv[2],'utf8'),customer:readFileSync(process.argv[3],'utf8')});
-  console.log('DISABLED_OWNER_PROOF_DEPLOYED_NO_DATA_WRITES');console.log(JSON.stringify(rec));
+  const rec=await deployProofVersions(input,{admin:readFileSync(process.argv[2],'utf8')});
+  console.log('INTERNAL_PROOF_TRANSPORT_DEPLOYED_NO_DATA_WRITES');console.log(JSON.stringify(rec));
  }catch(e){const s=e?.message;console.error('PROOF_DEPLOY_STOP_INSPECT_BEFORE_RETRY '+(typeof s==='string'&&/^[A-Z_]+:[A-Z_0-9]+$/.test(s)?s:'CHECK_FAILED'));process.exitCode=1;}
 }

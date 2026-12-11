@@ -31,7 +31,7 @@ async function verifySignature(nonce,timestamp,signature,spki=SPKI){
 }
 // Only a request with a valid HMAC can receive post-authentication diagnostic codes.
 const customerCodes=new Set(['RATE_LIMIT_DENIED','RATE_LIMIT_UNAVAILABLE','SIGNER_IMPORT_FAILED','SIGNER_SIGN_FAILED','SIGNER_PUBLIC_MISMATCH','SIGNER_VERIFY_FAILED']);
-const ownerCodes=new Set(['ADMIN_CONFIG','ADMIN_HMAC_FAILED','CUSTOMER_FETCH_FAILED','CUSTOMER_PROOF_DENIED','CUSTOMER_HTTP_400','CUSTOMER_HTTP_403','CUSTOMER_HTTP_404','CUSTOMER_HTTP_429','CUSTOMER_HTTP_500','CUSTOMER_HTTP_503','CUSTOMER_HTTP_530','CUSTOMER_RESPONSE_INVALID','PROOF_EXPIRED','ADMIN_SIGNATURE_INVALID','ADMIN_SIGNATURE_CHECK_FAILED',...customerCodes]);
+const ownerCodes=new Set(['ADMIN_CONFIG','ADMIN_HMAC_FAILED','CUSTOMER_FETCH_FAILED','SERVICE_BINDING_MISSING','CUSTOMER_PROOF_DENIED','CUSTOMER_HTTP_400','CUSTOMER_HTTP_403','CUSTOMER_HTTP_404','CUSTOMER_HTTP_429','CUSTOMER_HTTP_500','CUSTOMER_HTTP_503','CUSTOMER_HTTP_530','CUSTOMER_RESPONSE_INVALID','PROOF_EXPIRED','ADMIN_SIGNATURE_INVALID','ADMIN_SIGNATURE_CHECK_FAILED',...customerCodes]);
 class AuthenticatedProofError extends Error{}
 export function authenticatedProofFailure(e){
  return e instanceof AuthenticatedProofError&&customerCodes.has(e.message)?e.message:null;
@@ -67,7 +67,7 @@ export async function verifyRuntimeFromAdmin(env,request=fetch,clock=now,spki=SP
  try{mac=encode64(await crypto.subtle.sign('HMAC',await hmac(env),message('REQUEST',nonce,timestamp)));}
  catch{throw Error('ADMIN_HMAC_FAILED');}
  let res;
- try{res=await request(CUSTOMER_ORIGIN+PROOF_PATH,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nonce,timestamp,mac}),redirect:'error',signal:AbortSignal.timeout(10000)});}
+ try{res=await request(CUSTOMER_ORIGIN+PROOF_PATH,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nonce,timestamp,mac}),redirect:'manual'});}
  catch{throw Error('CUSTOMER_FETCH_FAILED');}
  if(Math.abs(clock()-timestamp)>30)throw Error('PROOF_EXPIRED');
  let body;
@@ -85,4 +85,13 @@ export async function verifyRuntimeFromAdmin(env,request=fetch,clock=now,spki=SP
  catch{throw Error('ADMIN_SIGNATURE_CHECK_FAILED');}
  if(!valid)throw Error('ADMIN_SIGNATURE_INVALID');
  return {runtimeVerified:true,sharedActivationHmac:true,licenseSigner:true,rateLimitBinding:true,customerActivation:false,adminActivation:false,keyId:KID};
+}
+
+ // Production transport is a fixed HTTP service binding, never public fetch or a user-provided URL.
+export async function verifyRuntimeViaBinding(env){
+ if(typeof env.CUSTOMER_PROOF_SERVICE?.fetch!=='function')throw Error('SERVICE_BINDING_MISSING');
+ return verifyRuntimeFromAdmin(env,(url,options)=>{
+  if(url!==CUSTOMER_ORIGIN+PROOF_PATH)throw Error('PROOF');
+  return env.CUSTOMER_PROOF_SERVICE.fetch(new Request(url,options));
+ });
 }
