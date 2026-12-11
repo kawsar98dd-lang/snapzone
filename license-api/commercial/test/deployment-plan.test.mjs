@@ -16,3 +16,16 @@ test('plan isolates admin and customer, preserves DB identity and disables all r
 test('plan rejects production names, invalid owner, namespace and secret or enabling overrides',async()=>{
   const input=await fixture();for(const patch of [{databaseName:'nap-commercial'},{adminEmail:'owner\n@example.org'},{rateLimitNamespace:'0'},{ACTIVATION_HMAC_HEX:'secret'},{ADMIN_ENABLED:true},{databaseId:'00000000-0000-0000-0000-000000000000'},{customerOrigin:input.adminOrigin}])await assert.rejects(createDisabledPlan({...input,...patch}));
 });
+
+test('permanent profile uses the approved hosts and distinct Worker names without enabling anything',async()=>{
+  const input={...await fixture(),databaseName:'nap-commercial-apk',adminOrigin:'https://admin.tgautopost.eu.cc',customerOrigin:'https://api.tgautopost.eu.cc'};
+  const p=await createDisabledPlan(input);
+  assert.equal(p.admin.name,'nap-commercial-admin');assert.equal(p.customer.name,'nap-commercial-customer');
+  for(const c of [p.admin,p.customer]){
+    assert.equal(c.d1_databases[0].database_name,'nap-commercial-apk');assert.equal(c.d1_databases[0].database_id,input.databaseId);
+    assert.equal(c.workers_dev,false);assert.equal(c.preview_urls,false);assert.equal(Object.hasOwn(c,'routes'),false);
+  }
+  assert.equal(p.admin.vars.ADMIN_ENABLED,'false');assert.equal(p.customer.vars.CUSTOMER_ENABLED,'false');
+  assert.equal(p.android.origin,input.customerOrigin);assert.equal(p.android.nativeLoginEnabled,false);assert.equal(p.android.ownedTextEnabled,false);assert.equal(p.android.ownedMediaEnabled,false);
+  for(const change of [{adminOrigin:'https://account.tgautopost.eu.cc'},{customerOrigin:'https://app.tgautopost.eu.cc'},{databaseName:'ap-native-staging-db'},{databaseName:'autoposter-hub-licenses'}])await assert.rejects(createDisabledPlan({...input,...change}));
+});
