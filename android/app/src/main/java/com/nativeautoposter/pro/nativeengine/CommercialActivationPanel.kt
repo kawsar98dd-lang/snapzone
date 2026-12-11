@@ -61,6 +61,7 @@ internal object CustomerLicenseOwner {
     var isForeground by mutableStateOf(false);private set
     private val foreground get()=isForeground
     private var lastAttempt:Long?=null
+    private var sampledAt:Long?=null
     var configured by mutableStateOf(false);private set
     var busy by mutableStateOf(false);private set
     var status by mutableStateOf<CommercialLicenseStatus?>(null);private set
@@ -89,14 +90,15 @@ internal object CustomerLicenseOwner {
     }
     private suspend fun statusRead(c:CommercialLicenseClient){
         try{
+            val sample=SystemClock.elapsedRealtime()
             val result=withContext(Dispatchers.IO){
                 val current=c.status()
                 if(current.lease==null)c.invalidate()
                 current to if(current.lease!=null)c.eligibleSlots() else emptyList()
             }
-            status=result.first;slots=result.second
+            sampledAt=sample;status=result.first;slots=result.second
         }catch(e:Exception){
-            c.invalidate();status=null;slots=emptyList()
+            c.invalidate();sampledAt=null;status=null;slots=emptyList()
             throw e
         }
     }
@@ -166,6 +168,11 @@ internal object CustomerLicenseOwner {
     fun refresh(){
         runAction(false){c->statusRead(c)}
     }
+    fun verifyOnline(){
+        if(!foreground||busy||status?.phase!=EnrollmentPhase.BOUND)return
+        if(cooldown()>0){notice="COOLDOWN";return}
+        renew()
+    }
     fun foregroundChanged(value:Boolean){
         if(value==foreground)return
         timer?.cancel();timer=null
@@ -186,8 +193,8 @@ internal object CustomerLicenseOwner {
         val current=status?:return
         if(!foreground||busy||current.phase!=EnrollmentPhase.BOUND)return
         // Re-read local monotonic lease status at resume/expiry; no network timer in background.
-        val wait=if(CommercialRenewalRules.needsRefresh(current))cooldown()
-            else CommercialRenewalRules.nextDelay(current)?:return
+        val age=(SystemClock.elapsedRealtime()-(sampledAt?:SystemClock.elapsedRealtime())).coerceAtLeast(0L)
+        val wait=CommercialRenewalRules.remainingDelay(current,age,cooldown())?:return
         timer=scope.launch {
             delay(wait)
             timer=null
@@ -205,6 +212,7 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
     val state=CustomerLicenseOwner.status
     val working=CustomerLicenseOwner.busy
     var packageDetails by remember { mutableStateOf(false) }
+    var verifyConfirm by remember { mutableStateOf(false) }
     var code by remember(CustomerLicenseOwner.isForeground){mutableStateOf("")}
     DisposableEffect(Unit){onDispose{code=""}}
     Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer,contentColor=MaterialTheme.colorScheme.onPrimaryContainer)){
@@ -278,7 +286,16 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
                     }else Text(tr("মেয়াদ শেষ, নেটওয়ার্ক সমস্যা বা অনুমতি বাতিল হলে নতুন কাজ বন্ধ থাকবে।","Expired, unavailable or revoked authorization blocks new work."))
                 }
             }
-            OutlinedButton(enabled=!working,onClick={CustomerLicenseOwner.refresh()},modifier=Modifier.fillMaxWidth()){Text(tr("লাইসেন্সের অবস্থা দেখুন","Refresh license status"))}
+            OutlinedButton(enabled=!working&&CustomerLicenseOwner.isForeground,onClick={verifyConfirm=true},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){
+                Text(tr("অনলাইনে লাইসেন্স যাচাই","Verify license online"))
+            }
+            if(verifyConfirm)AlertDialog(
+                onDismissRequest={verifyConfirm=false},
+                title={Text(tr("লাইসেন্স যাচাই করবেন?","Verify license?"))},
+                text={Text(tr("চলমান Telegram সংযোগ বন্ধ হতে পারে। কোনো অ্যাকাউন্ট বা ডেটা মুছে যাবে না।","An active Telegram connection may close. No account or data will be deleted."))},
+                confirmButton={TextButton(onClick={verifyConfirm=false;CustomerLicenseOwner.verifyOnline()}){Text(tr("যাচাই করুন","Verify"))}},
+                dismissButton={TextButton(onClick={verifyConfirm=false}){Text(tr("বাতিল","Cancel"))}}
+            )
             if(packageDetails)Text(tr("অ্যাপ সামনে থাকলে অনলাইন যাচাই হবে। ব্যর্থ হলে অন্তত ৫ মিনিট পর আবার চেষ্টা করা হবে।","Online renewal runs while foregrounded. Failed attempts have a cooldown of at least five minutes."),style=MaterialTheme.typography.bodySmall)
         }
         null->Text(tr("নিরাপদ স্টোরেজ যাচাই প্রয়োজন।","Secure storage must be checked."))

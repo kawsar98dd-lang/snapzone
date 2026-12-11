@@ -26,6 +26,15 @@ class OwnerSchedulePlannerTest {
         assertNull(OwnerSchedulePlanner.parseOnce("2026-02-30 12:00",dhaka))
         assertNotNull(OwnerSchedulePlanner.parseOnce("2026-12-10 20:05",dhaka))
     }
+    @Test fun onceSuggestionRoundsUpAndNeverSilentlyMovesAmbiguousTime(){
+        assertEquals("2026-12-10 20:16",OwnerSchedulePlanner.suggestedOnce(now+1,15,dhaka))
+        assertEquals("2026-12-10 20:05",OwnerSchedulePlanner.suggestedOnce(now,5,dhaka))
+        assertNull(OwnerSchedulePlanner.suggestedOnce(now,4,dhaka))
+        assertNull(OwnerSchedulePlanner.suggestedOnce(Long.MAX_VALUE,15,dhaka))
+        val ny=ZoneId.of("America/New_York")
+        val before=Instant.parse("2026-11-01T05:15:00Z").epochSecond
+        assertNull(OwnerSchedulePlanner.suggestedOnce(before,15,ny))
+    }
     @Test fun idleCloseNeverInterruptsAuthOrAnOperation() {
         for(stage in AuthStage.entries)
             assertEquals(stage==AuthStage.READY,OwnerIdlePolicy.mayClose(stage,false,false,false,false))

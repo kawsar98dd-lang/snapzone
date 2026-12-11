@@ -527,7 +527,17 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         AuthStage.BLOCKED->Text(tr("সংযোগ বন্ধ বা অনিশ্চিত। প্রয়োজনে অ্যাপ প্রক্রিয়া পুনরায় শুরু করুন।","Connection blocked or uncertain. Restart the app process if necessary."),color=MaterialTheme.colorScheme.error)
         else->Unit
     }
-    state.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+    state.error?.let{code->
+        val message=when(code){
+            "REJECTED"->tr("তথ্যটি গ্রহণ করা হয়নি। যাচাই করে আবার দিন।","Not accepted. Check your input.")
+            "NETWORK"->tr("ইন্টারনেট সংযোগ পরীক্ষা করুন।","Check your internet connection.")
+            "RATE_LIMIT"->tr("Telegram সাময়িক সীমা দিয়েছে। পরে চেষ্টা করুন।","Telegram rate limit. Try later.")
+            "TIMEOUT"->tr("সংযোগের ফল নিশ্চিত নয়। পুনরায় সংযোগের আগে যাচাই করুন।","Connection unconfirmed. Check before reconnecting.")
+            "STORAGE","IDENTITY_MISMATCH","DUPLICATE_IDENTITY"->tr("অ্যাকাউন্ট পরিচয় বা নিরাপদ স্টোরেজ যাচাই ব্যর্থ।","Account identity or secure storage verification failed.")
+            else->tr("সংযোগ যাচাই ব্যর্থ।","Connection verification failed.")
+        }
+        Text(message,color=MaterialTheme.colorScheme.error)
+    }
     OutlinedButton(onClick={input="";CommercialNativeOwner.close()},modifier=Modifier.fillMaxWidth()){
         Text(tr("সংযোগ বন্ধ করুন (লগআউট নয়)","Close connection (not logout)"))
     }
@@ -576,7 +586,15 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
             }
         }
     }
-    if(record!=null)Text(tr("সর্বশেষ রেকর্ড: ","Last record: ")+record.state.name)
+    fun receiptLabel(state:OwnerPostState)=when(state){
+        OwnerPostState.IN_FLIGHT->tr("ফল অনিশ্চিত","Unconfirmed")
+        OwnerPostState.SENT->tr("প্রেরণ নিশ্চিত","Send confirmed")
+        OwnerPostState.FAILED->tr("প্রেরণ ব্যর্থ","Send failed")
+        OwnerPostState.SCHEDULED->tr("শিডিউল গৃহীত, প্রেরণ নয়","Scheduled, not sent")
+        OwnerPostState.NOT_DISPATCHED->tr("পাঠানো শুরু হয়নি","Not dispatched")
+        OwnerPostState.REVIEWED_UNCERTAIN->tr("পর্যালোচিত, প্রেরণ নিশ্চিত নয়","Reviewed, delivery unconfirmed")
+    }
+    if(record!=null)Text(tr("সর্বশেষ রেকর্ড: ","Last record: ")+receiptLabel(record.state),style=MaterialTheme.typography.bodyMedium)
     OutlinedButton(enabled=available,onClick={
         if(receiptsExpanded)receiptsExpanded=false
         else{receiptsExpanded=true;session.loadHistory()}
@@ -586,7 +604,16 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     if(receiptsExpanded){
         if(session.history.isEmpty()&&!session.operationBusy)
             Text(tr("কোনো যাচাইকৃত রেকর্ড দেখানো যাচ্ছে না।","No verified receipts to display."),style=MaterialTheme.typography.bodySmall)
-        session.history.forEach{r->Text(r.state.name+" · "+r.chatId+" · "+r.attempt.toString().take(8),style=MaterialTheme.typography.bodySmall)}
+        TextButton(enabled=available,onClick={session.loadHistory()}){Text(tr("হালনাগাদ করুন","Refresh receipts"))}
+        session.history.forEach{r->
+            OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp)){
+                Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    Text(receiptLabel(r.state),style=MaterialTheme.typography.titleSmall)
+                    Text(tr("চ্যানেল: ","Channel: ")+r.chatId+" · "+r.attempt.toString().take(8),style=MaterialTheme.typography.bodySmall)
+                    if(r.scheduledAt>0)Text(OwnerSchedulePlanner.display(r.scheduledAt.toLong(),java.time.ZoneId.systemDefault()),style=MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
     }
     var review by remember(session,record){mutableStateOf(false)}
     if(record?.state==OwnerPostState.IN_FLIGHT){
@@ -604,13 +631,22 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     if(owned){
         Text(tr("৩. পোস্ট লিখুন ও নিশ্চিত করুন","3. Compose and confirm"),style=MaterialTheme.typography.titleMedium)
         if(media!=null){Text(tr("বাছাই করা মিডিয়া","Selected media")+" · "+media.kind.name);OutlinedButton(enabled=available,onClick=clearMedia){Text(tr("সরান","Clear"))}}
-        OutlinedTextField(text,{text=it.take(if(media==null)OwnerPostRules.MAX_TEXT else 1024)},label={Text(if(media==null)tr("একটি টেক্সট পোস্ট","One text post") else tr("ক্যাপশন (ঐচ্ছিক)","Caption (optional)"))},enabled=available,modifier=Modifier.fillMaxWidth(),minLines=3)
+        val maxLength=if(media==null)OwnerPostRules.MAX_TEXT else 1024
+        OutlinedTextField(text,{text=it.take(maxLength)},label={Text(if(media==null)tr("পোস্ট লিখুন","Write post") else tr("ক্যাপশন (ঐচ্ছিক)","Caption (optional)"))},enabled=available,modifier=Modifier.fillMaxWidth(),minLines=3,maxLines=8,
+            shape=RoundedCornerShape(16.dp),supportingText={Text(text.length.toString()+" / "+maxLength)})
         Text(tr("পাঠানোর সময়","Delivery time"),style=MaterialTheme.typography.titleSmall)
         Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
             FilterChip(selected=!once,onClick={once=false},enabled=available,label={Text(tr("এখন","Now"))})
             FilterChip(selected=once,onClick={once=true},enabled=available,label={Text(tr("একবার","Once"))})
         }
         if(once){
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                listOf(15 to tr("১৫ মিনিট পরে","In 15 min"),60 to tr("১ ঘণ্টা পরে","In 1 hour")).forEach{(minutes,label)->
+                    OutlinedButton(enabled=available,onClick={
+                        OwnerSchedulePlanner.suggestedOnce(System.currentTimeMillis()/1000L,minutes,java.time.ZoneId.systemDefault())?.let{date=it}
+                    },modifier=Modifier.weight(1f)){Text(label)}
+                }
+            }
             OutlinedTextField(date,{date=it.take(16)},label={Text("YYYY-MM-DD HH:mm")},singleLine=true,enabled=available,modifier=Modifier.fillMaxWidth(),
                 isError=date.isNotBlank()&&parsed==null)
             Text(tr("ফোনের সময় অঞ্চল: ","Phone time zone: ")+java.time.ZoneId.systemDefault().id,style=MaterialTheme.typography.bodySmall)
@@ -644,5 +680,8 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     if(session.operationNotice=="UNCONFIRMED")Text(tr(
         "ফল নিশ্চিত নয়। রেকর্ড পুনরায় পড়ুন এবং Telegram-এ যাচাই করুন; একই পোস্ট আবার পাঠাবেন না।",
         "Result unconfirmed. Reload receipts and check Telegram; do not resend the same post."),color=MaterialTheme.colorScheme.error)
-    else if(session.operationNotice.isNotEmpty())Text(session.operationNotice,style=MaterialTheme.typography.bodySmall)
+    else if(session.operationNotice.isNotEmpty()){
+        val label=OwnerPostState.entries.firstOrNull{it.name==session.operationNotice||it==OwnerPostState.REVIEWED_UNCERTAIN&&session.operationNotice=="REVIEWED_UNCERTAIN"}
+        Text(label?.let{receiptLabel(it)}?:tr("রেকর্ড যাচাই করুন","Check receipts"),style=MaterialTheme.typography.bodySmall)
+    }
 }

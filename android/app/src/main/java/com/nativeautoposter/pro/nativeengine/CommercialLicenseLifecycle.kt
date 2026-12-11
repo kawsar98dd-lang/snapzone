@@ -21,6 +21,15 @@ internal object CommercialRenewalRules {
         val remaining=status.lease?.secondsRemaining ?: return RETRY_MS
         return ((remaining-300L)*1000L).coerceIn(RETRY_MS,MAX_INTERVAL_MS)
     }
+    /** Snapshot age uses the same monotonic clock as the verified lease. Reopening
+     * a screen must not reset the refresh deadline to another twelve hours. */
+    fun remainingDelay(status:CommercialLicenseStatus,ageMs:Long,cooldownMs:Long):Long? {
+        require(ageMs>=0 && cooldownMs>=0)
+        if(status.phase!=EnrollmentPhase.BOUND)return null
+        val remaining=status.lease?.secondsRemaining ?: return cooldownMs
+        val target=((remaining-300L)*1000L).coerceIn(0L,MAX_INTERVAL_MS)
+        return maxOf(cooldownMs,(target-ageMs).coerceAtLeast(0L))
+    }
     fun needsRefresh(status:CommercialLicenseStatus):Boolean =
         status.phase==EnrollmentPhase.BOUND && (status.lease?.secondsRemaining?:0L)<=300L
 }

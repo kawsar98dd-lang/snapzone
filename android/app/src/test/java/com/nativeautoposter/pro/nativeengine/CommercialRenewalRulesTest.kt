@@ -25,6 +25,14 @@ class CommercialRenewalRulesTest {
         assertTrue(CommercialRenewalRules.needsRefresh(bound(299)))
         assertEquals(300_000L,CommercialRenewalRules.nextDelay(bound(299)))
     }
+    @Test fun monotonicSnapshotAgeAndCooldownBoundRenewal(){
+        assertNull(CommercialRenewalRules.remainingDelay(CommercialLicenseStatus(EnrollmentPhase.NEW),0,0))
+        assertEquals(42_200_000L,CommercialRenewalRules.remainingDelay(bound(86400),1_000_000,0))
+        assertEquals(0L,CommercialRenewalRules.remainingDelay(bound(86400),43_200_000,0))
+        assertEquals(20_000L,CommercialRenewalRules.remainingDelay(bound(100),500_000,20_000))
+        assertEquals(300_000L,CommercialRenewalRules.remainingDelay(CommercialLicenseStatus(EnrollmentPhase.BOUND),0,300_000))
+        assertEquals(900_000L,CommercialRenewalRules.remainingDelay(bound(1200),0,0))
+    }
     @Test fun metadataNeverRepresentsInvalidPackageOrUnboundLease(){
         assertTrue(runCatching{CommercialLeaseView(31,7,1,1,0)}.isFailure)
         assertTrue(runCatching{CommercialLeaseView(5,32,1,1,0)}.isFailure)

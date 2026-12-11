@@ -29,6 +29,16 @@ internal object OwnerSchedulePlanner {
             .mapNotNull{uniqueEpoch(it.atTime(localTime),zone)}
             .firstOrNull{OwnerPostRules.validSchedule(it,now)}
     }.getOrNull()
+    /** Local one-time suggestion only; never creates a job or sends anything.
+     * Round upward to a full minute, then recheck uniqueness and allowed horizon. */
+    fun suggestedOnce(now:Long,minutes:Int,zone:ZoneId):String? = runCatching{
+        require(now>0 && minutes in 5..1440)
+        val target=Math.addExact(now,minutes.toLong()*60L)
+        val rounded=Math.multiplyExact(Math.floorDiv(Math.addExact(target,59L),60L),60L)
+        if(!OwnerPostRules.validSchedule(rounded,now))return@runCatching null
+        val value=display(rounded,zone)
+        value.takeIf{parseOnce(it,zone)==rounded}
+    }.getOrNull()
     fun display(at:Long,zone:ZoneId):String=Instant.ofEpochSecond(at).atZone(zone).format(dateFormat)
 }
 internal object OwnerIdlePolicy {
