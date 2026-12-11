@@ -259,8 +259,12 @@ private class CommercialNativeSession(
                 val rows=mutableListOf<LiveChatRow>()
                 for(id in LiveChatRules.boundedIds(list.chatIds)){
                     val chat=provider(account,TdApi.GetChat(id)) as? TdApi.Chat?:continue
-                    val type=chat.type as? TdApi.ChatTypeSupergroup?:continue
-                    if(chat.id==id&&type.isChannel)rows.add(LiveChatRow(id,LiveChatRules.title(chat.title),LiveChatKind.CHANNEL))
+                    val kind=when(val type=chat.type){
+                        is TdApi.ChatTypeBasicGroup->LiveChatKind.GROUP
+                        is TdApi.ChatTypeSupergroup->if(type.isChannel)LiveChatKind.CHANNEL else LiveChatKind.GROUP
+                        else->null
+                    }
+                    if(chat.id==id&&kind!=null)rows.add(LiveChatRow(id,LiveChatRules.title(chat.title),kind))
                 }
                 rows.toList()
             }
@@ -283,11 +287,48 @@ private class CommercialNativeSession(
         val facts=DestinationFacts(LiveChatKind.CHANNEL,DestinationRole.OWNER)
         return LiveDestinationPermission(chatId,account,DestinationPermissionRules.assess(facts),true)
     }
+    private fun content(p:TdApi.ChatPermissions?)=if(p==null)ContentPermissions() else ContentPermissions(p.canSendBasicMessages,p.canSendPhotos,p.canSendVideos)
+    /** Group inspection is read-only in this batch. Never infer consent from membership. */
+    private suspend fun inspectGroup(account:Long,chatId:Long):LiveDestinationPermission{
+        check(chatId in listedIds)
+        fun unknown()=LiveDestinationPermission(chatId,account,DestinationAssessment(DestinationPermissionState.UNKNOWN))
+        val chat=provider(account,TdApi.GetChat(chatId)) as? TdApi.Chat?:return unknown()
+        if(chat.id!=chatId)return unknown()
+        val unsupported=when(val type=chat.type){
+            is TdApi.ChatTypeBasicGroup->{
+                val group=provider(account,TdApi.GetBasicGroup(type.basicGroupId)) as? TdApi.BasicGroup?:return unknown()
+                if(group.id!=type.basicGroupId)return unknown()
+                !group.isActive||group.upgradedToSupergroupId!=0L
+            }
+            is TdApi.ChatTypeSupergroup->{
+                val group=provider(account,TdApi.GetSupergroup(type.supergroupId)) as? TdApi.Supergroup?:return unknown()
+                if(group.id!=type.supergroupId||type.isChannel||group.isChannel)return unknown()
+                group.isForum||group.isDirectMessagesGroup||group.isBroadcastGroup||group.paidMessageStarCount!=0L||group.restrictionInfo!=null
+            }
+            else->return unknown()
+        }
+        if(unsupported)return LiveDestinationPermission(chatId,account,DestinationAssessment(DestinationPermissionState.UNSUPPORTED))
+        val member=provider(account,TdApi.GetChatMember(chatId,TdApi.MessageSenderUser(account))) as? TdApi.ChatMember?:return unknown()
+        val sender=member.memberId as? TdApi.MessageSenderUser?:return unknown()
+        if(sender.userId!=account)return unknown()
+        val status=member.status
+        val role=when(status){
+            is TdApi.ChatMemberStatusCreator->if(status.isMember)DestinationRole.OWNER else DestinationRole.NON_MEMBER
+            is TdApi.ChatMemberStatusAdministrator->DestinationRole.ADMIN
+            is TdApi.ChatMemberStatusMember->if(status.memberUntilDate==0)DestinationRole.MEMBER else DestinationRole.UNKNOWN
+            is TdApi.ChatMemberStatusRestricted->if(status.isMember)DestinationRole.RESTRICTED_MEMBER else DestinationRole.NON_MEMBER
+            is TdApi.ChatMemberStatusLeft,is TdApi.ChatMemberStatusBanned->DestinationRole.NON_MEMBER
+            else->DestinationRole.UNKNOWN
+        }
+        val facts=DestinationFacts(LiveChatKind.GROUP,role,general=content(chat.permissions),personal=content((status as? TdApi.ChatMemberStatusRestricted)?.permissions))
+        return LiveDestinationPermission(chatId,account,DestinationPermissionRules.assess(facts))
+    }
     fun inspectChannel(chatId:Long){
         perform { account->
             destination=null;scheduledSnapshot=null;scheduleOutcome=null;duplicateDraft=null
             check(chatId in listedIds)
-            val result=freshOwnership(account,chatId)
+            val row=channelRows.firstOrNull{it.id==chatId}?:error("CHAT_LIST")
+            val result=if(row.kind==LiveChatKind.GROUP)inspectGroup(account,chatId)else freshOwnership(account,chatId)
             val last=withContext(Dispatchers.IO){journal.last(account)}
             check(ready(account));lastRecord=last;destination=result
         }
@@ -749,19 +790,33 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     // Invalidate confirmation if any displayed input, permission, or foreground gate changes.
     var confirmation by remember(session,permission,selectedTitle,parsed,text,media,available,releaseEnabled,record){mutableStateOf(false)}
     HorizontalDivider()
-    Text(tr("২. নিজের চ্যানেল নির্বাচন করুন","2. Choose your owned channel"),style=MaterialTheme.typography.titleLarge)
-    Text(tr("শুধু আপনার মালিকানাধীন যাচাইকৃত চ্যানেলেই একটি করে পোস্ট পাঠানো যাবে।","Send one confirmed post at a time only to a verified channel you own."),style=MaterialTheme.typography.bodySmall)
-    OutlinedTextField(query,{query=it.take(80)},label={Text(tr("পরিচিত চ্যানেলের নাম","Known channel name"))},singleLine=true,enabled=available,modifier=Modifier.fillMaxWidth())
+    Text(tr("২. গ্রুপ বা চ্যানেল নির্বাচন","2. Select group or channel"),style=MaterialTheme.typography.titleLarge)
+    Text(tr("পরিচিত গ্রুপের অনুমতি দেখা যাবে। গ্রুপে প্রেরণ ও স্বয়ংক্রিয় শিডিউল এখনো পরীক্ষাধীন।","Inspect known group permissions. Group sending and automatic scheduling are still in acceptance."),style=MaterialTheme.typography.bodySmall)
+    OutlinedTextField(query,{query=it.take(80)},label={Text(tr("পরিচিত গ্রুপ বা চ্যানেল","Known group or channel"))},singleLine=true,enabled=available,modifier=Modifier.fillMaxWidth())
     OutlinedButton(enabled=available&&LiveChatRules.validSearch(query),onClick={session.findChannels(query)},modifier=Modifier.fillMaxWidth()){
-        Text(tr("লোকাল চ্যানেল খুঁজুন","Find known channels"))
+        Text(tr("পরিচিত গ্রুপ ও চ্যানেল খুঁজুন","Find known groups and channels"))
     }
     if(session.operationBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
     session.channelRows.forEach{row->
         OutlinedButton(enabled=available,onClick={session.inspectChannel(row.id)},modifier=Modifier.fillMaxWidth()){
-            Text(row.title+" · "+row.id)
+            Text(row.title+" · "+if(row.kind==LiveChatKind.GROUP)tr("গ্রুপ","Group")else tr("চ্যানেল","Channel"))
         }
     }
-    if(permission!=null){
+    val selectedGroup=permission!=null&&session.channelRows.any{it.id==permission.chatId&&it.kind==LiveChatKind.GROUP}
+    if(permission!=null&&selectedGroup){
+        OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(20.dp)){
+            Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                Text(selectedTitle?:permission.chatId.toString(),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+                val c=permission.assessment.content
+                Text(if(permission.assessment.state==DestinationPermissionState.AVAILABLE)tr("Telegram-এর পোস্ট অনুমতি পাওয়া গেছে","Telegram posting permissions found")else tr("পোস্ট অনুমতি নিশ্চিত নয়","Posting permission unavailable"))
+                Text(tr("টেক্সট","Text")+": "+if(c.text)tr("অনুমতি আছে","Allowed")else tr("বন্ধ","Denied"))
+                Text(tr("ছবি","Photo")+": "+if(c.photo)tr("অনুমতি আছে","Allowed")else tr("বন্ধ","Denied"))
+                Text(tr("ভিডিও","Video")+": "+if(c.video)tr("অনুমতি আছে","Allowed")else tr("বন্ধ","Denied"))
+                Text(tr("গ্রুপের নিয়মে স্বয়ংক্রিয় পোস্ট অনুমোদিত হতে হবে। এই বিল্ডে গ্রুপে প্রেরণ বন্ধ।","Group rules must allow automated posts. Group sending is locked in this build."),style=MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+    if(permission!=null&&!selectedGroup){
         OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(20.dp)){
             Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
                 Text(tr("নির্বাচিত চ্যানেল","Selected channel"),style=MaterialTheme.typography.labelMedium)
