@@ -204,6 +204,7 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
     LaunchedEffect(Unit){CustomerLicenseOwner.initialize(context.applicationContext)}
     val state=CustomerLicenseOwner.status
     val working=CustomerLicenseOwner.busy
+    var packageDetails by remember { mutableStateOf(false) }
     var code by remember(CustomerLicenseOwner.isForeground){mutableStateOf("")}
     DisposableEffect(Unit){onDispose{code=""}}
     Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer,contentColor=MaterialTheme.colorScheme.onPrimaryContainer)){
@@ -254,25 +255,31 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
                         Text(tr("বরাদ্দ স্লট: ","Allocated slots: ")+lease.allocated+" / "+lease.limit,style=MaterialTheme.typography.bodyMedium)
                         LinearProgressIndicator(progress={ (lease.allocated.toFloat()/lease.limit.coerceAtLeast(1)).coerceIn(0f,1f) },modifier=Modifier.fillMaxWidth())
                         Text(tr("স্লট বরাদ্দের পরে Telegram-এ আলাদাভাবে সংযোগ করতে হবে।","An allocated slot still needs a Telegram connection."),style=MaterialTheme.typography.bodySmall)
-                        Text(tr("লাইসেন্সে অনুমোদিত ফিচার","License entitlements"),style=MaterialTheme.typography.titleSmall)
-                        val features=listOf(PostingFeature.TEXT to tr("টেক্সট","Text"),PostingFeature.MEDIA to tr("মিডিয়া","Media"),PostingFeature.ONCE to tr("একবারের শিডিউল","Once scheduling"))
-                        features.forEach { (feature,label) ->
-                            Text(label+" · "+if(FeaturePolicy.allows(lease.featureMask,feature))tr("অনুমোদিত","Allowed") else tr("বন্ধ","Disabled"),style=MaterialTheme.typography.bodySmall)
+                        Text(tr("পোস্টিং এখনো পরীক্ষাধীন।","Posting remains locked for acceptance."),style=MaterialTheme.typography.bodySmall)
+                        TextButton(onClick={packageDetails=!packageDetails}){
+                            Text(if(packageDetails)tr("প্যাকেজের তথ্য লুকান","Hide package details")else tr("প্যাকেজের বিস্তারিত","Package details"))
                         }
-                        Text(tr("এটি লাইসেন্সের অনুমতি; বাস্তব customer posting এখনো চালু নয়।","These are entitlements; live customer posting is not enabled."),style=MaterialTheme.typography.bodySmall)
+                        if(packageDetails){
+                            Text(tr("লাইসেন্সে অনুমোদিত ফিচার","License entitlements"),style=MaterialTheme.typography.titleSmall)
+                            val features=listOf(PostingFeature.TEXT to tr("টেক্সট","Text"),PostingFeature.MEDIA to tr("মিডিয়া","Media"),PostingFeature.ONCE to tr("একবারের শিডিউল","Once scheduling"))
+                            features.forEach { (feature,label) ->
+                                Text(label+" · "+if(FeaturePolicy.allows(lease.featureMask,feature))tr("অনুমোদিত","Allowed") else tr("বন্ধ","Disabled"),style=MaterialTheme.typography.bodySmall)
+                            }
+                            Text(tr("এটি লাইসেন্সের অনুমতি, প্রেরণের নিশ্চয়তা নয়।","Entitlements do not indicate live sending availability."),style=MaterialTheme.typography.bodySmall)
+                            Text(tr("এই lease-এর মেয়াদ: ","This lease expires: ")+java.time.Instant.ofEpochSecond(lease.expiresAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime())
+                            Text(tr("এটি সাবস্ক্রিপশনের শেষ তারিখ নয়।","This is not the subscription expiry date."),style=MaterialTheme.typography.bodySmall)
+                        }
                         Text(tr("বরাদ্দের জন্য অবশিষ্ট: ","Remaining allocation: ")+(lease.limit-lease.allocated).coerceAtLeast(0))
                         if(lease.allocated>lease.limit)Text(tr("নিষ্ক্রিয় অতিরিক্ত স্লট: ","Parked slots: ")+(lease.allocated-lease.limit))
                         Button(enabled=!working&&lease.allocated<lease.limit,onClick={CustomerLicenseOwner.reserveSlot()},modifier=Modifier.fillMaxWidth()){
-                            Text(tr("একটি খালি স্লট বরাদ্দ করুন","Allocate one empty slot"))
+                            Text(tr("অ্যাকাউন্ট স্লট যোগ করুন","Add account slot"))
                         }
-                        Text(tr("স্লট বরাদ্দ মানে Telegram login নয়।","Allocating a slot is not a Telegram login."),style=MaterialTheme.typography.bodySmall)
-                        Text(tr("এই lease-এর মেয়াদ: ","This lease expires: ")+java.time.Instant.ofEpochSecond(lease.expiresAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime())
-                        Text(tr("এটি সাবস্ক্রিপশনের শেষ তারিখ নয়।","This is not the subscription expiry date."),style=MaterialTheme.typography.bodySmall)
+
                     }else Text(tr("মেয়াদ শেষ, নেটওয়ার্ক সমস্যা বা অনুমতি বাতিল হলে নতুন কাজ বন্ধ থাকবে।","Expired, unavailable or revoked authorization blocks new work."))
                 }
             }
             OutlinedButton(enabled=!working,onClick={CustomerLicenseOwner.refresh()},modifier=Modifier.fillMaxWidth()){Text(tr("লাইসেন্সের অবস্থা দেখুন","Refresh license status"))}
-            Text(tr("অ্যাপ সামনে থাকলে অনলাইন যাচাই হবে। ব্যর্থ হলে অন্তত ৫ মিনিট পর আবার চেষ্টা করা হবে।","Online renewal runs while foregrounded. Failed attempts have a cooldown of at least five minutes."),style=MaterialTheme.typography.bodySmall)
+            if(packageDetails)Text(tr("অ্যাপ সামনে থাকলে অনলাইন যাচাই হবে। ব্যর্থ হলে অন্তত ৫ মিনিট পর আবার চেষ্টা করা হবে।","Online renewal runs while foregrounded. Failed attempts have a cooldown of at least five minutes."),style=MaterialTheme.typography.bodySmall)
         }
         null->Text(tr("নিরাপদ স্টোরেজ যাচাই প্রয়োজন।","Secure storage must be checked."))
     }

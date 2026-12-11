@@ -66,10 +66,39 @@ import android.content.Context
                         Text("TGPostOne",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                         Text(tr("নিরাপদ পোস্টিং ওয়ার্কস্পেস","SECURE POSTING WORKSPACE"),style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
                     }
-                    TextButton(onClick={bn=!bn; prefs.edit().putBoolean("bn",bn).apply()}) { Text(if(bn)"EN" else "বাংলা",fontWeight=FontWeight.SemiBold) }
+                    if(customer){
+                        TextButton(onClick={appearanceExpanded=true}) { Text(tr("সেটিংস","Settings"),fontWeight=FontWeight.SemiBold) }
+                    }else{
+                        TextButton(onClick={bn=!bn; prefs.edit().putBoolean("bn",bn).apply()}) { Text(if(bn)"EN" else "বাংলা",fontWeight=FontWeight.SemiBold) }
+                    }
                 }
                 val themeLabels=listOf(tr("সিস্টেম","System"),tr("লাইট","Light"),tr("ডার্ক","Dark"))
-                OutlinedCard(shape=RoundedCornerShape(20.dp),modifier=Modifier.fillMaxWidth()) {
+                if(customer && appearanceExpanded){
+                    // A dialog keeps the login/composer subtree mounted. Do not save OTP or draft state.
+                    AlertDialog(onDismissRequest={appearanceExpanded=false},
+                        title={Text(tr("সেটিংস","Settings"))},
+                        text={
+                            Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                                Text(tr("ভাষা","Language"),style=MaterialTheme.typography.titleSmall)
+                                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                    FilterChip(selected=bn,onClick={bn=true;prefs.edit().putBoolean("bn",true).apply()},label={Text("বাংলা")})
+                                    FilterChip(selected=!bn,onClick={bn=false;prefs.edit().putBoolean("bn",false).apply()},label={Text("English")})
+                                }
+                                HorizontalDivider()
+                                Text(tr("অ্যাপের থিম","Appearance"),style=MaterialTheme.typography.titleSmall)
+                                themeLabels.forEachIndexed { i,label ->
+                                    Row(verticalAlignment=Alignment.CenterVertically){
+                                        RadioButton(selected=mode==i,onClick={mode=i;prefs.edit().putInt("theme_mode",i).apply()})
+                                        Text(label)
+                                    }
+                                }
+                                Text("TGPostOne · "+BuildConfig.VERSION_NAME,style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
+                            }
+                        },
+                        confirmButton={TextButton(onClick={appearanceExpanded=false}){Text(tr("সম্পন্ন","Done"))}}
+                    )
+                }
+                if(!customer)OutlinedCard(shape=RoundedCornerShape(20.dp),modifier=Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(horizontal=14.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                             Column(Modifier.weight(1f)){
@@ -96,7 +125,7 @@ import android.content.Context
                     Text(tr("Telegram অ্যাকাউন্ট","Telegram account"),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
                     NativeLoginPanel(bn)
                 }
-                Text(tr("অ্যাপের সংস্করণ","App version")+" · "+BuildConfig.VERSION_NAME,color=colors.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)
+                if(!customer)Text(tr("অ্যাপের সংস্করণ","App version")+" · "+BuildConfig.VERSION_NAME,color=colors.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)
                 if(!pilot && !customer) {
                     HorizontalDivider()
                     Text(tr("আগের ওয়ার্কস্পেস","Existing workspace"),fontWeight=FontWeight.SemiBold)

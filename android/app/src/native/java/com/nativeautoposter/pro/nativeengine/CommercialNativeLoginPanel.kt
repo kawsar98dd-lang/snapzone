@@ -540,6 +540,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     var text by remember(session){mutableStateOf("")}
     var once by remember(session){mutableStateOf(false)}
     var date by remember(session){mutableStateOf("")}
+    var receiptsExpanded by remember(session){mutableStateOf(false)}
     val available=enabled&&!session.operationBusy
     val permission=session.destination
     val selectedTitle=permission?.let{p->session.channelRows.firstOrNull{it.id==p.chatId}?.title}
@@ -576,10 +577,17 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         }
     }
     if(record!=null)Text(tr("সর্বশেষ রেকর্ড: ","Last record: ")+record.state.name)
-    OutlinedButton(enabled=available,onClick={session.loadHistory()},modifier=Modifier.fillMaxWidth()){
-        Text(tr("সর্বশেষ ৫০টি রেকর্ড","Last 50 receipts"))
+    OutlinedButton(enabled=available,onClick={
+        if(receiptsExpanded)receiptsExpanded=false
+        else{receiptsExpanded=true;session.loadHistory()}
+    },modifier=Modifier.fillMaxWidth()){
+        Text(if(receiptsExpanded)tr("ইতিহাস লুকান","Hide history")else tr("পোস্টের ইতিহাস","Post history"))
     }
-    session.history.forEach{r->Text(r.state.name+" · "+r.chatId+" · "+r.attempt.toString().take(8),style=MaterialTheme.typography.bodySmall)}
+    if(receiptsExpanded){
+        if(session.history.isEmpty()&&!session.operationBusy)
+            Text(tr("কোনো যাচাইকৃত রেকর্ড দেখানো যাচ্ছে না।","No verified receipts to display."),style=MaterialTheme.typography.bodySmall)
+        session.history.forEach{r->Text(r.state.name+" · "+r.chatId+" · "+r.attempt.toString().take(8),style=MaterialTheme.typography.bodySmall)}
+    }
     var review by remember(session,record){mutableStateOf(false)}
     if(record?.state==OwnerPostState.IN_FLIGHT){
         Text(tr("আগের ফল অনিশ্চিত; নতুন পোস্ট বন্ধ। Telegram-এ যাচাই করুন।","Previous result unconfirmed; new sends blocked. Verify in Telegram."),color=MaterialTheme.colorScheme.error)
