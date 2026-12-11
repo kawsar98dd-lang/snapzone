@@ -31,6 +31,8 @@ internal object CommercialCandidateConfig {
     // Private owner-controlled login acceptance; public CI always leaves this false.
     private const val OWNED_TEXT_ENABLED=false
     private const val OWNED_MEDIA_ENABLED=false
+    private const val OWNED_FORWARD_ENABLED=false
+    fun ownedForwardEnabled(context:Context)=OWNED_FORWARD_ENABLED&&appConfig(context)!=null
     fun ownedMediaEnabled(context:Context)=OWNED_MEDIA_ENABLED&&appConfig(context)!=null
     fun ownedTextEnabled(context:Context)=OWNED_TEXT_ENABLED&&appConfig(context)!=null
     fun appConfig(context:Context):SavedApiConfig? {

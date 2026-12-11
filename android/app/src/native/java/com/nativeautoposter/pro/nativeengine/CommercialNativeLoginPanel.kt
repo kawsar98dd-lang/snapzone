@@ -42,7 +42,47 @@ private class CommercialNativeSession(
     var destination by mutableStateOf<LiveDestinationPermission?>(null);private set
     var lastRecord by mutableStateOf<OwnerPostRecord?>(null);private set
     var history by mutableStateOf<List<OwnerPostRecord>>(emptyList());private set
+    var forwardRows by mutableStateOf<List<ForwardChoice>>(emptyList());private set
+    var forwardSourceTitle by mutableStateOf("");private set
+    private var forwardSource:Long?=null
     private var attemptStartedThisConnection=false
+    private fun forwardKind(message:TdApi.Message):ForwardKind? = when(message.content){
+        is TdApi.MessageText->ForwardKind.TEXT
+        is TdApi.MessagePhoto->ForwardKind.PHOTO
+        is TdApi.MessageVideo->ForwardKind.VIDEO
+        else->null
+    }
+    private fun choice(message:TdApi.Message):ForwardChoice? {
+        val kind=forwardKind(message)?:return null
+        if(message.id<=0||message.chatId==0L||message.date<=0||message.editDate<0||message.sendingState!=null||message.schedulingState!=null)return null
+        return ForwardChoice(message.chatId,message.id,kind,message.date,message.editDate)
+    }
+    fun clearForwardSource(){
+        if(operationBusy)return
+        forwardRows=emptyList();forwardSource=null;forwardSourceTitle=""
+    }
+    fun loadForwardSource(chatId:Long){
+        perform { account->
+            forwardRows=emptyList();forwardSource=null;forwardSourceTitle=""
+            check(destination?.chatId==chatId&&chatId in listedIds)
+            val ownership=freshOwnership(account,chatId)
+            check(ownership.ownedChannel&&ownership.assessment.state==DestinationPermissionState.AVAILABLE)
+            val title=channelRows.firstOrNull{it.id==chatId}?.title?:error("SOURCE")
+            val result=provider(account,TdApi.GetChatHistory(chatId,0L,0,10,false)) as? TdApi.Messages?:error("SOURCE")
+            val rows=result.messages.filterNotNull().mapNotNull{choice(it)}.filter{it.sourceChat==chatId}.distinctBy{it.messageId}.take(10)
+            check(ready(account))
+            forwardSource=chatId;forwardSourceTitle=title;forwardRows=rows
+        }
+    }
+    private suspend fun verifyForward(account:Long,selected:ForwardChoice,op:CommercialOperation){
+        check(selected in forwardRows&&forwardSource==selected.sourceChat)
+        val ownership=freshOwnership(account,selected.sourceChat,true)
+        check(CommercialContentRules.permits(ownership,account,selected.sourceChat,op))
+        val current=provider(account,TdApi.GetMessage(selected.sourceChat,selected.messageId)) as? TdApi.Message?:error("SOURCE")
+        check(choice(current)==selected)
+        val properties=provider(account,TdApi.GetMessageProperties(selected.sourceChat,selected.messageId)) as? TdApi.MessageProperties?:error("SOURCE")
+        check(properties.canBeForwarded)
+    }
     fun loadHistory(){
         perform { account->
             val rows=withContext(Dispatchers.IO){journal.history(account)}
@@ -128,8 +168,8 @@ private class CommercialNativeSession(
             check(ready(account));channelRows=result;listedIds=result.map{it.id}.toSet()
         }
     }
-    private suspend fun freshOwnership(account:Long,chatId:Long):LiveDestinationPermission {
-        check(chatId in listedIds)
+    private suspend fun freshOwnership(account:Long,chatId:Long,source:Boolean=false):LiveDestinationPermission {
+        check(chatId in listedIds||(source&&forwardSource==chatId))
         fun denied()=LiveDestinationPermission(chatId,account,DestinationAssessment(DestinationPermissionState.UNKNOWN))
         val chat=provider(account,TdApi.GetChat(chatId)) as? TdApi.Chat?:return denied()
         val type=chat.type as? TdApi.ChatTypeSupergroup?:return denied()
@@ -156,14 +196,20 @@ private class CommercialNativeSession(
     /** Single user-confirmed text or local media, no repeat, no automatic retry.
      * No dispatch before durable marker, fresh provider ownership and current lease.
      * Remains hard-locked until actual native and physical acceptance. */
-    fun postContent(chatId:Long,text:String,at:Int,media:OwnerMediaInput?,confirmed:Boolean):Boolean{
-        if(!confirmed||!(if(media==null)CommercialCandidateConfig.ownedTextEnabled(context) else CommercialCandidateConfig.ownedMediaEnabled(context)))return false
-        val op=when(media?.kind){
+    fun postContent(chatId:Long,text:String,at:Int,media:OwnerMediaInput?,confirmed:Boolean,forward:ForwardChoice?=null):Boolean{
+        if(!confirmed)return false
+        if(forward!=null){
+            if(media!=null||text.isNotEmpty()||!CommercialCandidateConfig.ownedForwardEnabled(context)||
+                forward !in forwardRows||forwardSource!=forward.sourceChat)return false
+        }else if(!(if(media==null)CommercialCandidateConfig.ownedTextEnabled(context) else CommercialCandidateConfig.ownedMediaEnabled(context)))return false
+        val op=if(forward!=null)CommercialForwardRules.operation(forward.kind,at) else when(media?.kind){
             null->CommercialTextRules.operation(at)
             OwnerMediaKind.PHOTO->if(at==0)CommercialOperation.PHOTO else CommercialOperation.ONCE_PHOTO
             OwnerMediaKind.VIDEO->if(at==0)CommercialOperation.VIDEO else CommercialOperation.ONCE_VIDEO
         }
-        if(!CommercialContentRules.valid(text,op,at,System.currentTimeMillis()/1000L))return false
+        fun valid()=if(forward==null)CommercialContentRules.valid(text,op,at,System.currentTimeMillis()/1000L)
+            else CommercialForwardRules.valid(forward,chatId,at,System.currentTimeMillis()/1000L)
+        if(!valid())return false
         val account=gate.state.accountId?:return false
         val selected=destination?:return false
         if(!CustomerLicenseOwner.permitsOperation(scope,op)||chatId !in listedIds||
@@ -186,7 +232,8 @@ private class CommercialNativeSession(
                 }
                 check(permitted())
                 check(CommercialContentRules.permits(freshOwnership(account,chatId),account,chatId,op))
-                check(permitted()&&CommercialContentRules.valid(text,op,at,System.currentTimeMillis()/1000L))
+                if(forward!=null)verifyForward(account,forward,op)
+                check(permitted()&&valid())
                 val active=checkNotNull(client)
                 val options=TdApi.MessageSendOptions().apply{
                     disableNotification=true;allowPaidBroadcast=false;paidMessageStarCount=0;onlyPreview=false
@@ -198,12 +245,18 @@ private class CommercialNativeSession(
                     suspendCancellableCoroutine<TdApi.Object>{c->
                         check(permitted()&&client===active)
                         invoked=true
-                        active.send(TdApi.SendMessage(chatId,null,null,options,null,input)){r->if(c.isActive)c.resume(r)}
+                        if(forward==null)active.send(TdApi.SendMessage(chatId,null,null,options,null,input)){r->if(c.isActive)c.resume(r)}
+                        else active.send(TdApi.ForwardMessages().apply{
+                            this.chatId=chatId;fromChatId=forward.sourceChat;messageIds=longArrayOf(forward.messageId)
+                            this.options=options;sendCopy=false;removeCaption=false
+                        }){r->if(c.isActive)c.resume(r)}
                     }
                 }
                 check(permitted()&&client===active)
                 if(response is TdApi.Error&&response.code==429){close();error("RATE_LIMIT")}
-                val msg=response as? TdApi.Message?:error("UNCONFIRMED")
+                val msg=if(forward==null)response as? TdApi.Message
+                    else (response as? TdApi.Messages)?.messages?.singleOrNull()
+                checkNotNull(msg){"UNCONFIRMED"}
                 check(msg.chatId==chatId&&msg.isOutgoing&&msg.id!=0L&&scheduleMatches(msg,at))
                 val receipt=when(msg.sendingState){
                     null->Receipt(msg.id,CommercialTextRules.receiptState(at),msg.id)
@@ -395,6 +448,7 @@ private class CommercialNativeSession(
         if(closed||stopping)return
         stopping=true
         watch?.done?.cancel();destination=null;listedIds=emptySet();channelRows=emptyList()
+        forwardRows=emptyList();forwardSource=null;forwardSourceTitle=""
         clearPause()
         expiryTimer?.let{main.removeCallbacks(it)}
         CustomerLicenseOwner.disconnected(scope)
@@ -572,6 +626,9 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     var once by remember(session){mutableStateOf(false)}
     var date by remember(session){mutableStateOf("")}
     var receiptsExpanded by remember(session){mutableStateOf(false)}
+    var forwardMode by remember(session){mutableStateOf(false)}
+    var forwardChoice by remember(session,session.forwardRows){mutableStateOf<ForwardChoice?>(null)}
+    var forwardConfirm by remember(session,forwardChoice,session.destination,enabled,session.operationBusy){mutableStateOf(false)}
     val available=enabled&&!session.operationBusy
     val permission=session.destination
     val selectedTitle=permission?.let{p->session.channelRows.firstOrNull{it.id==p.chatId}?.title}
@@ -650,7 +707,50 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         }
     }
     if(owned){
-        Text(tr("৩. পোস্ট লিখুন ও নিশ্চিত করুন","3. Compose and confirm"),style=MaterialTheme.typography.titleMedium)
+        Text(tr("৩. পোস্টের ধরন","3. Post type"),style=MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            FilterChip(selected=!forwardMode,onClick={forwardMode=false},enabled=available,label={Text(tr("নতুন পোস্ট","New post"))})
+            FilterChip(selected=forwardMode,onClick={forwardMode=true},enabled=available,label={Text(tr("ফরোয়ার্ড","Forward"))})
+        }
+    }
+    if(owned&&forwardMode){
+        Text(tr("প্রথমে উৎস চ্যানেল নির্বাচন করে পোস্ট দেখুন। তারপর গন্তব্য চ্যানেল খুঁজে নির্বাচন করুন।","Select your source channel and load posts, then search and select your destination."),style=MaterialTheme.typography.bodySmall)
+        OutlinedButton(enabled=available,onClick={permission?.let{session.loadForwardSource(it.chatId)}},modifier=Modifier.fillMaxWidth()){
+            Text(tr("এই চ্যানেলের সাম্প্রতিক পোস্ট","Recent posts from this channel"))
+        }
+        if(session.forwardSourceTitle.isNotEmpty()){
+            Text(tr("উৎস: ","Source: ")+session.forwardSourceTitle,style=MaterialTheme.typography.titleSmall)
+            TextButton(enabled=available,onClick={forwardChoice=null;session.clearForwardSource()}){Text(tr("উৎস সরান","Clear source"))}
+            session.forwardRows.forEach{row->
+                Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                    RadioButton(selected=forwardChoice==row,onClick={forwardChoice=row},enabled=available)
+                    Column(Modifier.weight(1f)){
+                        Text(when(row.kind){ForwardKind.TEXT->tr("টেক্সট","Text");ForwardKind.PHOTO->tr("ছবি","Photo");ForwardKind.VIDEO->tr("ভিডিও","Video")})
+                        Text(OwnerSchedulePlanner.display(row.date.toLong(),java.time.ZoneId.systemDefault())+" · "+row.messageId,style=MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+        Text(tr("মূল উৎস বজায় থাকবে। Telegram অনুমতি না দিলে ফরোয়ার্ড হবে না।","Original attribution is retained. Telegram must allow forwarding."),style=MaterialTheme.typography.bodySmall)
+        if(!CommercialCandidateConfig.ownedForwardEnabled(context))Text(tr("ফরোয়ার্ড এখন পরীক্ষাধীন; প্রেরণ বন্ধ।","Forwarding is in acceptance; sending is locked."),style=MaterialTheme.typography.bodySmall)
+        val picked=forwardChoice
+        // Initial acceptance only: one immediate forward. Once and recurrence are separate gates.
+        val canForward=picked!=null&&permission!=null&&CommercialForwardRules.valid(picked,permission.chatId,0,System.currentTimeMillis()/1000L)&&
+            CommercialCandidateConfig.ownedForwardEnabled(context)&&available&&OwnerPostRules.canStart(record)&&
+            CustomerLicenseOwner.permitsOperation(session.scope,CommercialForwardRules.operation(picked.kind,0))
+        Button(enabled=canForward,onClick={forwardConfirm=true},modifier=Modifier.fillMaxWidth()){
+            Text(tr("ফরোয়ার্ড পর্যালোচনা","Review forward"))
+        }
+        if(forwardConfirm&&canForward&&picked!=null&&permission!=null)AlertDialog(
+            onDismissRequest={forwardConfirm=false},
+            title={Text(tr("একটি পোস্ট ফরোয়ার্ড করবেন?","Forward one post?"))},
+            text={Text(tr("উৎস: ","Source: ")+session.forwardSourceTitle+" · "+picked.messageId+"\n"+tr("গন্তব্য: ","Destination: ")+(selectedTitle?:permission.chatId.toString())+" · "+permission.chatId)},
+            confirmButton={TextButton(onClick={forwardConfirm=false;session.postContent(permission.chatId,"",0,null,true,picked)}){Text(tr("নিশ্চিত","Confirm"))}},
+            dismissButton={TextButton(onClick={forwardConfirm=false}){Text(tr("বাতিল","Cancel"))}}
+        )
+    }
+    if(owned&&!forwardMode){
+        Text(tr("পোস্ট লিখুন ও নিশ্চিত করুন","Compose and confirm"),style=MaterialTheme.typography.titleMedium)
         if(media!=null){Text(tr("বাছাই করা মিডিয়া","Selected media")+" · "+media.kind.name);OutlinedButton(enabled=available,onClick=clearMedia){Text(tr("সরান","Clear"))}}
         val maxLength=if(media==null)OwnerPostRules.MAX_TEXT else 1024
         OutlinedTextField(text,{text=it.take(maxLength)},label={Text(if(media==null)tr("পোস্ট লিখুন","Write post") else tr("ক্যাপশন (ঐচ্ছিক)","Caption (optional)"))},enabled=available,modifier=Modifier.fillMaxWidth(),minLines=3,maxLines=8,
