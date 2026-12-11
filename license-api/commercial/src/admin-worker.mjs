@@ -1,5 +1,6 @@
 // Directly Access-protected Worker only. No static-assets router, service binding,
 // public customer routes, dev identity override, or header-based authentication.
+import {ADMIN_PROOF_PATH,verifyRuntimeFromAdmin} from './runtime-proof.mjs';
 import {createCustomer,changeCustomer,listCustomers} from "./admin-core.mjs";
 import {createActivationGrant} from "./activation.mjs";
 import {dashboardHtml,dashboardCss,dashboardJs} from "./admin-dashboard.mjs";
@@ -80,8 +81,13 @@ async function auditList(db,customer){
 }
 export default {
   async fetch(request,env,ctx){
-    if(!configured(env))return error(503,"ADMIN_UNAVAILABLE");
     const url=new URL(request.url);
+    if(env.ADMIN_ENABLED==="false"&&url.pathname===ADMIN_PROOF_PATH&&request.method==="GET"&&!url.search){
+      // Reuse exactly the existing Access audience + owner identity checks.
+      if(url.origin!==env.ADMIN_ORIGIN||!await authenticated(ctx,env))return error(403,"ACCESS_DENIED");
+      try{return reply(200,await verifyRuntimeFromAdmin(env));}catch{return error(503,"RUNTIME_PROOF_FAILED");}
+    }
+    if(!configured(env))return error(503,"ADMIN_UNAVAILABLE");
     if(url.origin!==env.ADMIN_ORIGIN)return error(403,"ACCESS_DENIED");
     if(!await authenticated(ctx,env))return error(403,"ACCESS_DENIED");
     const method=request.method,path=url.pathname,db=env.COMMERCIAL_DB;
