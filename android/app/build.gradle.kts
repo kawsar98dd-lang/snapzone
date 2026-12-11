@@ -108,3 +108,17 @@ tasks.register("nativeDependencyInventory") {
         report.get().asFile.apply { parentFile.mkdirs(); writeText(coordinates.joinToString("\n", postfix = "\n")) }
     }
 }
+
+/** Resolve AGP's actual UTP artifacts before booting the emulator. CI-only, no dependency override. */
+tasks.register("prepareNativeInstrumentationDependencies") {
+    doLast {
+        check(nativeTdlib) { "Native instrumentation requires nativeTdlib" }
+        val utp = configurations.filter { it.isCanBeResolved && it.name.startsWith("_internal-unified-test-platform-") }
+        check(utp.any { it.name == "_internal-unified-test-platform-android-device-provider-ddmlib" }) { "AGP UTP provider configuration missing" }
+        utp.sortedBy { it.name }.forEach { configuration ->
+            val resolved = configuration.resolve()
+            check(resolved.all { it.isFile }) { "UTP artifact missing" }
+            println("Resolved "+configuration.name+": "+resolved.size+" artifacts")
+        }
+    }
+}

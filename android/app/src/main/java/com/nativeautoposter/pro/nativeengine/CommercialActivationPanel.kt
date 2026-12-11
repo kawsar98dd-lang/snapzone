@@ -27,6 +27,8 @@ internal object CommercialCandidateConfig {
     // never prompt customers for API credentials. No sample or borrowed pair.
     private const val NATIVE_LOGIN_ENABLED=false
     private const val OWNED_TEXT_ENABLED=false
+    private const val OWNED_MEDIA_ENABLED=false
+    fun ownedMediaEnabled(context:Context)=OWNED_MEDIA_ENABLED&&appConfig(context)!=null
     fun ownedTextEnabled(context:Context)=OWNED_TEXT_ENABLED&&appConfig(context)!=null
     private const val TELEGRAM_API_ID=0
     private const val TELEGRAM_API_HASH=""

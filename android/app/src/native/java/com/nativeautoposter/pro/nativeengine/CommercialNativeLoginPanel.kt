@@ -3,6 +3,8 @@ package com.nativeautoposter.pro.nativeengine
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -37,6 +39,25 @@ private class CommercialNativeSession(
     var channelRows by mutableStateOf<List<LiveChatRow>>(emptyList());private set
     var destination by mutableStateOf<LiveDestinationPermission?>(null);private set
     var lastRecord by mutableStateOf<OwnerPostRecord?>(null);private set
+    var history by mutableStateOf<List<OwnerPostRecord>>(emptyList());private set
+    private var attemptStartedThisConnection=false
+    fun loadHistory(){
+        perform { account->
+            val rows=withContext(Dispatchers.IO){journal.history(account)}
+            check(ready(account));history=rows;lastRecord=rows.firstOrNull()
+        }
+    }
+    /** Only after reconnect and explicit external review. No delivery claim or retry. */
+    fun reviewUncertain(expected:OwnerPostRecord,confirmed:Boolean){
+        if(!confirmed||attemptStartedThisConnection||expected.state!=OwnerPostState.IN_FLIGHT)return
+        perform { account->
+            check(expected.accountId==account&&ready(account))
+            lastRecord=withContext(NonCancellable+Dispatchers.IO){journal.acknowledgeUncertain(expected,account,true)}
+            history=withContext(Dispatchers.IO){journal.history(account)}
+            operationNotice="REVIEWED_UNCERTAIN"
+        }
+    }
+    fun mayReview()=!attemptStartedThisConnection&&lastRecord?.state==OwnerPostState.IN_FLIGHT
     var operationBusy by mutableStateOf(false);private set
     var operationNotice by mutableStateOf("");private set
     private var listedIds:Set<Long> = emptySet()
@@ -125,28 +146,35 @@ private class CommercialNativeSession(
     /** Single user-confirmed text, no media, no repeat, no automatic retry.
      * No dispatch before durable marker, fresh provider ownership and current lease.
      * Remains hard-locked until actual native and physical acceptance. */
-    fun postText(chatId:Long,text:String,at:Int,confirmed:Boolean){
-        if(!confirmed||!CommercialCandidateConfig.ownedTextEnabled(context))return
-        if(!CommercialTextRules.valid(text,at,System.currentTimeMillis()/1000L))return
+    fun postContent(chatId:Long,text:String,at:Int,media:OwnerMediaInput?,confirmed:Boolean){
+        if(!confirmed||!(if(media==null)CommercialCandidateConfig.ownedTextEnabled(context) else CommercialCandidateConfig.ownedMediaEnabled(context)))return
+        val op=when(media?.kind){
+            null->CommercialTextRules.operation(at)
+            OwnerMediaKind.PHOTO->if(at==0)CommercialOperation.PHOTO else CommercialOperation.ONCE_PHOTO
+            OwnerMediaKind.VIDEO->if(at==0)CommercialOperation.VIDEO else CommercialOperation.ONCE_VIDEO
+        }
+        if(!CommercialContentRules.valid(text,op,at,System.currentTimeMillis()/1000L))return
         perform { account->
-            val op=CommercialTextRules.operation(at)
             fun permitted()=ready(account)&&CustomerLicenseOwner.permitsOperation(scope,op)
             check(permitted()&&chatId in listedIds)
-            check(CommercialTextRules.permits(checkNotNull(destination),account,chatId))
+            check(CommercialContentRules.permits(checkNotNull(destination),account,chatId,op))
+            attemptStartedThisConnection=true
             val record=withContext(NonCancellable+Dispatchers.IO){journal.begin(account,chatId,at)}
             lastRecord=record
             var invoked=false
             val w=Watch(chatId,at);watch=w
             try{
                 check(permitted())
-                check(CommercialTextRules.permits(freshOwnership(account,chatId),account,chatId))
-                check(permitted()&&CommercialTextRules.valid(text,at,System.currentTimeMillis()/1000L))
+                val staged=if(media==null)null else withContext(Dispatchers.IO){OwnerMediaStage.prepare(context,scope.slot,record.attempt,media,text)}
+                check(permitted())
+                check(CommercialContentRules.permits(freshOwnership(account,chatId),account,chatId,op))
+                check(permitted()&&CommercialContentRules.valid(text,op,at,System.currentTimeMillis()/1000L))
                 val active=checkNotNull(client)
                 val options=TdApi.MessageSendOptions().apply{
                     disableNotification=true;allowPaidBroadcast=false;paidMessageStarCount=0;onlyPreview=false
                     if(at>0)schedulingState=TdApi.MessageSchedulingStateSendAtDate(at,0)
                 }
-                val input=TdApi.InputMessageText(TdApi.FormattedText(text,emptyArray<TdApi.TextEntity>()),
+                val input=staged?.second?:TdApi.InputMessageText(TdApi.FormattedText(text,emptyArray<TdApi.TextEntity>()),
                     TdApi.LinkPreviewOptions(true,"",false,false,false),false)
                 val response=withTimeout(30_000L){
                     suspendCancellableCoroutine<TdApi.Object>{c->
@@ -162,14 +190,14 @@ private class CommercialNativeSession(
                 val receipt=when(msg.sendingState){
                     null->Receipt(msg.id,CommercialTextRules.receiptState(at),msg.id)
                     is TdApi.MessageSendingStateFailed->Receipt(msg.id,OwnerPostState.FAILED,0)
-                    is TdApi.MessageSendingStatePending->{w.match(msg.id);withTimeout(45_000L){w.done.await()}}
+                    is TdApi.MessageSendingStatePending->{w.match(msg.id);withTimeout(if(media==null)45_000L else 180_000L){w.done.await()}}
                     else->error("UNCONFIRMED")
                 }
                 check(permitted())
-                lastRecord=withContext(NonCancellable+Dispatchers.IO){journal.finish(record,receipt.state,receipt.id)}
+                lastRecord=withContext(NonCancellable+Dispatchers.IO){journal.finish(record,receipt.state,receipt.id).also{staged?.first?.delete()}}
                 operationNotice=lastRecord?.state?.name?:"UNCONFIRMED"
             }catch(e:Exception){
-                if(!invoked)lastRecord=withContext(NonCancellable+Dispatchers.IO){journal.finish(record,OwnerPostState.NOT_DISPATCHED,0)}
+                if(!invoked)lastRecord=withContext(NonCancellable+Dispatchers.IO){journal.finish(record,OwnerPostState.NOT_DISPATCHED,0).also{OwnerMediaStage.cleanupUnsent(context,scope.slot,record.attempt)}}
                 throw e
             }finally{watch=null}
         }
@@ -381,6 +409,14 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     val slots=CustomerLicenseOwner.slots
     val configured=CommercialCandidateConfig.appConfig(context)!=null
     var selected by remember{mutableStateOf<AccountScope?>(null)}
+    // Ephemeral user selection made before starting a native connection.
+    var media by remember{mutableStateOf<OwnerMediaInput?>(null)}
+    val choosePhoto=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
+        media=uri?.takeIf{it.scheme=="content"}?.let{OwnerMediaInput(it,OwnerMediaKind.PHOTO)}
+    }
+    val chooseVideo=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
+        media=uri?.takeIf{it.scheme=="content"}?.let{OwnerMediaInput(it,OwnerMediaKind.VIDEO)}
+    }
     var expanded by remember{mutableStateOf(false)}
     var input by remember(state.stage,session,CustomerLicenseOwner.isForeground){mutableStateOf("")}
     val enabled=CustomerLicenseOwner.isForeground&&!state.busy&&!CustomerLicenseOwner.busy
@@ -388,6 +424,16 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     if(!configured){Text(tr("অ্যাপের নিজস্ব Telegram API configuration ও release অনুমোদন এখনো বাকি।","Registered app API configuration and release approval are pending."));return}
     // A snapshot is display-only; every start/action rechecks live monotonic lease.
     if(session==null){
+        if(CommercialCandidateConfig.ownedMediaEnabled(context)){
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                OutlinedButton(enabled=enabled,onClick={choosePhoto.launch("image/*")}){Text(tr("ছবি বাছাই","Choose photo"))}
+                OutlinedButton(enabled=enabled,onClick={chooseVideo.launch("video/mp4")}){Text(tr("ভিডিও বাছাই","Choose video"))}
+            }
+            if(media!=null){
+                Text(tr("মিডিয়া বাছাই হয়েছে","Media selected")+" · "+media?.kind?.name)
+                OutlinedButton(onClick={media=null}){Text(tr("সরান","Clear"))}
+            }
+        }
         val index=slots.indexOfFirst{it.scope==selected}
         Box {
             OutlinedButton(enabled=enabled&&slots.isNotEmpty(),onClick={expanded=true},modifier=Modifier.fillMaxWidth()){
@@ -440,7 +486,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         }
         AuthStage.READY->{
             Text(tr("Telegram পরিচয় যাচাই হয়েছে।","Telegram identity verified."))
-            CommercialOwnedChannelPanel(session,bn,enabled)
+            CommercialOwnedChannelPanel(session,bn,enabled,media,{media=null})
         }
         AuthStage.BLOCKED->Text(tr("সংযোগ বন্ধ বা অনিশ্চিত। প্রয়োজনে অ্যাপ প্রক্রিয়া পুনরায় শুরু করুন।","Connection blocked or uncertain. Restart the app process if necessary."),color=MaterialTheme.colorScheme.error)
         else->Unit
@@ -451,7 +497,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     }
 }
 
-@Composable private fun CommercialOwnedChannelPanel(session:CommercialNativeSession,bn:Boolean,enabled:Boolean){
+@Composable private fun CommercialOwnedChannelPanel(session:CommercialNativeSession,bn:Boolean,enabled:Boolean,media:OwnerMediaInput?,clearMedia:()->Unit){
     val context=LocalContext.current
     val tr:(String,String)->String={b,e->if(bn)b else e}
     var query by remember(session){mutableStateOf("")}
@@ -461,8 +507,9 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     var confirmation by remember(session){mutableStateOf(false)}
     val available=enabled&&!session.operationBusy
     val permission=session.destination
-    val owned=permission!=null&&CommercialTextRules.permits(permission,permission.accountId,permission.chatId)
-    val releaseEnabled=CommercialCandidateConfig.ownedTextEnabled(context)
+    val opBase=when(media?.kind){null->CommercialOperation.TEXT;OwnerMediaKind.PHOTO->CommercialOperation.PHOTO;OwnerMediaKind.VIDEO->CommercialOperation.VIDEO}
+    val owned=permission!=null&&CommercialContentRules.permits(permission,permission.accountId,permission.chatId,opBase)
+    val releaseEnabled=if(media==null)CommercialCandidateConfig.ownedTextEnabled(context) else CommercialCandidateConfig.ownedMediaEnabled(context)
     val parsed=if(!once)0 else OwnerSchedulePlanner.parseOnce(date,java.time.ZoneId.systemDefault())
         ?.takeIf{OwnerPostRules.validSchedule(it,System.currentTimeMillis()/1000L)}?.toInt()
     val record=session.lastRecord
@@ -480,26 +527,46 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     }
     if(permission!=null)Text(if(owned)tr("মালিকানা যাচাই হয়েছে।","Channel ownership verified.") else tr("মালিকানা নিশ্চিত নয়; পোস্ট বন্ধ।","Ownership not confirmed; posting denied."))
     if(record!=null)Text(tr("সর্বশেষ রেকর্ড: ","Last record: ")+record.state.name)
-    if(record?.state==OwnerPostState.IN_FLIGHT)
+    OutlinedButton(enabled=available,onClick={session.loadHistory()},modifier=Modifier.fillMaxWidth()){
+        Text(tr("সর্বশেষ ৫০টি রেকর্ড","Last 50 receipts"))
+    }
+    session.history.forEach{r->Text(r.state.name+" · "+r.chatId+" · "+r.attempt.toString().take(8),style=MaterialTheme.typography.bodySmall)}
+    var review by remember(session,record){mutableStateOf(false)}
+    if(record?.state==OwnerPostState.IN_FLIGHT){
         Text(tr("আগের ফল অনিশ্চিত; নতুন পোস্ট বন্ধ। Telegram-এ যাচাই করুন।","Previous result unconfirmed; new sends blocked. Verify in Telegram."),color=MaterialTheme.colorScheme.error)
+        if(session.mayReview()){
+            Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                Checkbox(checked=review,onCheckedChange={review=it},enabled=available)
+                Text(tr("Telegram-এ যাচাই করেছি; একই পোস্ট আবার পাঠাব না।","I checked Telegram and will not resend the same post."))
+            }
+            OutlinedButton(enabled=available&&review,onClick={session.reviewUncertain(record,true);review=false}){
+                Text(tr("অনিশ্চিত ফল পর্যালোচিত","Mark reviewed, not delivered"))
+            }
+        }
+    }
     if(owned){
-        OutlinedTextField(text,{text=it.take(OwnerPostRules.MAX_TEXT)},label={Text(tr("একটি টেক্সট পোস্ট","One text post"))},enabled=available,modifier=Modifier.fillMaxWidth(),minLines=3)
+        if(media!=null){Text(tr("বাছাই করা মিডিয়া","Selected media")+" · "+media.kind.name);OutlinedButton(enabled=available,onClick=clearMedia){Text(tr("সরান","Clear"))}}
+        OutlinedTextField(text,{text=it.take(if(media==null)OwnerPostRules.MAX_TEXT else 1024)},label={Text(if(media==null)tr("একটি টেক্সট পোস্ট","One text post") else tr("ক্যাপশন (ঐচ্ছিক)","Caption (optional)"))},enabled=available,modifier=Modifier.fillMaxWidth(),minLines=3)
         Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
             Checkbox(checked=once,onCheckedChange={once=it},enabled=available)
             Text(tr("একবার নির্ধারিত সময়ে","Schedule once"))
         }
         if(once)OutlinedTextField(date,{date=it.take(16)},label={Text("YYYY-MM-DD HH:mm")},singleLine=true,enabled=available,modifier=Modifier.fillMaxWidth())
         if(!releaseEnabled)Text(tr("চ্যানেল যাচাই ও পোস্ট প্রস্তুতি মাত্র; এই build-এ প্রেরণ বন্ধ।","Channel verification and preparation only; sending is locked in this build."),style=MaterialTheme.typography.bodySmall)
-        val op=CommercialTextRules.operation(parsed?:0)
-        Button(enabled=available&&releaseEnabled&&parsed!=null&&OwnerPostRules.validText(text)&&
+        val op=when(media?.kind){
+            null->CommercialTextRules.operation(parsed?:0)
+            OwnerMediaKind.PHOTO->if(once)CommercialOperation.ONCE_PHOTO else CommercialOperation.PHOTO
+            OwnerMediaKind.VIDEO->if(once)CommercialOperation.ONCE_VIDEO else CommercialOperation.VIDEO
+        }
+        Button(enabled=available&&releaseEnabled&&parsed!=null&&CommercialContentRules.valid(text,op,parsed,System.currentTimeMillis()/1000L)&&
             record?.state!=OwnerPostState.IN_FLIGHT&&CustomerLicenseOwner.permitsOperation(session.scope,op),
             onClick={confirmation=true},modifier=Modifier.fillMaxWidth()){Text(tr("একটি পোস্ট নিশ্চিত করুন","Confirm one post"))}
         if(confirmation&&permission!=null&&parsed!=null)AlertDialog(
             onDismissRequest={confirmation=false},
             title={Text(tr("একটি পোস্ট পাঠাবেন?","Send one post?"))},
-            text={Text(tr("চ্যানেল: ","Channel: ")+permission.chatId+"\n"+text)},
+            text={Text(tr("চ্যানেল: ","Channel: ")+permission.chatId+"\n"+(media?.kind?.name?:"TEXT")+"\n"+(if(parsed==0)tr("এখন","Now") else OwnerSchedulePlanner.display(parsed.toLong(),java.time.ZoneId.systemDefault()))+"\n"+text)},
             confirmButton={TextButton(onClick={
-                confirmation=false;session.postText(permission.chatId,text,parsed,true);text=""
+                confirmation=false;session.postContent(permission.chatId,text,parsed,media,true);text="";clearMedia()
             }){Text(tr("নিশ্চিত","Confirm"))}},
             dismissButton={TextButton(onClick={confirmation=false}){Text(tr("বাতিল","Cancel"))}}
         )
