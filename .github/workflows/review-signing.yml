@@ -157,3 +157,139 @@ jobs:
           path: verified-pilot/
           if-no-files-found: error
           retention-days: 7
+
+  customer-acceptance:
+    # Owner-only test delivery, not a production release. No checkout, Gradle, TDLib rebuild or application code execution.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/signing/v11-tgpostone-customer-acceptance' && github.repository == 'kawsar98dd-lang/snapzone' && github.actor == 'kawsar98dd-lang' && github.triggering_actor == 'kawsar98dd-lang'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    environment: apk-development
+    steps:
+      - name: Verify exact successful runs and pinned artifact archive
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          src=05c4f8803b01d8505c4db2c437508a9f0192c876
+          artifact=16526566754
+          digest=f653254e2e3fd87999ea17c8fbd26052f4262e65dfa3b452aad6c1db4d32a0b4
+          build=48788583011
+          dev=48788582853
+          for run in "$build" "$dev"; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$src" --arg repo "$GITHUB_REPOSITORY" '.head_sha==$sha and .head_branch=="verification/v11-tgpostone-customer-branding" and .head_repository.full_name==$repo and .event=="push" and .status=="completed" and .conclusion=="success"' >/dev/null
+          done
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" | jq -e --arg sha "$src" --arg digest "sha256:$digest" --argjson run "$build" '.expired==false and .name=="tgpostone-customer-unsigned-signing-input" and .digest==$digest and .workflow_run.id==$run and .workflow_run.head_sha==$sha' >/dev/null
+          input="$RUNNER_TEMP/customer-input"
+          mkdir -p "$input"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" -o "$input/archive.zip"
+          printf '%s  %s\n' "$digest" "$input/archive.zip" | sha256sum -c -
+          python3 - "$input" <<'PY'
+          import pathlib, sys, zipfile, stat
+          p=pathlib.Path(sys.argv[1])
+          expected={"TGPostOne-customer-unsigned.apk","source.txt","SHA256SUMS.txt","badging.txt"}
+          with zipfile.ZipFile(p/"archive.zip") as z:
+              entries=z.infolist()
+              if len(entries)!=4 or {x.filename for x in entries}!=expected:
+                  raise SystemExit("Unexpected artifact entries")
+              for x in entries:
+                  if x.is_dir() or stat.S_ISLNK(x.external_attr>>16) or x.file_size>100_000_000:
+                      raise SystemExit("Unsafe artifact entry")
+              z.extractall(p)
+          PY
+          cd "$input"
+          test "$(cat source.txt)" = "$src"
+          grep -Ex '[a-f0-9]{64}  TGPostOne-customer-unsigned\.apk' SHA256SUMS.txt
+          test "$(wc -l < SHA256SUMS.txt)" = 1
+          sha256sum -c SHA256SUMS.txt
+          printf 'source=%s\nbuild_run=%s\ndevelopment_run=%s\nartifact_id=%s\narchive_sha256=%s\n' "$src" "$build" "$dev" "$artifact" "$digest" > accepted-ci.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Prepare encrypted owner delivery tool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y p7zip-full
+          command -v 7z
+      - name: Verify unsigned candidate package and metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          input="$RUNNER_TEMP/customer-input"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          apk="$input/TGPostOne-customer-unsigned.apk"
+          "$tools/aapt" dump badging "$apk" > "$input/verified-badging.txt"
+          cmp "$input/badging.txt" "$input/verified-badging.txt"
+          grep -Eq "^package: name='com\.nativeautoposter\.pro\.customer' versionCode='33' versionName='11\.2\.2-customer-candidate'([[:space:]]|$)" "$input/verified-badging.txt"
+          grep -Fx "application-label:'TGPostOne'" "$input/verified-badging.txt"
+          grep -Fx "sdkVersion:'26'" "$input/verified-badging.txt"
+          grep -Fx "targetSdkVersion:'35'" "$input/verified-badging.txt"
+          if grep -q '^application-debuggable' "$input/verified-badging.txt"; then exit 1; fi
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          if "$tools/apksigner" verify "$apk" >/dev/null 2>&1; then echo "Unexpected signed input"; exit 1; fi
+      - name: Sign isolated customer acceptance APK using existing pinned development certificate
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.DEV_APK_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.DEV_APK_STORE_PASSWORD }}
+          EXPECTED_CERT: ${{ vars.DEV_APK_CERT_SHA256 }}
+          DELIVERY_PASSWORD: ${{ secrets.CUSTOMER_ARTIFACT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KEYSTORE_B64:?Missing existing keystore}" "${STORE_PASSWORD:?Missing existing password}" "${EXPECTED_CERT:?Missing certificate pin}" "${DELIVERY_PASSWORD:?Missing owner delivery password}"
+          [[ "$EXPECTED_CERT" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$DELIVERY_PASSWORD" =~ ^[A-Za-z0-9_-]{24,128}$ ]]
+          test "$DELIVERY_PASSWORD" != "$STORE_PASSWORD"
+          tmp=$(mktemp -d "$RUNNER_TEMP/customer-sign.XXXXXXXX")
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$tmp/review.p12"
+          unset KEYSTORE_B64
+          keytool -exportcert -alias native-review -storetype PKCS12 -keystore "$tmp/review.p12" -storepass:env STORE_PASSWORD -file "$tmp/cert.der" >/dev/null 2>&1
+          test "$(sha256sum "$tmp/cert.der" | cut -d' ' -f1)" = "$EXPECTED_CERT"
+          input="$RUNNER_TEMP/customer-input"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          out="$tmp/payload"
+          mkdir -p "$out"
+          apk="$out/TGPostOne-V11.2.2-CustomerAcceptance.apk"
+          "$tools/apksigner" sign --ks "$tmp/review.p12" --ks-type PKCS12 --ks-key-alias native-review --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD --out "$apk" "$input/TGPostOne-customer-unsigned.apk"
+          unset STORE_PASSWORD
+          rm -f "$tmp/review.p12"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$out/certificates.txt"
+          grep -Eq '^Verified using v2 scheme .*: true[[:space:]]*$' "$out/certificates.txt"
+          test "$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' "$out/certificates.txt")" = 1
+          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*//p' "$out/certificates.txt" | tr -d ':\r' | tr '[:upper:]' '[:lower:]')
+          test "$actual" = "$EXPECTED_CERT"
+          "$tools/aapt" dump badging "$apk" > "$out/badging.txt"
+          cmp "$input/verified-badging.txt" "$out/badging.txt"
+          cp "$input/accepted-ci.txt" "$out/"
+          cp "$input/SHA256SUMS.txt" "$out/unsigned-SHA256SUMS.txt"
+          printf 'Owner acceptance only. Not production. Telegram login/posting gates remain disabled.\n' > "$out/README.txt"
+          (cd "$out" && sha256sum TGPostOne-V11.2.2-CustomerAcceptance.apk > SHA256SUMS.txt)
+          delivery="$RUNNER_TEMP/customer-delivery"
+          mkdir -p "$delivery"
+          (cd "$out" && 7z a -t7z -mhe=on -p"$DELIVERY_PASSWORD" "$tmp/customer.7z" ./* >/dev/null)
+          7z t -p"$DELIVERY_PASSWORD" "$tmp/customer.7z" >/dev/null
+          unset DELIVERY_PASSWORD
+          mv "$tmp/customer.7z" "$delivery/TGPostOne-CustomerAcceptance.7z"
+          (cd "$delivery" && sha256sum TGPostOne-CustomerAcceptance.7z > SHA256SUMS.txt)
+          echo "CUSTOMER_ACCEPTANCE_SIGNED_PINNED_CERT_ENCRYPTED_DELIVERY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tgpostone-signed-customer-acceptance-encrypted
+          path: |
+            ${{ runner.temp }}/customer-delivery/TGPostOne-CustomerAcceptance.7z
+            ${{ runner.temp }}/customer-delivery/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
