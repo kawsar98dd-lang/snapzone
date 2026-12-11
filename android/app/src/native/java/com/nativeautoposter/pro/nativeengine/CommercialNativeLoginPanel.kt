@@ -94,9 +94,9 @@ private class CommercialNativeSession(
         if(result is TdApi.Error&&result.code==429){close();error("RATE_LIMIT")}
         return result
     }
-    private fun perform(block:suspend (Long)->Unit){
-        val account=gate.state.accountId?:return
-        if(!ready(account)||operationBusy)return
+    private fun perform(block:suspend (Long)->Unit):Boolean{
+        val account=gate.state.accountId?:return false
+        if(!ready(account)||operationBusy)return false
         operationBusy=true;operationNotice=""
         trackIo {
             try{block(account)}
@@ -105,6 +105,7 @@ private class CommercialNativeSession(
             catch(_:Exception){invalidateReceiptView()}
             finally{operationBusy=false}
         }
+        return true
     }
     private fun invalidateReceiptView(){
         operationNotice="UNCONFIRMED";destination=null;lastRecord=null;history=emptyList()
@@ -155,15 +156,19 @@ private class CommercialNativeSession(
     /** Single user-confirmed text or local media, no repeat, no automatic retry.
      * No dispatch before durable marker, fresh provider ownership and current lease.
      * Remains hard-locked until actual native and physical acceptance. */
-    fun postContent(chatId:Long,text:String,at:Int,media:OwnerMediaInput?,confirmed:Boolean){
-        if(!confirmed||!(if(media==null)CommercialCandidateConfig.ownedTextEnabled(context) else CommercialCandidateConfig.ownedMediaEnabled(context)))return
+    fun postContent(chatId:Long,text:String,at:Int,media:OwnerMediaInput?,confirmed:Boolean):Boolean{
+        if(!confirmed||!(if(media==null)CommercialCandidateConfig.ownedTextEnabled(context) else CommercialCandidateConfig.ownedMediaEnabled(context)))return false
         val op=when(media?.kind){
             null->CommercialTextRules.operation(at)
             OwnerMediaKind.PHOTO->if(at==0)CommercialOperation.PHOTO else CommercialOperation.ONCE_PHOTO
             OwnerMediaKind.VIDEO->if(at==0)CommercialOperation.VIDEO else CommercialOperation.ONCE_VIDEO
         }
-        if(!CommercialContentRules.valid(text,op,at,System.currentTimeMillis()/1000L))return
-        perform { account->
+        if(!CommercialContentRules.valid(text,op,at,System.currentTimeMillis()/1000L))return false
+        val account=gate.state.accountId?:return false
+        val selected=destination?:return false
+        if(!CustomerLicenseOwner.permitsOperation(scope,op)||chatId !in listedIds||
+            !CommercialContentRules.permits(selected,account,chatId,op)||!OwnerPostRules.canStart(lastRecord))return false
+        return perform { account->
             fun permitted()=ready(account)&&CustomerLicenseOwner.permitsOperation(scope,op)
             check(permitted()&&chatId in listedIds)
             check(CommercialContentRules.permits(checkNotNull(destination),account,chatId,op))
@@ -207,8 +212,11 @@ private class CommercialNativeSession(
                 lastRecord=withContext(NonCancellable+Dispatchers.IO){journal.finish(record,receipt.state,receipt.id).also{staged?.first?.delete()}}
                 operationNotice=lastRecord?.state?.name?:"UNCONFIRMED"
             }catch(e:Exception){
-                if(!invoked)lastRecord=withContext(NonCancellable+Dispatchers.IO){journal.finish(record,OwnerPostState.NOT_DISPATCHED,0).also{OwnerMediaStage.cleanupUnsent(context,scope.slot,record.attempt)}}
-                throw e
+                if(!invoked){
+                    lastRecord=withContext(NonCancellable+Dispatchers.IO){journal.finish(record,OwnerPostState.NOT_DISPATCHED,0).also{OwnerMediaStage.cleanupUnsent(context,scope.slot,record.attempt)}}
+                    operationNotice=OwnerPostState.NOT_DISPATCHED.name
+                    if(e is CancellationException)throw e
+                }else throw e
             }finally{watch=null}
         }
     }
@@ -671,7 +679,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
                 confirmation=false
                 if(CommercialContentRules.valid(text,op,parsed,System.currentTimeMillis()/1000L)&&
                     CustomerLicenseOwner.permitsOperation(session.scope,op)){
-                    session.postContent(permission.chatId,text,parsed,media,true);text="";clearMedia()
+                    if(session.postContent(permission.chatId,text,parsed,media,true)){text="";clearMedia()}
                 }
             }){Text(tr("নিশ্চিত","Confirm"))}},
             dismissButton={TextButton(onClick={confirmation=false}){Text(tr("বাতিল","Cancel"))}}

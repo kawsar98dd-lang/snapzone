@@ -18,7 +18,8 @@ internal object OwnerPostRules {
     const val MAX_TEXT=4096
     const val BYTES=52
     private const val OLD_BYTES=48
-    fun validSchedule(at:Long,now:Long):Boolean = now>0 && at in 1..Int.MAX_VALUE.toLong() && at-now in 300L..604800L
+    fun validSchedule(at:Long,now:Long):Boolean = now in 1..Int.MAX_VALUE.toLong() &&
+        at in 1..Int.MAX_VALUE.toLong() && at>now && at-now in 300L..604800L
     fun validText(text:String)=text.isNotBlank() && text.length<=MAX_TEXT &&
         text.none{it=='\u0000'}
     fun canStart(previous:OwnerPostRecord?)=previous?.state!=OwnerPostState.IN_FLIGHT

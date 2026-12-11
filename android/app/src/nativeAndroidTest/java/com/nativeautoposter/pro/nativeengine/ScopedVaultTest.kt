@@ -10,6 +10,36 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class ScopedVaultTest {
+    @Test fun partialAndOversizedFilesFailClosedWithoutReplacingData() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        check(context.packageName.endsWith(".dev"))
+        val scope=AccountScope(UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID())
+        val vault=NativeVault(context,scope)
+        val root=vault.database.parentFile!!
+        check(root.mkdirs())
+        val partial=File(root,"database-key.v1.new")
+        val marker=byteArrayOf(1,2,3)
+        partial.writeBytes(marker)
+        assertTrue(runCatching{vault.databaseKey()}.isFailure)
+        assertArrayEquals(marker,partial.readBytes())
+        assertFalse(File(root,"database-key.v1").exists())
+        check(partial.delete())
+        vault.databaseKey().fill(0)
+        val keyFile=File(root,"database-key.v1")
+        val original=keyFile.readBytes()
+        val oversized=ByteArray(62){1}
+        try{
+            keyFile.writeBytes(oversized)
+            assertTrue(runCatching{vault.databaseKey()}.isFailure)
+            assertArrayEquals(oversized,keyFile.readBytes())
+        }finally{keyFile.writeBytes(original);original.fill(0)}
+        val identityPartial=File(root,"account-id.v1.new")
+        identityPartial.writeBytes(marker)
+        assertTrue(runCatching{vault.boundId()}.isFailure)
+        assertTrue(runCatching{vault.bind(42)}.isFailure)
+        assertArrayEquals(marker,identityPartial.readBytes())
+        assertFalse(File(root,"account-id.v1").exists())
+    }
     @Test fun independentKeysAndEncryptedIdentityWithSwapRejection() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(context.packageName.endsWith(".dev"))
