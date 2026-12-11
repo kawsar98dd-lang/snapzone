@@ -1,7 +1,7 @@
 name: Native Foundation CI
 on:
   push:
-    branches: ['main', 'verification/v11-commercial-native-audit', 'verification/v11-commercial-media-acceptance']
+    branches: ['main', 'verification/v11-commercial-native-audit', 'verification/v11-commercial-media-acceptance', 'verification/v11-consolidated-staging']
     paths: ['android/**', 'scripts/**', 'tests/**', 'edge-api/**', 'worker-engine/**', '.github/workflows/native-foundation.yml']
   pull_request:
     paths: ['android/**', 'scripts/**', 'tests/**', 'edge-api/**', 'worker-engine/**', '.github/workflows/native-foundation.yml']
