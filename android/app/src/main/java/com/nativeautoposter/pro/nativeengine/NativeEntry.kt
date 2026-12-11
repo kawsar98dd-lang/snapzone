@@ -38,10 +38,10 @@ import android.content.Context
         Surface(Modifier.fillMaxSize(),color=colors.background) {
             Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                    Text("Native AutoPoster",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                    Text("TGPostOne",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                     TextButton(onClick={bn=!bn; prefs.edit().putBoolean("bn",bn).apply()}) { Text(if(bn)"EN" else "বাংলা") }
                 }
-                Text("PRO / V11.2.1",color=colors.primary,style=MaterialTheme.typography.labelLarge)
+                Text("V11.2.1",color=colors.primary,style=MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     listOf(tr("সিস্টেম","System"),tr("লাইট","Light"),tr("ডার্ক","Dark")).forEachIndexed { i,label ->
                         FilterChip(selected=mode==i,onClick={mode=i; prefs.edit().putInt("theme_mode",i).apply()},label={Text(label)})

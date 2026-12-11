@@ -17,10 +17,10 @@ import androidx.compose.ui.unit.dp
 @Composable internal fun BrandHeader(tr:(String,String)->String,enrolled:Boolean,working:Boolean,onSettings:()->Unit){
     Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
         Surface(shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.primaryContainer){
-            Box(Modifier.size(42.dp),contentAlignment=Alignment.Center){Text("AP",fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.onPrimaryContainer)}
+            Box(Modifier.size(42.dp),contentAlignment=Alignment.Center){Text("T1",fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.onPrimaryContainer)}
         }
         Column(Modifier.weight(1f)){
-            Text("AutoPoster PRO",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+            Text("TGPostOne",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
             Text(tr("V10.5 · পরীক্ষামূলক","V10.5 · Development"),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
             Text(if(enrolled)tr("নিজস্ব ওয়ার্কস্পেস","Personal workspace")else tr("ওয়ার্কস্পেস সংযোগ বাকি","Workspace enrollment pending"),style=MaterialTheme.typography.labelSmall)
         }

@@ -1,4 +1,6 @@
-# Native Android Auto Poster PRO — 10.2.0-ui-review-dev
+# TGPostOne — V11 commercial development
+
+**Current status:** formerly Native AutoPoster PRO. Permanent D1 migration and disabled Worker bootstrap passed in owner-approved GitHub runs 48746532018 and 48752116203. The TGPostOne display-brand update is source-only until the next verified APK and Worker release. Existing package IDs, signing, license protocol, Worker names, database and URLs are unchanged. See [brand and live-domain checklist](docs/V11_TGPOSTONE_BRAND_AND_DOMAINS_BN.md). Live activation, native account acceptance and production release remain blocked.
 
 **Latest status (V10.2):** debug-only screenshot review for safe screens, improved Compose layout, explicit theme selector and pre-enrollment public API diagnostics. All production gates remain blocked. See [V10.2 review and Android-only next steps](docs/ANDROID_UI_REVIEW_V10.2_BN.md).
 
