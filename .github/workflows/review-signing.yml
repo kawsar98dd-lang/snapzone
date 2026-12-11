@@ -175,11 +175,11 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          src=05c4f8803b01d8505c4db2c437508a9f0192c876
-          artifact=16526566754
-          digest=f653254e2e3fd87999ea17c8fbd26052f4262e65dfa3b452aad6c1db4d32a0b4
-          build=48788583011
-          dev=48788582853
+          src=3b8b5f88560291058927148d972cc37739e658b5
+          artifact=16537325085
+          digest=4ffaa58b79ebe4d3b51aef7935717db401ff302d401d561bd433bd6caae5df6e
+          build=48803518778
+          dev=48803518815
           for run in "$build" "$dev"; do
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$src" --arg repo "$GITHUB_REPOSITORY" '.head_sha==$sha and .head_branch=="verification/v11-tgpostone-customer-branding" and .head_repository.full_name==$repo and .event=="push" and .status=="completed" and .conclusion=="success"' >/dev/null
           done
@@ -230,7 +230,7 @@ jobs:
           apk="$input/TGPostOne-customer-unsigned.apk"
           "$tools/aapt" dump badging "$apk" > "$input/verified-badging.txt"
           cmp "$input/badging.txt" "$input/verified-badging.txt"
-          grep -Eq "^package: name='com\.nativeautoposter\.pro\.customer' versionCode='33' versionName='11\.2\.2-customer-candidate'([[:space:]]|$)" "$input/verified-badging.txt"
+          grep -Eq "^package: name='com\.nativeautoposter\.pro\.customer' versionCode='34' versionName='11\.2\.3-customer-candidate'([[:space:]]|$)" "$input/verified-badging.txt"
           grep -Fx "application-label:'TGPostOne'" "$input/verified-badging.txt"
           grep -Fx "sdkVersion:'26'" "$input/verified-badging.txt"
           grep -Fx "targetSdkVersion:'35'" "$input/verified-badging.txt"
@@ -261,7 +261,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           out="$tmp/payload"
           mkdir -p "$out"
-          apk="$out/TGPostOne-V11.2.2-CustomerAcceptance.apk"
+          apk="$out/TGPostOne-V11.2.3-CustomerAcceptance.apk"
           "$tools/apksigner" sign --ks "$tmp/review.p12" --ks-type PKCS12 --ks-key-alias native-review --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD --out "$apk" "$input/TGPostOne-customer-unsigned.apk"
           unset STORE_PASSWORD
           rm -f "$tmp/review.p12"
@@ -276,7 +276,7 @@ jobs:
           cp "$input/accepted-ci.txt" "$out/"
           cp "$input/SHA256SUMS.txt" "$out/unsigned-SHA256SUMS.txt"
           printf 'Owner acceptance only. Not production. Telegram login/posting gates remain disabled.\n' > "$out/README.txt"
-          (cd "$out" && sha256sum TGPostOne-V11.2.2-CustomerAcceptance.apk > SHA256SUMS.txt)
+          (cd "$out" && sha256sum TGPostOne-V11.2.3-CustomerAcceptance.apk > SHA256SUMS.txt)
           delivery="$RUNNER_TEMP/customer-delivery"
           mkdir -p "$delivery"
           (cd "$out" && 7z a -t7z -mhe=on -p"$DELIVERY_PASSWORD" "$tmp/customer.7z" ./* >/dev/null)
