@@ -175,11 +175,11 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          src=3b8b5f88560291058927148d972cc37739e658b5
-          artifact=16537325085
-          digest=4ffaa58b79ebe4d3b51aef7935717db401ff302d401d561bd433bd6caae5df6e
-          build=48803518778
-          dev=48803518815
+          src=6c8c9f095763194002f22637b33085990dc1ba19
+          artifact=16553368353
+          digest=73a654975c6e5cf48ddaa029efcf3f1102f87f926e0d7eaee3d7a43c4e585188
+          build=48834723465
+          dev=48834723395
           for run in "$build" "$dev"; do
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$src" --arg repo "$GITHUB_REPOSITORY" '.head_sha==$sha and .head_branch=="verification/v11-tgpostone-customer-branding" and .head_repository.full_name==$repo and .event=="push" and .status=="completed" and .conclusion=="success"' >/dev/null
           done
