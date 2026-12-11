@@ -206,16 +206,19 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
     DisposableEffect(Unit){onDispose{code=""}}
     Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer,contentColor=MaterialTheme.colorScheme.onPrimaryContainer)){
         Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Text(tr("গ্রাহক ওয়ার্কস্পেস","CUSTOMER WORKSPACE"),style=MaterialTheme.typography.labelMedium)
-            Text(tr("লাইসেন্স ও অ্যাক্টিভেশন","License & activation"),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-            Text(tr("আপনার অনুমোদিত প্যাকেজ এই ফোনে নিরাপদে যুক্ত করুন।","Connect your authorized package securely to this phone."),style=MaterialTheme.typography.bodyMedium)
-            Text(tr("লাইভ লাইসেন্স পরীক্ষা • পরীক্ষামূলক বিল্ড","Live license acceptance · candidate build"),style=MaterialTheme.typography.labelSmall)
+            Text(tr("আপনার ওয়ার্কস্পেস","YOUR WORKSPACE"),style=MaterialTheme.typography.labelMedium)
+            Text(if(state?.lease!=null)tr("স্বাগতম","Welcome back")else tr("শুরু করুন","Get started"),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+            Text(tr("লাইসেন্স, অ্যাকাউন্ট ও পোস্টিং এক জায়গায়।","Your license, accounts and posting in one place."),style=MaterialTheme.typography.bodyMedium)
+            Surface(shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.surface){
+                Text(tr("পরীক্ষামূলক সংস্করণ","Acceptance build"),modifier=Modifier.padding(horizontal=12.dp,vertical=8.dp),color=MaterialTheme.colorScheme.onSurface,style=MaterialTheme.typography.labelMedium)
+            }
         }
     }
     if(!CustomerLicenseOwner.configured){
         Text(tr("এই customer build এখনো provision করা হয়নি। কোনো activation বা Telegram login চালু নয়।","This build is not an eligible signed customer candidate. Activation and Telegram login are locked."),color=MaterialTheme.colorScheme.error)
         return
     }
+    Text(tr("লাইসেন্স ও প্যাকেজ","License & package"),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
     if(working)LinearProgressIndicator(Modifier.fillMaxWidth())
     when(state?.phase){
         EnrollmentPhase.NEW->{
@@ -240,8 +243,9 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
                 Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                     Text(if(lease!=null)tr("যাচাইকৃত অস্থায়ী লাইসেন্স","Verified temporary lease")else tr("অনলাইন যাচাই প্রয়োজন","Online verification required"),style=MaterialTheme.typography.titleMedium)
                     if(lease!=null){
-                        Text(tr("আপনার প্যাকেজ: ","Your package: ")+lease.limit+tr(" অ্যাকাউন্ট"," accounts"),style=MaterialTheme.typography.titleMedium)
-                        Text(tr("বরাদ্দ স্লট: ","Allocated slots: ")+lease.allocated)
+                        Text(lease.limit.toString()+" "+tr("অ্যাকাউন্টের প্যাকেজ","account package"),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+                        Text(tr("বরাদ্দ স্লট: ","Allocated slots: ")+lease.allocated+" / "+lease.limit,style=MaterialTheme.typography.bodyMedium)
+                        LinearProgressIndicator(progress={ (lease.allocated.toFloat()/lease.limit.coerceAtLeast(1)).coerceIn(0f,1f) },modifier=Modifier.fillMaxWidth())
                         Text(tr("স্লট বরাদ্দের পরে Telegram-এ আলাদাভাবে সংযোগ করতে হবে।","An allocated slot still needs a Telegram connection."),style=MaterialTheme.typography.bodySmall)
                         Text(tr("লাইসেন্সে অনুমোদিত ফিচার","License entitlements"),style=MaterialTheme.typography.titleSmall)
                         val features=listOf(PostingFeature.TEXT to tr("টেক্সট","Text"),PostingFeature.MEDIA to tr("মিডিয়া","Media"),PostingFeature.ONCE to tr("একবারের শিডিউল","Once scheduling"))
@@ -278,7 +282,10 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
     OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp)){
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
             Text(tr("বর্তমান বিল্ডের সীমা","Current build limits"),style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
-            Text(tr("লাইসেন্স যাচাই করা যাবে। Telegram login, posting ও scheduling এখনও বন্ধ; বাস্তব যাচাইয়ের পরে চালু হবে।","License enrollment is available. Telegram login, posting and scheduling are locked until live acceptance."),style=MaterialTheme.typography.bodySmall)
+            Text(if(CommercialCandidateConfig.appConfig(context)!=null)
+                tr("ব্যক্তিগত Telegram login পরীক্ষা চালু। পোস্টিং ও শিডিউল বাস্তব যাচাই পর্যন্ত বন্ধ।","Private Telegram login acceptance is available. Sending and scheduling remain locked until live acceptance.")
+                else tr("লাইসেন্স যাচাই করা যাবে। Telegram login, posting ও scheduling এখনো বন্ধ।","License enrollment is available. Telegram login, posting and scheduling remain locked."),
+                style=MaterialTheme.typography.bodySmall)
         }
     }
 }

@@ -34,6 +34,7 @@ import android.content.Context
     val prefs = context.getSharedPreferences("ui_settings", Context.MODE_PRIVATE)
     var bn by remember { mutableStateOf(prefs.getBoolean("bn", true)) }
     var mode by remember { mutableIntStateOf(prefs.getInt("theme_mode",0).coerceIn(0,2)) }
+    var appearanceExpanded by remember { mutableStateOf(false) }
     val dark = mode == 2 || (mode == 0 && isSystemInDarkTheme())
     val colors = if (dark) darkColorScheme(
         primary=Color(0xFF72D9BA),onPrimary=Color(0xFF00382C),
@@ -58,22 +59,33 @@ import android.content.Context
     LaunchedEffect(pilot,customer) { if(!pilot && !customer) { withFrameNanos {}; withFrameNanos {}; setSecure(false) } }
     MaterialTheme(colorScheme=colors) {
         Surface(Modifier.fillMaxSize(),color=colors.background) {
-            Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.safeDrawingPadding().imePadding().fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     Image(painterResource(R.drawable.tgpostone_mark),contentDescription=null,modifier=Modifier.size(48.dp))
                     Column(Modifier.weight(1f)) {
                         Text("TGPostOne",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                         Text(tr("নিরাপদ পোস্টিং ওয়ার্কস্পেস","SECURE POSTING WORKSPACE"),style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
                     }
-                    OutlinedButton(onClick={bn=!bn; prefs.edit().putBoolean("bn",bn).apply()}) { Text(if(bn)"EN" else "বাংলা") }
+                    TextButton(onClick={bn=!bn; prefs.edit().putBoolean("bn",bn).apply()}) { Text(if(bn)"EN" else "বাংলা",fontWeight=FontWeight.SemiBold) }
                 }
-                Text(tr("অ্যাপের সংস্করণ","App version")+" · "+BuildConfig.VERSION_NAME,color=colors.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)
-                OutlinedCard(shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                        Text(tr("অ্যাপের থিম","Appearance"),style=MaterialTheme.typography.labelMedium)
-                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                            listOf(tr("সিস্টেম","System"),tr("লাইট","Light"),tr("ডার্ক","Dark")).forEachIndexed { i,label ->
-                                FilterChip(selected=mode==i,onClick={mode=i; prefs.edit().putInt("theme_mode",i).apply()},label={Text(label)})
+                val themeLabels=listOf(tr("সিস্টেম","System"),tr("লাইট","Light"),tr("ডার্ক","Dark"))
+                OutlinedCard(shape=RoundedCornerShape(20.dp),modifier=Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(horizontal=14.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                            Column(Modifier.weight(1f)){
+                                Text(tr("অ্যাপের থিম","Appearance"),style=MaterialTheme.typography.titleSmall)
+                                Text(themeLabels[mode],style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                            }
+                            TextButton(onClick={appearanceExpanded=!appearanceExpanded}){
+                                Text(if(appearanceExpanded)tr("বন্ধ","Close") else tr("পরিবর্তন","Change"))
+                            }
+                        }
+                        if(appearanceExpanded){
+                            themeLabels.forEachIndexed { i,label ->
+                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                    RadioButton(selected=mode==i,onClick={mode=i; prefs.edit().putInt("theme_mode",i).apply()})
+                                    Text(label,style=MaterialTheme.typography.bodyMedium)
+                                }
                             }
                         }
                     }
@@ -84,6 +96,7 @@ import android.content.Context
                     Text(tr("Telegram অ্যাকাউন্ট","Telegram account"),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
                     NativeLoginPanel(bn)
                 }
+                Text(tr("অ্যাপের সংস্করণ","App version")+" · "+BuildConfig.VERSION_NAME,color=colors.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)
                 if(!pilot && !customer) {
                     HorizontalDivider()
                     Text(tr("আগের ওয়ার্কস্পেস","Existing workspace"),fontWeight=FontWeight.SemiBold)

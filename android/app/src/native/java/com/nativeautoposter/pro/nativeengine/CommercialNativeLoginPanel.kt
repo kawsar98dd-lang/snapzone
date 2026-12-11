@@ -7,6 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -428,9 +430,14 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     var expanded by remember{mutableStateOf(false)}
     var input by remember(state.stage,session,CustomerLicenseOwner.isForeground){mutableStateOf("")}
     val enabled=CustomerLicenseOwner.isForeground&&!state.busy&&!CustomerLicenseOwner.busy
-    Text(tr("Telegram অ্যাকাউন্ট","Telegram account"),style=MaterialTheme.typography.titleLarge)
+    Text(tr("Telegram অ্যাকাউন্ট","Telegram accounts"),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
     if(!configured){
-        Text(tr("Telegram সংযোগ এখনো চালু হয়নি। অ্যাডমিনের পরবর্তী যাচাইকৃত বিল্ড প্রয়োজন।","Telegram connection is not enabled yet. An administrator-provisioned verified build is required."))
+        OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(20.dp)){
+            Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                Text(tr("সংযোগ এখনো চালু নয়","Connection unavailable"),style=MaterialTheme.typography.titleMedium)
+                Text(tr("অ্যাডমিনের পরবর্তী যাচাইকৃত বিল্ড প্রয়োজন।","An administrator-provisioned verified build is required."),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         return
     }
     // A snapshot is display-only; every start/action rechecks live monotonic lease.
@@ -484,7 +491,14 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         AuthStage.CLOSING->tr("সংযোগ বন্ধ হচ্ছে","Closing connection")
         AuthStage.CLOSED->tr("সংযোগ বন্ধ","Disconnected")
     }
-    Text(stageLabel,style=MaterialTheme.typography.titleMedium)
+    Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(20.dp),
+        colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant)){
+        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+            Text(tr("সংযোগের অবস্থা","Connection status"),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stageLabel,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+            if(state.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+    }
     if(state.stage==AuthStage.CODE||state.stage==AuthStage.PASSWORD)
         Text(tr("কোড দেখতে অন্য অ্যাপে গেলে সর্বোচ্চ ৯০ সেকেন্ডের বিরতি পাওয়া যেতে পারে। ফিরে এসে নিজে যাচাই করুন।","You may switch apps to read your code for up to 90 seconds. Return and verify it yourself."),style=MaterialTheme.typography.bodySmall)
     when(state.stage){
@@ -495,10 +509,16 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
                 label={Text(label)},singleLine=true,enabled=enabled,
                 visualTransformation=if(phone)androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions=KeyboardOptions(keyboardType=if(phone)KeyboardType.Phone else KeyboardType.Password),modifier=Modifier.fillMaxWidth())
-            Button(enabled=enabled&&input.isNotBlank(),onClick={
+            val validInput=when(state.stage){
+                AuthStage.PHONE->input.matches(Regex("\\+[1-9][0-9]{6,14}"))
+                AuthStage.CODE->input.length in 1..32
+                AuthStage.PASSWORD->input.length in 1..256
+                else->false
+            }
+            Button(enabled=enabled&&validInput,onClick={
                 val v=input;input=""
                 when(state.stage){AuthStage.PHONE->session.phone(v);AuthStage.CODE->session.code(v);AuthStage.PASSWORD->session.password(v);else->Unit}
-            },modifier=Modifier.fillMaxWidth()){Text(tr("যাচাই করুন","Verify"))}
+            },modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(16.dp)){Text(tr("যাচাই করুন","Verify"))}
         }
         AuthStage.READY->{
             Text(tr("Telegram পরিচয় যাচাই হয়েছে।","Telegram identity verified."))
@@ -545,8 +565,15 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         }
     }
     if(permission!=null){
-        Text(tr("নির্বাচিত চ্যানেল: ","Selected channel: ")+(selectedTitle?.takeIf{it.isNotBlank()}?:permission.chatId.toString())+" · "+permission.chatId)
-        Text(if(owned)tr("মালিকানা যাচাই হয়েছে।","Channel ownership verified.") else tr("মালিকানা নিশ্চিত নয়; পোস্ট বন্ধ।","Ownership not confirmed; posting denied."))
+        OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(20.dp)){
+            Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                Text(tr("নির্বাচিত চ্যানেল","Selected channel"),style=MaterialTheme.typography.labelMedium)
+                Text(selectedTitle?.takeIf{it.isNotBlank()}?:permission.chatId.toString(),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+                Text(permission.chatId.toString(),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if(owned)tr("মালিকানা যাচাই হয়েছে।","Channel ownership verified.") else tr("মালিকানা নিশ্চিত নয়; পোস্ট বন্ধ।","Ownership not confirmed; posting denied."),
+                    color=if(owned)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodyMedium)
+            }
+        }
     }
     if(record!=null)Text(tr("সর্বশেষ রেকর্ড: ","Last record: ")+record.state.name)
     OutlinedButton(enabled=available,onClick={session.loadHistory()},modifier=Modifier.fillMaxWidth()){
@@ -570,15 +597,17 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         Text(tr("৩. পোস্ট লিখুন ও নিশ্চিত করুন","3. Compose and confirm"),style=MaterialTheme.typography.titleMedium)
         if(media!=null){Text(tr("বাছাই করা মিডিয়া","Selected media")+" · "+media.kind.name);OutlinedButton(enabled=available,onClick=clearMedia){Text(tr("সরান","Clear"))}}
         OutlinedTextField(text,{text=it.take(if(media==null)OwnerPostRules.MAX_TEXT else 1024)},label={Text(if(media==null)tr("একটি টেক্সট পোস্ট","One text post") else tr("ক্যাপশন (ঐচ্ছিক)","Caption (optional)"))},enabled=available,modifier=Modifier.fillMaxWidth(),minLines=3)
-        Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-            Checkbox(checked=once,onCheckedChange={once=it},enabled=available)
-            Text(tr("একবার নির্ধারিত সময়ে","Schedule once"))
+        Text(tr("পাঠানোর সময়","Delivery time"),style=MaterialTheme.typography.titleSmall)
+        Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            FilterChip(selected=!once,onClick={once=false},enabled=available,label={Text(tr("এখন","Now"))})
+            FilterChip(selected=once,onClick={once=true},enabled=available,label={Text(tr("একবার","Once"))})
         }
         if(once){
             OutlinedTextField(date,{date=it.take(16)},label={Text("YYYY-MM-DD HH:mm")},singleLine=true,enabled=available,modifier=Modifier.fillMaxWidth(),
                 isError=date.isNotBlank()&&parsed==null)
             Text(tr("ফোনের সময় অঞ্চল: ","Phone time zone: ")+java.time.ZoneId.systemDefault().id,style=MaterialTheme.typography.bodySmall)
             Text(tr("এখন থেকে ৫ মিনিট থেকে ৭ দিনের মধ্যে সময় বাছুন।","Choose a time 5 minutes to 7 days from now."),style=MaterialTheme.typography.bodySmall)
+            if(parsed!=null)Text(tr("নির্বাচিত সময়: ","Selected time: ")+OwnerSchedulePlanner.display(parsed.toLong(),java.time.ZoneId.systemDefault()),color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.bodyMedium)
         }
         if(!releaseEnabled)Text(tr("চ্যানেল যাচাই ও পোস্ট প্রস্তুতি মাত্র; এই build-এ প্রেরণ বন্ধ।","Channel verification and preparation only; sending is locked in this build."),style=MaterialTheme.typography.bodySmall)
         val op=when(media?.kind){
@@ -588,7 +617,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         }
         Button(enabled=available&&releaseEnabled&&parsed!=null&&CommercialContentRules.valid(text,op,parsed,System.currentTimeMillis()/1000L)&&
             record?.state!=OwnerPostState.IN_FLIGHT&&CustomerLicenseOwner.permitsOperation(session.scope,op),
-            onClick={confirmation=true},modifier=Modifier.fillMaxWidth()){Text(tr("একটি পোস্ট নিশ্চিত করুন","Confirm one post"))}
+            onClick={confirmation=true},modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(16.dp)){Text(tr("পোস্ট পর্যালোচনা করুন","Review post"))}
         if(confirmation&&available&&releaseEnabled&&permission!=null&&parsed!=null&&
             record?.state!=OwnerPostState.IN_FLIGHT&&CustomerLicenseOwner.permitsOperation(session.scope,op))AlertDialog(
             onDismissRequest={confirmation=false},
