@@ -44,3 +44,32 @@ test('valid HMAC with wrong signer, missing binding or denied rate limit fails c
  await assert.rejects(answerRuntimeProof({...e,CUSTOMER_RATE_LIMIT:undefined},captured,()=>1000));
  await assert.rejects(answerRuntimeProof({...e,CUSTOMER_RATE_LIMIT:{limit:async()=>({success:false})}},captured,()=>1000));
 });
+
+test('successful end-to-end cryptographic handshake with ephemeral matching fixture signer',async()=>{
+ const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+ const pk=encode64(await crypto.subtle.exportKey('pkcs8',pair.privateKey));
+ const spki=encode64(await crypto.subtle.exportKey('spki',pair.publicKey));
+ const e={...ce,LEASE_SIGNER_PKCS8_B64URL:pk};
+ const result=await verifyRuntimeFromAdmin(env,async(url,o)=>{
+  assert.equal(url,CUSTOMER_ORIGIN+PROOF_PATH);
+  return Response.json(await answerRuntimeProof(e,JSON.parse(o.body),()=>1000,spki));
+ },()=>1000,spki);
+ assert.equal(result.runtimeVerified,true);assert.equal(result.sharedActivationHmac,true);assert.equal(result.licenseSigner,true);
+ assert.equal(result.adminActivation,false);assert.equal(result.customerActivation,false);
+});
+test('owner receives bounded diagnostic codes, arbitrary remote error text is never reflected',async()=>{
+ for(const [status,error,expected] of [[403,'PROOF_DENIED','CUSTOMER_PROOF_DENIED'],[503,'SIGNER_IMPORT_FAILED','SIGNER_IMPORT_FAILED'],[503,'SIGNER_PUBLIC_MISMATCH','SIGNER_PUBLIC_MISMATCH'],[503,'RATE_LIMIT_UNAVAILABLE','RATE_LIMIT_UNAVAILABLE'],[503,'private text','CUSTOMER_HTTP_503'],[530,'other','CUSTOMER_HTTP_530']]){
+  await assert.rejects(verifyRuntimeFromAdmin(env,async()=>Response.json({error},{status}),()=>1000),{message:expected});
+ }
+ await assert.rejects(verifyRuntimeFromAdmin(env,async()=>{throw Error('secret detail');},()=>1000),{message:'CUSTOMER_FETCH_FAILED'});
+ await assert.rejects(verifyRuntimeFromAdmin({...env,ACTIVATION_HMAC_HEX:'bad'},async()=>{throw Error('must not fetch');},()=>1000),{message:'ADMIN_HMAC_FAILED'});
+});
+test('customer route keeps unauthenticated requests generic; authenticated bad signer receives only fixed diagnostic',async()=>{
+ let captured;
+ await assert.rejects(verifyRuntimeFromAdmin(env,async(url,o)=>{captured=o.body;return new Response(null,{status:403});},()=>Math.floor(Date.now()/1000)));
+ const req=body=>new Request(CUSTOMER_ORIGIN+PROOF_PATH,{method:'POST',headers:{'Content-Type':'application/json'},body});
+ const e={...ce,LEASE_SIGNER_PKCS8_B64URL:'invalid'};
+ const bad=await customer.fetch(req(JSON.stringify({...JSON.parse(captured),mac:encode64(new Uint8Array(32))})),e);
+ assert.equal(bad.status,403);assert.deepEqual(await bad.json(),{error:'PROOF_DENIED'});
+ const good=await customer.fetch(req(captured),e);assert.equal(good.status,503);assert.deepEqual(await good.json(),{error:'SIGNER_IMPORT_FAILED'});
+});

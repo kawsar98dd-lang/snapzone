@@ -2,11 +2,10 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {prepareRuntimeCandidate} from '../scripts/prepare-runtime-candidate.mjs';
 import {uploadMetadata} from '../scripts/upload-disabled-versions.mjs';
-import {approved} from '../scripts/deploy-reviewed-versions.mjs';
-import {deployProofVersions} from '../scripts/deploy-proof-versions.mjs';
+import {deployProofVersions,proofBaseline} from '../scripts/deploy-proof-versions.mjs';
 const input={accountId:'a'.repeat(32),token:'fixture',databaseId:'12345678-1234-1234-1234-123456789abc',audience:'a'.repeat(64),ownerEmail:'owner@nap-fixture.org'};
 const plan=await prepareRuntimeCandidate(input),roles=['admin','customer'];
-const old=Object.fromEntries(roles.map(r=>[r,approved[r].uploadedVersion]));
+const old={...proofBaseline};
 const fresh={admin:'11111111-1111-4111-8111-111111111111',customer:'22222222-2222-4222-8222-222222222222'};
 const bundles={admin:'a'.repeat(120),customer:'b'.repeat(120)};
 function fixture({drift=false,failCustomer=false,badUpload=false}={}){

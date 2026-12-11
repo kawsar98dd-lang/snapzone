@@ -4,7 +4,7 @@ import {prepareRuntimeCandidate} from './prepare-runtime-candidate.mjs';
 import {verifyMigration,expectedSchema} from './migration-verification.mjs';
 import {verifyEmptyCommercialTables} from './commercial-empty-check.mjs';
 import {singleActiveVersion,uploadMetadata,verifyBindings} from './upload-disabled-versions.mjs';
-import {approved} from './deploy-reviewed-versions.mjs';
+export const proofBaseline=Object.freeze({"admin":"07c80022-dc85-4952-a81b-53b694cae68e","customer":"d27c83c5-b669-43fb-9801-ee1e92539d39"});
 const roles=['admin','customer'];
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 export async function deployProofVersions(input,bundles,request=fetch,migrationCheck=verifyMigration){
@@ -48,7 +48,7 @@ export async function deployProofVersions(input,bundles,request=fetch,migrationC
   await migrationCheck('after',input,request);
   await verifyEmptyCommercialTables(expectedSchema().filter(x=>x.startsWith('table:')).map(x=>x.slice(6)),sql=>call('/d1/database/'+input.databaseId+'/query',{sql,params:[]}));
  }
- const old=Object.fromEntries(roles.map(r=>[r,approved[r].uploadedVersion])),fresh={};
+ const old={...proofBaseline},fresh={};
  try{
   await checkDomains();await checkData();
   for(const r of roles){
@@ -57,7 +57,7 @@ export async function deployProofVersions(input,bundles,request=fetch,migrationC
   }
   for(const r of roles){
    stage=r.toUpperCase()+'_UPLOAD';await checkState(r,old[r],old[r]);
-   const form=new FormData(),m={...configs[r],annotations:{'workers/message':'TGPostOne disabled owner proof candidate'}};
+   const form=new FormData(),m={...configs[r],annotations:{'workers/message':'TGPostOne disabled owner proof diagnostics candidate'}};
    form.append('metadata',new Blob([JSON.stringify(m)],{type:'application/json'}));
    form.append('worker.mjs',new Blob([bundles[r]],{type:'application/javascript+module'}),'worker.mjs');
    const v=await call(path(r)+'/versions?bindings_inherit=strict',form);
@@ -70,7 +70,7 @@ export async function deployProofVersions(input,bundles,request=fetch,migrationC
   for(const r of ['customer','admin']){
    stage=r.toUpperCase()+'_DEPLOY';await checkDomains();await checkState(r,old[r],fresh[r]);
    if(r==='admin')await checkState('customer',fresh.customer,fresh.customer);
-   await call(path(r)+'/deployments',{strategy:'percentage',versions:[{version_id:fresh[r],percentage:100}],annotations:{'workers/message':'TGPostOne owner-approved disabled cryptographic proof'}});
+   await call(path(r)+'/deployments',{strategy:'percentage',versions:[{version_id:fresh[r],percentage:100}],annotations:{'workers/message':'TGPostOne owner-approved disabled cryptographic proof diagnostics'}});
    stage=r.toUpperCase()+'_READBACK';
    let confirmed=false;
    for(let i=0;i<5;i++){

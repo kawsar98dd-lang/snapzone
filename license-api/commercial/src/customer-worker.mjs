@@ -1,7 +1,7 @@
 // Separate direct HTTPS Worker, same commercial D1; never exposes admin endpoints.
 // Disabled unless explicitly configured. Cloudflare rate limiting is approximate;
 // atomic grant and nonce receipts remain authoritative.
-import {PROOF_PATH,answerRuntimeProof} from './runtime-proof.mjs';
+import {PROOF_PATH,answerRuntimeProof,authenticatedProofFailure} from './runtime-proof.mjs';
 import {redeemActivation} from "./activation.mjs";
 import {recoverBinding} from "./device-recovery.mjs";
 import {issueLease,encode64} from "./lease-issuer.mjs";
@@ -58,7 +58,7 @@ export default {
     const url=new URL(request.url);
     if(env.CUSTOMER_ENABLED==="false"&&url.pathname===PROOF_PATH&&request.method==="POST"&&!url.search){
       if(url.origin!==env.CUSTOMER_ORIGIN||request.headers.has("Origin")||request.headers.has("Cookie"))return reject(403,"REQUEST_DENIED");
-      try{return reply(200,await answerRuntimeProof(env,await readBody(request)));}catch{return reject(403,"PROOF_DENIED");}
+      try{return reply(200,await answerRuntimeProof(env,await readBody(request)));}catch(e){const reason=authenticatedProofFailure(e);return reason?reject(503,reason):reject(403,"PROOF_DENIED");}
     }
     if(!configured(env))return reject(503,"CUSTOMER_UNAVAILABLE");
     if(url.origin!==env.CUSTOMER_ORIGIN)return reject(403,"REQUEST_DENIED");
