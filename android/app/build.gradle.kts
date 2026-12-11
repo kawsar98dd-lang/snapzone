@@ -6,7 +6,11 @@ val ownerLivePilot = providers.gradleProperty("ownerLivePilot").orNull == "true"
 check(!ownerLivePilot || nativeTdlib) { "Owner live pilot requires nativeTdlib" }
 // Private login acceptance only. Never inject credentials into the existing public CI artifacts.
 // Installed APKs are inspectable; this is not a secret-storage mechanism.
-val privateLoginAcceptance = providers.environmentVariable("TGPOSTONE_PRIVATE_LOGIN_ACCEPTANCE").orNull == "true"
+val privateLoginSetting = providers.environmentVariable("TGPOSTONE_PRIVATE_LOGIN_ACCEPTANCE").orNull
+check(privateLoginSetting == null || privateLoginSetting == "false" || privateLoginSetting == "true") {
+    "Invalid private login acceptance setting"
+}
+val privateLoginAcceptance = privateLoginSetting == "true"
 val privateApiId = providers.environmentVariable("TGPOSTONE_TELEGRAM_API_ID").orNull
 val privateApiHash = providers.environmentVariable("TGPOSTONE_TELEGRAM_API_HASH").orNull
 if (privateLoginAcceptance) {

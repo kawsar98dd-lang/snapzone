@@ -57,6 +57,7 @@ internal object CustomerLicenseOwner {
     private var client:CommercialLicenseClient?=null
     private var timer:Job?=null
     private var initialized=false
+    var initializationComplete by mutableStateOf(false);private set
     var isForeground by mutableStateOf(false);private set
     private val foreground get()=isForeground
     private var lastAttempt:Long?=null
@@ -80,8 +81,9 @@ internal object CustomerLicenseOwner {
         if(initialized)return
         initialized=true
         try{client=CommercialCandidateConfig.create(context)}
-        catch(_:Exception){notice="CONFIG";return}
+        catch(_:Exception){notice="CONFIG";initializationComplete=true;return}
         configured=client!=null
+        initializationComplete=true
         if(!configured)return
         runAction(false){ c -> statusRead(c) }
     }
@@ -213,6 +215,11 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
                 Text(tr("পরীক্ষামূলক সংস্করণ","Acceptance build"),modifier=Modifier.padding(horizontal=12.dp,vertical=8.dp),color=MaterialTheme.colorScheme.onSurface,style=MaterialTheme.typography.labelMedium)
             }
         }
+    }
+    if(!CustomerLicenseOwner.initializationComplete){
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        Text(tr("নিরাপদ সেটআপ যাচাই হচ্ছে…","Checking secure setup…"),style=MaterialTheme.typography.bodyMedium)
+        return
     }
     if(!CustomerLicenseOwner.configured){
         Text(tr("এই customer build এখনো provision করা হয়নি। কোনো activation বা Telegram login চালু নয়।","This build is not an eligible signed customer candidate. Activation and Telegram login are locked."),color=MaterialTheme.colorScheme.error)

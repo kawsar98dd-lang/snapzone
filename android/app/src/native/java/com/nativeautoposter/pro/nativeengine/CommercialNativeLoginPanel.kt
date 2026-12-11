@@ -624,7 +624,11 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
             title={Text(tr("একটি পোস্ট পাঠাবেন?","Send one post?"))},
             text={Text(tr("চ্যানেল: ","Channel: ")+(selectedTitle?.takeIf{it.isNotBlank()}?:permission.chatId.toString())+" · "+permission.chatId+"\n"+(media?.kind?.name?:"TEXT")+"\n"+(if(parsed==0)tr("এখন","Now") else OwnerSchedulePlanner.display(parsed.toLong(),java.time.ZoneId.systemDefault()))+"\n"+text)},
             confirmButton={TextButton(onClick={
-                confirmation=false;session.postContent(permission.chatId,text,parsed,media,true);text="";clearMedia()
+                confirmation=false
+                if(CommercialContentRules.valid(text,op,parsed,System.currentTimeMillis()/1000L)&&
+                    CustomerLicenseOwner.permitsOperation(session.scope,op)){
+                    session.postContent(permission.chatId,text,parsed,media,true);text="";clearMedia()
+                }
             }){Text(tr("নিশ্চিত","Confirm"))}},
             dismissButton={TextButton(onClick={confirmation=false}){Text(tr("বাতিল","Cancel"))}}
         )
