@@ -31,5 +31,12 @@ class HybridDraftCodecTest{
         val cancelled=HybridDraftRules.transition(edited,3,HybridDraftState.CANCELLED)
         assertTrue(runCatching{HybridDraftRules.transition(cancelled,4,HybridDraftState.DRAFT)}.isFailure)
         assertEquals(cancelled,HybridDraftCodec.decode(scope,42,HybridDraftCodec.encode(cancelled)))
+        val replacement=cancelled.plan.copy(id=UUID.randomUUID(),chatId=-101,revision=5)
+        val fresh=HybridDraftRules.startNew(cancelled,4,replacement)
+        assertEquals(HybridDraftState.DRAFT,fresh.state)
+        assertFalse(fresh.plan.enabled)
+        assertTrue(runCatching{HybridDraftRules.startNew(cancelled,3,replacement)}.isFailure)
+        assertTrue(runCatching{HybridDraftRules.startNew(cancelled,4,replacement.copy(id=cancelled.plan.id))}.isFailure)
+        assertTrue(runCatching{HybridDraftRules.startNew(edited,3,replacement)}.isFailure)
     }
 }

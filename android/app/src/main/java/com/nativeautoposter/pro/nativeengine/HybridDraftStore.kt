@@ -52,9 +52,11 @@ internal class HybridDraftStore(context:Context,private val scope:AccountScope,p
         check(readLocked()==expected){"STALE_DRAFT"}
         require(next.plan.scope==scope&&next.plan.accountId==accountId&&!next.plan.enabled)
         if(expected==null)require(next.state==HybridDraftState.DRAFT&&next.plan.revision==1L)
-        else{
+        else if(expected.state==HybridDraftState.CANCELLED){
+            require(next==HybridDraftRules.startNew(expected,expected.plan.revision,next.plan))
+        }else{
             val old=expected.plan;val p=next.plan
-            require(expected.state!=HybridDraftState.CANCELLED&&p.id==old.id&&p.chatId==old.chatId&&p.revision==Math.addExact(old.revision,1L))
+            require(p.id==old.id&&p.chatId==old.chatId&&p.revision==Math.addExact(old.revision,1L))
             if(next.state!=expected.state)require(next==HybridDraftRules.transition(expected,old.revision,next.state))
             else require(next==HybridDraftRules.edit(expected,old.revision,p))
         }

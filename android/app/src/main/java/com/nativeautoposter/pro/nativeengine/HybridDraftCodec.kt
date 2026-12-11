@@ -17,6 +17,13 @@ internal data class HybridDraft(val plan:HybridPlan,val state:HybridDraftState){
 }
 internal object HybridDraftRules{
     fun create(plan:HybridPlan)=HybridDraft(plan.copy(enabled=false),HybridDraftState.DRAFT)
+    /** A cancelled record is not reactivated. Explicitly create a new ID and revision. */
+    fun startNew(old:HybridDraft,expected:Long,plan:HybridPlan):HybridDraft{
+        require(old.state==HybridDraftState.CANCELLED&&old.plan.revision==expected)
+        require(plan.id!=old.plan.id&&plan.scope==old.plan.scope&&plan.accountId==old.plan.accountId)
+        require(plan.revision==Math.addExact(expected,1L)&&!plan.enabled)
+        return create(plan)
+    }
     fun edit(old:HybridDraft,expected:Long,replacement:HybridPlan):HybridDraft{
         val p=old.plan
         require(old.state!=HybridDraftState.CANCELLED&&p.revision==expected)

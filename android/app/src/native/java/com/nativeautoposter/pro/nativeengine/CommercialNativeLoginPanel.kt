@@ -45,6 +45,52 @@ private class CommercialNativeSession(
     var scheduledSnapshot by mutableStateOf<OwnerScheduledSnapshot?>(null);private set
     var scheduleOutcome by mutableStateOf<ScheduleControlOutcome?>(null);private set
     var duplicateDraft by mutableStateOf<String?>(null);private set
+    var calendarDraft by mutableStateOf<HybridDraft?>(null);private set
+    var calendarLoaded by mutableStateOf(false);private set
+    fun loadCalendarDraft(){
+        perform { account->
+            calendarLoaded=false;calendarDraft=null
+            val draft=withContext(Dispatchers.IO){HybridDraftStore(context,scope,account).load()}
+            check(ready(account));calendarDraft=draft;calendarLoaded=true
+        }
+    }
+    /** Only saves disabled calendar metadata; never enqueues or sends. */
+    fun saveCalendarDraft(chat:Long,weekly:Boolean,date:String,end:String,expected:HybridDraft?){
+        if(!calendarLoaded||calendarDraft!=expected||destination?.chatId!=chat)return
+        perform { account->
+            val zone=java.time.ZoneId.systemDefault()
+            val now=System.currentTimeMillis()/1000L
+            val at=OwnerSchedulePlanner.parseOnce(date,zone)?:error("DATE")
+            val until=OwnerSchedulePlanner.parseOnce(end,zone)?:error("DATE")
+            check(OwnerPostRules.validSchedule(at,now)&&until>=at&&until-now<=30L*86400L)
+            val row=channelRows.firstOrNull{it.id==chat}?:error("CHAT")
+            val permission=if(row.kind==LiveChatKind.GROUP)inspectGroup(account,chat)else freshOwnership(account,chat)
+            check(permission.assessment.state==DestinationPermissionState.AVAILABLE)
+            val local=java.time.Instant.ofEpochSecond(at).atZone(zone)
+            val prior=expected?.plan
+            val editing=expected!=null&&expected.state!=HybridDraftState.CANCELLED
+            check(!editing||prior?.chatId==chat)
+            val plan=HybridPlan(if(editing)checkNotNull(prior).id else java.util.UUID.randomUUID(),scope,account,chat,
+                if(weekly)HybridCadence.WEEKLY else HybridCadence.DAILY,if(weekly)local.dayOfWeek else null,
+                local.toLocalTime(),zone,if(prior==null)1L else Math.addExact(prior.revision,1L),false,until)
+            val draft=when{
+                expected==null->HybridDraftRules.create(plan)
+                editing->HybridDraftRules.edit(expected,expected.plan.revision,plan)
+                else->HybridDraftRules.startNew(expected,expected.plan.revision,plan)
+            }
+            check(ready(account))
+            withContext(NonCancellable+Dispatchers.IO){HybridDraftStore(context,scope,account).replace(expected,draft)}
+            check(ready(account));calendarDraft=draft;calendarLoaded=true
+        }
+    }
+    fun changeCalendarDraft(expected:HybridDraft,state:HybridDraftState){
+        if(!calendarLoaded||calendarDraft!=expected)return
+        perform { account->
+            val next=HybridDraftRules.transition(expected,expected.plan.revision,state)
+            withContext(NonCancellable+Dispatchers.IO){HybridDraftStore(context,scope,account).replace(expected,next)}
+            check(ready(account));calendarDraft=next;calendarLoaded=true
+        }
+    }
     var forwardRows by mutableStateOf<List<ForwardChoice>>(emptyList());private set
     var forwardSourceTitle by mutableStateOf("");private set
     private var forwardSource:Long?=null
@@ -246,7 +292,7 @@ private class CommercialNativeSession(
     }
     private fun invalidateReceiptView(){
         operationNotice="UNCONFIRMED";destination=null;lastRecord=null;history=emptyList()
-        scheduledSnapshot=null;duplicateDraft=null
+        scheduledSnapshot=null;duplicateDraft=null;calendarDraft=null;calendarLoaded=false
     }
     /** Explicit local chat search only. No public search, membership enumeration or join. */
     fun findChannels(query:String){
@@ -593,7 +639,7 @@ private class CommercialNativeSession(
         stopping=true
         watch?.done?.cancel();destination=null;listedIds=emptySet();channelRows=emptyList()
         forwardRows=emptyList();forwardSource=null;forwardSourceTitle=""
-        scheduledSnapshot=null;duplicateDraft=null
+        scheduledSnapshot=null;duplicateDraft=null;calendarDraft=null;calendarLoaded=false
         clearPause()
         expiryTimer?.let{main.removeCallbacks(it)}
         CustomerLicenseOwner.disconnected(scope)
@@ -827,6 +873,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
             }
         }
     }
+    CommercialCalendarDraftPanel(session,bn,permission,available)
     fun receiptLabel(state:OwnerPostState)=when(state){
         OwnerPostState.IN_FLIGHT->tr("ফল অনিশ্চিত","Unconfirmed")
         OwnerPostState.SENT->tr("প্রেরণ নিশ্চিত","Send confirmed")
@@ -1073,5 +1120,78 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
                 },modifier=Modifier.fillMaxWidth()){Text(tr("পরবর্তী একটি তারিখ ব্যবহার করুন","Use next single date"))}
             }
         }
+    }
+}
+
+/** Local-only calendar drafts. No content persistence, worker, or dispatch. */
+@Composable private fun CommercialCalendarDraftPanel(session:CommercialNativeSession,bn:Boolean,permission:LiveDestinationPermission?,enabled:Boolean){
+    val tr:(String,String)->String={b,e->if(bn)b else e}
+    var open by remember(session){mutableStateOf(false)}
+    val draft=session.calendarDraft
+    var edit by remember(session,draft,permission?.chatId,enabled){mutableStateOf(false)}
+    var pendingState by remember(session,draft,enabled){mutableStateOf<HybridDraftState?>(null)}
+    TextButton(enabled=enabled,onClick={open=!open;if(open)session.loadCalendarDraft()}){
+        Text(if(open)tr("ক্যালেন্ডার ড্রাফট লুকান","Hide calendar draft")else tr("Daily / Weekly ক্যালেন্ডার ড্রাফট","Daily / Weekly calendar draft"))
+    }
+    if(!open)return
+    OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp)){
+        Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text(tr("শুধু পরিকল্পনা · স্বয়ংক্রিয় প্রেরণ বন্ধ","Planning only · automatic sending off"),style=MaterialTheme.typography.titleSmall)
+            TextButton(enabled=enabled,onClick={session.loadCalendarDraft()}){Text(tr("সংরক্ষিত ড্রাফট পড়ুন","Reload saved draft"))}
+            if(session.calendarLoaded){
+                if(draft==null)Text(tr("কোনো সংরক্ষিত ড্রাফট নেই।","No saved draft."))
+                else{
+                    val p=draft.plan
+                    Text(when(draft.state){HybridDraftState.DRAFT->tr("ড্রাফট","Draft");HybridDraftState.PAUSED->tr("স্থগিত","Paused");HybridDraftState.CANCELLED->tr("বাতিল","Cancelled")})
+                    Text(tr("গন্তব্য ID: ","Destination ID: ")+p.chatId)
+                    Text((if(p.cadence==HybridCadence.DAILY)tr("দৈনিক","Daily")else tr("সাপ্তাহিক","Weekly")+" · "+p.weekday.toString())+" · "+p.time+" · "+p.zone.id,style=MaterialTheme.typography.bodySmall)
+                    Text(tr("শেষ সময়: ","End: ")+OwnerSchedulePlanner.display(p.endAt,p.zone),style=MaterialTheme.typography.bodySmall)
+                    if(draft.state!=HybridDraftState.CANCELLED){
+                        Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                            TextButton(enabled=enabled,onClick={pendingState=if(draft.state==HybridDraftState.PAUSED)HybridDraftState.DRAFT else HybridDraftState.PAUSED}){Text(if(draft.state==HybridDraftState.PAUSED)tr("ড্রাফটে ফেরান","Return to draft")else tr("স্থগিত","Pause"))}
+                            TextButton(enabled=enabled,onClick={pendingState=HybridDraftState.CANCELLED}){Text(tr("বাতিল","Cancel"))}
+                        }
+                    }
+                }
+                val canEdit=permission!=null&&permission.assessment.state==DestinationPermissionState.AVAILABLE&&
+                    (draft==null||draft.state==HybridDraftState.CANCELLED||draft.plan.chatId==permission.chatId)
+                Button(enabled=enabled&&canEdit,onClick={edit=true},modifier=Modifier.fillMaxWidth()){
+                    Text(if(draft==null||draft.state==HybridDraftState.CANCELLED)tr("নতুন ড্রাফট","New draft")else tr("পরিকল্পনা সম্পাদনা","Edit plan"))
+                }
+            }
+        }
+    }
+    pendingState?.let{state->
+        if(draft!=null)AlertDialog(onDismissRequest={pendingState=null},title={Text(tr("ড্রাফটের অবস্থা পরিবর্তন?","Change draft state?"))},
+            text={Text(tr("শুধু স্থানীয় ড্রাফট পরিবর্তিত হবে। Telegram-এর কোনো শিডিউল বাতিল বা পরিবর্তিত হবে না।","Only the local draft changes. No Telegram schedule is cancelled or modified."))},
+            confirmButton={TextButton(enabled=enabled,onClick={pendingState=null;session.changeCalendarDraft(draft,state)}){Text(tr("নিশ্চিত","Confirm"))}},
+            dismissButton={TextButton(onClick={pendingState=null}){Text(tr("ফিরুন","Back"))}})
+    }
+    if(edit&&permission!=null){
+        val prior=draft?.plan
+        val zone=java.time.ZoneId.systemDefault()
+        var weekly by remember{mutableStateOf(prior?.cadence==HybridCadence.WEEKLY)}
+        var date by remember{mutableStateOf("")}
+        var end by remember{mutableStateOf(prior?.let{OwnerSchedulePlanner.display(it.endAt,zone)}?:"")}
+        val now=System.currentTimeMillis()/1000L
+        val at=OwnerSchedulePlanner.parseOnce(date,zone)
+        val until=OwnerSchedulePlanner.parseOnce(end,zone)
+        val valid=at!=null&&until!=null&&OwnerPostRules.validSchedule(at,now)&&until>=at&&until-now<=30L*86400L
+        AlertDialog(onDismissRequest={edit=false},
+            title={Text(tr("ক্যালেন্ডার পরিকল্পনা","Calendar plan"))},
+            text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Text(tr("গন্তব্য ID: ","Destination ID: ")+permission.chatId)
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    FilterChip(selected=!weekly,onClick={weekly=false},label={Text(tr("দৈনিক","Daily"))})
+                    FilterChip(selected=weekly,onClick={weekly=true},label={Text(tr("সাপ্তাহিক","Weekly"))})
+                }
+                Text(tr("পরবর্তী তারিখ ও সময়","Next date and time"),style=MaterialTheme.typography.bodySmall)
+                OutlinedTextField(date,{date=it.take(16)},label={Text("YYYY-MM-DD HH:mm")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                Text(tr("শেষ সময় · সর্বোচ্চ ৩০ দিন","End time · maximum 30 days"),style=MaterialTheme.typography.bodySmall)
+                OutlinedTextField(end,{end=it.take(16)},label={Text("YYYY-MM-DD HH:mm")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                Text(zone.id+" · "+tr("কোনো পোস্ট পাঠানো হবে না।","No post will be sent."),style=MaterialTheme.typography.bodySmall)
+            }},
+            confirmButton={TextButton(enabled=enabled&&valid,onClick={edit=false;session.saveCalendarDraft(permission.chatId,weekly,date,end,draft)}){Text(tr("সংরক্ষণ","Save draft"))}},
+            dismissButton={TextButton(onClick={edit=false}){Text(tr("বাতিল","Cancel"))}})
     }
 }
