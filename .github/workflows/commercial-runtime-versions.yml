@@ -1,0 +1,39 @@
+name: TGPostOne - approved disabled version upload
+on:
+  push:
+    branches: ['deployment/v11-tgpostone-runtime-versions']
+permissions:
+  contents: read
+concurrency:
+  group: tgpostone-commercial-version-upload
+  cancel-in-progress: false
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/deployment/v11-tgpostone-runtime-versions'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: commercial-workers
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Commercial regression tests
+        run: node --test license-api/commercial/test/*.test.mjs
+      - name: Bundle both Workers without cloud credentials
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/nap-bundle" --no-audit --no-fund --save-exact esbuild@0.25.12
+          for role in admin customer; do
+            "$RUNNER_TEMP/nap-bundle/node_modules/.bin/esbuild" "license-api/commercial/src/$role-worker.mjs" --bundle --format=esm --platform=browser --target=es2022 --outfile="$RUNNER_TEMP/$role.mjs"
+          done
+      - name: Owner-approved upload only - no production traffic change
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          COMMERCIAL_D1_ID: ${{ vars.COMMERCIAL_D1_ID }}
+          COMMERCIAL_ADMIN_AUD: ${{ secrets.COMMERCIAL_ADMIN_AUD }}
+          COMMERCIAL_ADMIN_EMAIL: ${{ secrets.COMMERCIAL_ADMIN_EMAIL }}
+        run: node license-api/commercial/scripts/upload-disabled-versions.mjs "$RUNNER_TEMP/admin.mjs" "$RUNNER_TEMP/customer.mjs"
