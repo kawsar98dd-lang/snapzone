@@ -135,6 +135,13 @@ private class CommercialNativeSession(
             check(OwnerScheduleControl.eligible(account,chat,expected,rows,now()))
             check(newAt==null||OwnerScheduleControl.validNewTime(expected,newAt,now()))
             check(CustomerLicenseOwner.permitsOperation(scope,op))
+            if(newAt!=null){
+                val latest=readScheduled(account,chat)
+                check(expected in latest.rows&&OwnerScheduleControl.noTimeConflict(latest,expected.messageId,newAt))
+                scheduleMessage(account,chat,expected)
+                check(OwnerScheduleControl.eligible(account,chat,expected,rows,now())&&OwnerScheduleControl.validNewTime(expected,newAt,now()))
+                check(CustomerLicenseOwner.permitsOperation(scope,op))
+            }
             val command=if(newAt==null){
                 check(props.canBeDeletedForAllUsers)
                 TdApi.DeleteMessages(chat,longArrayOf(expected.messageId),true)
@@ -325,6 +332,10 @@ private class CommercialNativeSession(
                 check(permitted())
                 check(CommercialContentRules.permits(freshOwnership(account,chatId),account,chatId,op))
                 if(forward!=null)verifyForward(account,forward,op)
+                if(at>0){
+                    val snapshot=readScheduled(account,chatId)
+                    check(OwnerScheduleControl.noTimeConflict(snapshot,null,at)){"SCHEDULE_TIME_CONFLICT_OR_PARTIAL"}
+                }
                 check(permitted()&&valid())
                 val active=checkNotNull(client)
                 val options=TdApi.MessageSendOptions().apply{
