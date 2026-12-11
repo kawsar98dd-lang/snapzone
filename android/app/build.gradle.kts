@@ -11,6 +11,21 @@ check(privateLoginSetting == null || privateLoginSetting == "false" || privateLo
     "Invalid private login acceptance setting"
 }
 val privateLoginAcceptance = privateLoginSetting == "true"
+// Separate explicit owner test target; never enabled in public CI.
+val privateTextSetting = providers.environmentVariable("TGPOSTONE_PRIVATE_OWNED_TEXT_ACCEPTANCE").orNull
+val privateTextChat = providers.environmentVariable("TGPOSTONE_PRIVATE_OWNED_TEXT_CHAT_ID").orNull
+check(privateTextSetting == null || privateTextSetting == "true" || privateTextSetting == "false") {
+    "Invalid private text acceptance setting"
+}
+val privateTextAcceptance = privateTextSetting == "true"
+if (privateTextAcceptance) {
+    check(privateLoginAcceptance && nativeTdlib && !ownerLivePilot) { "Private owned text requires private customer login" }
+    check(providers.environmentVariable("GITHUB_ACTIONS").orNull != "true") { "Private text acceptance must not run in public CI" }
+    check(privateTextChat?.matches(Regex("-[1-9][0-9]{0,18}")) == true &&
+        (privateTextChat?.toLongOrNull() ?: 0L) < 0L) { "One explicit owned test channel required" }
+} else {
+    check(privateTextChat == null) { "Unexpected private text target" }
+}
 val privateApiId = providers.environmentVariable("TGPOSTONE_TELEGRAM_API_ID").orNull
 val privateApiHash = providers.environmentVariable("TGPOSTONE_TELEGRAM_API_HASH").orNull
 if (privateLoginAcceptance) {
@@ -56,7 +71,7 @@ android {
     namespace = "com.nativeautoposter.pro"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
-    defaultConfig { applicationId = "com.nativeautoposter.pro"; minSdk = 26; targetSdk = 35; versionCode = 34; versionName = "11.2.3"; buildConfigField("boolean", "OWNER_LIVE_PILOT", "false"); buildConfigField("boolean", "COMMERCIAL_CANDIDATE", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_LOGIN", "false"); buildConfigField("int", "CUSTOMER_TELEGRAM_API_ID", "0"); buildConfigField("String", "CUSTOMER_TELEGRAM_API_HASH", "\"\""); testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
+    defaultConfig { applicationId = "com.nativeautoposter.pro"; minSdk = 26; targetSdk = 35; versionCode = 34; versionName = "11.2.3"; buildConfigField("boolean", "OWNER_LIVE_PILOT", "false"); buildConfigField("boolean", "COMMERCIAL_CANDIDATE", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_LOGIN", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_OWNED_TEXT", "false"); buildConfigField("long", "CUSTOMER_PRIVATE_OWNED_TEXT_CHAT", "0L"); buildConfigField("int", "CUSTOMER_TELEGRAM_API_ID", "0"); buildConfigField("String", "CUSTOMER_TELEGRAM_API_HASH", "\"\""); testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     lint { abortOnError = true; textReport = true; xmlReport = true }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -93,6 +108,10 @@ android {
             buildConfigField("boolean", "COMMERCIAL_CANDIDATE", "true")
             if (privateLoginAcceptance) {
                 buildConfigField("boolean", "CUSTOMER_PRIVATE_LOGIN", "true")
+                if (privateTextAcceptance) {
+                    buildConfigField("boolean", "CUSTOMER_PRIVATE_OWNED_TEXT", "true")
+                    buildConfigField("long", "CUSTOMER_PRIVATE_OWNED_TEXT_CHAT", checkNotNull(privateTextChat) + "L")
+                }
                 buildConfigField("int", "CUSTOMER_TELEGRAM_API_ID", checkNotNull(privateApiId))
                 buildConfigField("String", "CUSTOMER_TELEGRAM_API_HASH", "\"" + checkNotNull(privateApiHash) + "\"")
             }

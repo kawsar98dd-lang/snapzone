@@ -393,7 +393,9 @@ private class CommercialNativeSession(
         if(forward!=null){
             if(media!=null||text.isNotEmpty()||!CommercialCandidateConfig.ownedForwardEnabled(context)||
                 forward !in forwardRows||forwardSource!=forward.sourceChat)return false
-        }else if(!group&&!(if(media==null)CommercialCandidateConfig.ownedTextEnabled(context) else CommercialCandidateConfig.ownedMediaEnabled(context)))return false
+        }else if(!group&&!(if(media==null)CommercialCandidateConfig.ownedTextEnabled(context)||
+            CommercialCandidateConfig.privateOwnedTextAllowed(context,chatId,at)
+            else CommercialCandidateConfig.ownedMediaEnabled(context)))return false
         val op=if(forward!=null)CommercialForwardRules.operation(forward.kind,at) else when(media?.kind){
             null->CommercialTextRules.operation(at)
             OwnerMediaKind.PHOTO->if(at==0)CommercialOperation.PHOTO else CommercialOperation.ONCE_PHOTO
@@ -838,9 +840,11 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     val selectedTitle=permission?.let{p->session.channelRows.firstOrNull{it.id==p.chatId}?.title}
     val opBase=when(media?.kind){null->CommercialOperation.TEXT;OwnerMediaKind.PHOTO->CommercialOperation.PHOTO;OwnerMediaKind.VIDEO->CommercialOperation.VIDEO}
     val owned=permission!=null&&CommercialContentRules.permits(permission,permission.accountId,permission.chatId,opBase)
-    val releaseEnabled=if(media==null)CommercialCandidateConfig.ownedTextEnabled(context) else CommercialCandidateConfig.ownedMediaEnabled(context)
     val parsed=if(!once)0 else OwnerSchedulePlanner.parseOnce(date,java.time.ZoneId.systemDefault())
         ?.takeIf{OwnerPostRules.validSchedule(it,System.currentTimeMillis()/1000L)}?.toInt()
+    val privateText=media==null&&permission?.ownedChannel==true&&parsed==0&&
+        CommercialCandidateConfig.privateOwnedTextAllowed(context,permission.chatId,0)
+    val releaseEnabled=if(media==null)CommercialCandidateConfig.ownedTextEnabled(context)||privateText else CommercialCandidateConfig.ownedMediaEnabled(context)
     val record=session.lastRecord
     // Invalidate confirmation if any displayed input, permission, or foreground gate changes.
     var confirmation by remember(session,permission,selectedTitle,parsed,text,media,available,releaseEnabled,record){mutableStateOf(false)}
@@ -992,6 +996,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
             FilterChip(selected=once,onClick={once=true},enabled=available,label={Text(tr("একবার","Once"))})
         }
         if(once)CommercialOnceDateInput(bn,date,{date=it},available)
+        if(privateText)Text(tr("ব্যক্তিগত মালিক পরীক্ষা · নির্ধারিত নিজস্ব চ্যানেলে একটি টেক্সট পোস্ট।","Private owner acceptance · one text post to the pinned owned channel."),style=MaterialTheme.typography.bodySmall)
         if(!releaseEnabled)Text(tr("চ্যানেল যাচাই ও পোস্ট প্রস্তুতি মাত্র; এই build-এ প্রেরণ বন্ধ।","Channel verification and preparation only; sending is locked in this build."),style=MaterialTheme.typography.bodySmall)
         val op=when(media?.kind){
             null->CommercialTextRules.operation(parsed?:0)

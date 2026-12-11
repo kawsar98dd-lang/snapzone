@@ -39,6 +39,10 @@ internal object CommercialCandidateConfig {
     fun ownedForwardEnabled(context:Context)=OWNED_FORWARD_ENABLED&&appConfig(context)!=null
     fun ownedMediaEnabled(context:Context)=OWNED_MEDIA_ENABLED&&appConfig(context)!=null
     fun ownedTextEnabled(context:Context)=OWNED_TEXT_ENABLED&&appConfig(context)!=null
+    /** Private owner acceptance only: no recurring, media, group or scheduled dispatch. */
+    fun privateOwnedTextAllowed(context:Context,chatId:Long,at:Int):Boolean =
+        appConfig(context)!=null&&PrivateOwnedTextRules.allowed(BuildConfig.CUSTOMER_PRIVATE_OWNED_TEXT,
+            BuildConfig.CUSTOMER_PRIVATE_OWNED_TEXT_CHAT,chatId,at)
     fun appConfig(context:Context):SavedApiConfig? {
         if(!isCandidate(context)||!BuildConfig.CUSTOMER_PRIVATE_LOGIN)return null
         val id=BuildConfig.CUSTOMER_TELEGRAM_API_ID

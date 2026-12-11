@@ -19,15 +19,24 @@ test('owner public trust fingerprint matches P-256; isolated candidate enrollmen
  for(const kind of ['Text','Media'])assert.ok(kt.includes('fun owned'+kind+'Enabled(context:Context)=OWNED_'+kind.toUpperCase()+'_ENABLED&&appConfig(context)!=null'));
  const gradle=readFileSync(new URL('../../../android/app/build.gradle.kts',import.meta.url),'utf8');
  const defaults=gradle.slice(gradle.indexOf('defaultConfig { applicationId'),gradle.indexOf('    lint {'));
- for(const field of ['buildConfigField("boolean", "CUSTOMER_PRIVATE_LOGIN", "false")','buildConfigField("int", "CUSTOMER_TELEGRAM_API_ID", "0")',String.raw`buildConfigField("String", "CUSTOMER_TELEGRAM_API_HASH", "\"\"")`])assert.ok(defaults.includes(field),field);
+ for(const field of ['buildConfigField("boolean", "CUSTOMER_PRIVATE_LOGIN", "false")','buildConfigField("boolean", "CUSTOMER_PRIVATE_OWNED_TEXT", "false")','buildConfigField("long", "CUSTOMER_PRIVATE_OWNED_TEXT_CHAT", "0L")','buildConfigField("int", "CUSTOMER_TELEGRAM_API_ID", "0")',String.raw`buildConfigField("String", "CUSTOMER_TELEGRAM_API_HASH", "\"\"")`])assert.ok(defaults.includes(field),field);
  const privateGate=gradle.slice(gradle.indexOf('if (privateLoginAcceptance) {'),gradle.indexOf('val tdlibRoot'));
  for(const required of ['check(nativeTdlib && !ownerLivePilot)','check(providers.environmentVariable("GITHUB_ACTIONS").orNull != "true")','(privateApiId.toIntOrNull() ?: 0) > 0','privateApiHash?.matches(Regex("[0-9a-fA-F]{32}")) == true','check(privateApiId == null && privateApiHash == null)'])assert.ok(privateGate.includes(required),required);
  const customer=gradle.slice(gradle.indexOf('create("customerCandidate")'),gradle.indexOf('create("staging")'));
  assert.ok(customer.includes('if (privateLoginAcceptance) {\n                buildConfigField("boolean", "CUSTOMER_PRIVATE_LOGIN", "true")'));
  assert.equal(gradle.split('buildConfigField("boolean", "CUSTOMER_PRIVATE_LOGIN", "true")').length,2);
+ assert.equal(gradle.split('buildConfigField("boolean", "CUSTOMER_PRIVATE_OWNED_TEXT", "true")').length,2);
+ assert.ok(customer.includes('if (privateTextAcceptance) {\n                    buildConfigField("boolean", "CUSTOMER_PRIVATE_OWNED_TEXT", "true")'));
+ assert.ok(gradle.includes('check(privateLoginAcceptance && nativeTdlib && !ownerLivePilot)'));
+ assert.ok(gradle.includes('check(privateTextChat == null)'));
+ assert.ok(kt.includes('appConfig(context)!=null&&PrivateOwnedTextRules.allowed(BuildConfig.CUSTOMER_PRIVATE_OWNED_TEXT,'));
+ const native=readFileSync(new URL('../../../android/app/src/native/java/com/nativeautoposter/pro/nativeengine/CommercialNativeLoginPanel.kt',import.meta.url),'utf8');
+ assert.ok(native.includes('CommercialCandidateConfig.privateOwnedTextAllowed(context,chatId,at)'));
+ assert.ok(native.includes('val fresh=if(group)inspectGroup(account,chatId)else freshOwnership(account,chatId)'));
+ assert.ok(native.includes('check(eligible(fresh,account))'));
  for(const workflow of ['ci.yml','tgpostone-customer-build.yml']){
    const yaml=readFileSync(new URL('../../../.github/workflows/'+workflow,import.meta.url),'utf8');
-   for(const env of ['TGPOSTONE_PRIVATE_LOGIN_ACCEPTANCE','TGPOSTONE_TELEGRAM_API_ID','TGPOSTONE_TELEGRAM_API_HASH'])assert.ok(!yaml.includes(env),workflow+' must not provision '+env);
+   for(const env of ['TGPOSTONE_PRIVATE_LOGIN_ACCEPTANCE','TGPOSTONE_TELEGRAM_API_ID','TGPOSTONE_TELEGRAM_API_HASH','TGPOSTONE_PRIVATE_OWNED_TEXT_ACCEPTANCE','TGPOSTONE_PRIVATE_OWNED_TEXT_CHAT_ID'])assert.ok(!yaml.includes(env),workflow+' must not provision '+env);
  }
  assert.ok(kt.includes('if(!COMMERCIAL_ACTIVATION_ENABLED||!isCandidate(context)'));
 });
