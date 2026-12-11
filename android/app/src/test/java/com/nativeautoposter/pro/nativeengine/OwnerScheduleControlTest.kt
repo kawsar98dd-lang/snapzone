@@ -21,6 +21,15 @@ class OwnerScheduleControlTest {
         assertFalse(OwnerScheduleControl.same(row,row.copy(sendAt=row.sendAt+60)))
         assertTrue(OwnerScheduleControl.same(row,row.copy()))
     }
+    @Test fun noKnownCollisionAndCompleteSnapshotRequired(){
+        val other=row.copy(messageId=9,sendAt=row.sendAt+60)
+        val snapshot=OwnerScheduledSnapshot(42,-100,listOf(row,other),false)
+        assertTrue(OwnerScheduleControl.noTimeConflict(snapshot,row.messageId,row.sendAt))
+        assertFalse(OwnerScheduleControl.noTimeConflict(snapshot,row.messageId,other.sendAt))
+        assertFalse(OwnerScheduleControl.noTimeConflict(snapshot,null,row.sendAt))
+        assertFalse(OwnerScheduleControl.noTimeConflict(snapshot.copy(partial=true),row.messageId,row.sendAt+120))
+        assertTrue(OwnerScheduleControl.noTimeConflict(snapshot,null,row.sendAt+120))
+    }
     @Test fun newTimeMustBeDifferentAndBounded() {
         assertFalse(OwnerScheduleControl.validNewTime(row,row.sendAt,now))
         assertFalse(OwnerScheduleControl.validNewTime(row,(now+299).toInt(),now))

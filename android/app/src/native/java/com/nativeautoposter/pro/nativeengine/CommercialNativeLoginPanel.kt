@@ -42,6 +42,9 @@ private class CommercialNativeSession(
     var destination by mutableStateOf<LiveDestinationPermission?>(null);private set
     var lastRecord by mutableStateOf<OwnerPostRecord?>(null);private set
     var history by mutableStateOf<List<OwnerPostRecord>>(emptyList());private set
+    var scheduledSnapshot by mutableStateOf<OwnerScheduledSnapshot?>(null);private set
+    var scheduleOutcome by mutableStateOf<ScheduleControlOutcome?>(null);private set
+    var duplicateDraft by mutableStateOf<String?>(null);private set
     var forwardRows by mutableStateOf<List<ForwardChoice>>(emptyList());private set
     var forwardSourceTitle by mutableStateOf("");private set
     private var forwardSource:Long?=null
@@ -83,6 +86,93 @@ private class CommercialNativeSession(
         val properties=provider(account,TdApi.GetMessageProperties(selected.sourceChat,selected.messageId)) as? TdApi.MessageProperties?:error("SOURCE")
         check(properties.canBeForwarded)
     }
+    private fun scheduleRow(message:TdApi.Message):OwnerScheduledRow?{
+        val s=message.schedulingState as? TdApi.MessageSchedulingStateSendAtDate?:return null
+        if(!message.isOutgoing||message.id==0L||message.sendingState!=null||s.sendDate<=0||s.repeatPeriod<0)return null
+        return OwnerScheduledRow(message.id,s.sendDate,s.repeatPeriod)
+    }
+    private suspend fun readScheduled(account:Long,chat:Long):OwnerScheduledSnapshot{
+        val result=provider(account,TdApi.GetChatScheduledMessages(chat)) as? TdApi.Messages?:error("SCHEDULE_LIST")
+        val rows=result.messages.filterNotNull().filter{it.chatId==chat}.mapNotNull{scheduleRow(it)}.distinctBy{it.messageId}.take(50)
+        return OwnerScheduledSnapshot(account,chat,rows,result.totalCount!=rows.size||result.messages.size!=rows.size)
+    }
+    fun loadScheduled(chat:Long){
+        perform { account->
+            scheduledSnapshot=null;scheduleOutcome=null;duplicateDraft=null
+            check(destination?.chatId==chat)
+            val permission=freshOwnership(account,chat)
+            check(permission.ownedChannel&&permission.assessment.state==DestinationPermissionState.AVAILABLE)
+            val rows=withContext(Dispatchers.IO){journal.history(account)}
+            check(ready(account));history=rows;lastRecord=rows.firstOrNull()
+            scheduledSnapshot=readScheduled(account,chat)
+        }
+    }
+    private suspend fun scheduleMessage(account:Long,chat:Long,expected:OwnerScheduledRow):TdApi.Message{
+        val msg=provider(account,TdApi.GetMessage(chat,expected.messageId)) as? TdApi.Message?:error("SCHEDULE_CHANGED")
+        check(msg.chatId==chat&&msg.mediaAlbumId==0L&&msg.forwardInfo==null&&msg.paidMessageStarCount==0L&&scheduleRow(msg)==expected)
+        return msg
+    }
+    fun controlScheduled(chat:Long,expected:OwnerScheduledRow,newAt:Int?,confirmed:Boolean){
+        if(!confirmed||!CommercialCandidateConfig.ownedScheduleControlEnabled(context))return
+        if(scheduledSnapshot?.takeIf{it.chatId==chat}?.rows?.contains(expected)!=true)return
+        perform { account->
+            scheduledSnapshot=null;scheduleOutcome=ScheduleControlOutcome.UNCONFIRMED
+            val rows=withContext(Dispatchers.IO){journal.history(account)}
+            fun now()=System.currentTimeMillis()/1000L
+            check(OwnerPostRules.canStart(rows.firstOrNull()))
+            check(OwnerScheduleControl.eligible(account,chat,expected,rows,now()))
+            check(newAt==null||OwnerScheduleControl.validNewTime(expected,newAt,now()))
+            val permission=freshOwnership(account,chat)
+            val initial=readScheduled(account,chat)
+            check(expected in initial.rows)
+            check(newAt==null||OwnerScheduleControl.noTimeConflict(initial,expected.messageId,newAt))
+            val msg=scheduleMessage(account,chat,expected)
+            val kind=forwardKind(msg)?:error("SCHEDULE_TYPE")
+            val op=CommercialForwardRules.operation(kind,expected.sendAt)
+            check(CommercialContentRules.permits(permission,account,chat,op)&&CustomerLicenseOwner.permitsOperation(scope,op))
+            val props=provider(account,TdApi.GetMessageProperties(chat,msg.id)) as? TdApi.MessageProperties?:error("SCHEDULE_PROPERTIES")
+            scheduleMessage(account,chat,expected)
+            check(OwnerScheduleControl.eligible(account,chat,expected,rows,now()))
+            check(newAt==null||OwnerScheduleControl.validNewTime(expected,newAt,now()))
+            check(CustomerLicenseOwner.permitsOperation(scope,op))
+            val command=if(newAt==null){
+                check(props.canBeDeletedForAllUsers)
+                TdApi.DeleteMessages(chat,longArrayOf(expected.messageId),true)
+            }else{
+                check(props.canEditSchedulingState)
+                TdApi.EditMessageSchedulingState(chat,expected.messageId,TdApi.MessageSchedulingStateSendAtDate(newAt,0))
+            }
+            check(provider(account,command) is TdApi.Ok)
+            val after=readScheduled(account,chat)
+            val matches=after.rows.filter{it.messageId==expected.messageId}
+            scheduleOutcome=if(newAt==null&&matches.isEmpty()&&!after.partial)ScheduleControlOutcome.CANCEL_ACKNOWLEDGED
+                else if(newAt!=null&&matches.singleOrNull()==expected.copy(sendAt=newAt))ScheduleControlOutcome.UPDATED
+                else ScheduleControlOutcome.UNCONFIRMED
+            scheduledSnapshot=after
+        }
+    }
+    /** Duplicate a plain text schedule into an ephemeral draft only. No send. */
+    fun prepareScheduleDraft(chat:Long,expected:OwnerScheduledRow){
+        if(scheduledSnapshot?.takeIf{it.chatId==chat}?.rows?.contains(expected)!=true)return
+        perform { account->
+            duplicateDraft=null
+            val rows=withContext(Dispatchers.IO){journal.history(account)}
+            check(OwnerPostRules.canStart(rows.firstOrNull()))
+            check(OwnerScheduleControl.eligible(account,chat,expected,rows,System.currentTimeMillis()/1000L))
+            val permission=freshOwnership(account,chat)
+            check(CommercialContentRules.permits(permission,account,chat,CommercialOperation.ONCE_TEXT))
+            check(CustomerLicenseOwner.permitsOperation(scope,CommercialOperation.ONCE_TEXT))
+            val msg=scheduleMessage(account,chat,expected)
+            val props=provider(account,TdApi.GetMessageProperties(chat,msg.id)) as? TdApi.MessageProperties?:error("SCHEDULE_PROPERTIES")
+            check(props.canBeForwarded)
+            val body=(msg.content as? TdApi.MessageText)?.text?:error("TEXT_ONLY")
+            check(body.entities.isEmpty()&&OwnerPostRules.validText(body.text))
+            check(scheduleMessage(account,chat,expected).editDate==msg.editDate)
+            check(ready(account))
+            duplicateDraft=body.text
+        }
+    }
+    fun clearDuplicateDraft(){duplicateDraft=null}
     fun loadHistory(){
         perform { account->
             val rows=withContext(Dispatchers.IO){journal.history(account)}
@@ -149,12 +239,14 @@ private class CommercialNativeSession(
     }
     private fun invalidateReceiptView(){
         operationNotice="UNCONFIRMED";destination=null;lastRecord=null;history=emptyList()
+        scheduledSnapshot=null;duplicateDraft=null
     }
     /** Explicit local chat search only. No public search, membership enumeration or join. */
     fun findChannels(query:String){
         if(!LiveChatRules.validSearch(query))return
         perform { account->
             channelRows=emptyList();listedIds=emptySet();destination=null
+            scheduledSnapshot=null;scheduleOutcome=null;duplicateDraft=null
             val result=withTimeout(60_000L){
                 val list=provider(account,TdApi.SearchChats(query.trim(),null,LiveChatRules.LIMIT)) as? TdApi.Chats?:error("CHAT_LIST")
                 val rows=mutableListOf<LiveChatRow>()
@@ -186,7 +278,7 @@ private class CommercialNativeSession(
     }
     fun inspectChannel(chatId:Long){
         perform { account->
-            destination=null
+            destination=null;scheduledSnapshot=null;scheduleOutcome=null;duplicateDraft=null
             check(chatId in listedIds)
             val result=freshOwnership(account,chatId)
             val last=withContext(Dispatchers.IO){journal.last(account)}
@@ -219,7 +311,7 @@ private class CommercialNativeSession(
             check(permitted()&&chatId in listedIds)
             check(CommercialContentRules.permits(checkNotNull(destination),account,chatId,op))
             attemptStartedThisConnection=true
-            history=emptyList()
+            history=emptyList();scheduledSnapshot=null;duplicateDraft=null
             val record=withContext(NonCancellable+Dispatchers.IO){journal.begin(account,chatId,at)}
             lastRecord=record
             var invoked=false
@@ -449,6 +541,7 @@ private class CommercialNativeSession(
         stopping=true
         watch?.done?.cancel();destination=null;listedIds=emptySet();channelRows=emptyList()
         forwardRows=emptyList();forwardSource=null;forwardSourceTitle=""
+        scheduledSnapshot=null;duplicateDraft=null
         clearPause()
         expiryTimer?.let{main.removeCallbacks(it)}
         CustomerLicenseOwner.disconnected(scope)
@@ -706,6 +799,11 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
             }
         }
     }
+    if(owned&&permission!=null){
+        CommercialSchedulePanel(session,bn,permission.chatId,available){draft->
+            text=draft;once=true;date="";forwardMode=false;clearMedia()
+        }
+    }
     if(owned){
         Text(tr("৩. পোস্টের ধরন","3. Post type"),style=MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -804,5 +902,69 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     else if(session.operationNotice.isNotEmpty()){
         val label=OwnerPostState.entries.firstOrNull{it.name==session.operationNotice||it==OwnerPostState.REVIEWED_UNCERTAIN&&session.operationNotice=="REVIEWED_UNCERTAIN"}
         Text(label?.let{receiptLabel(it)}?:tr("রেকর্ড যাচাই করুন","Check receipts"),style=MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable private fun CommercialSchedulePanel(session:CommercialNativeSession,bn:Boolean,chat:Long,enabled:Boolean,applyDraft:(String)->Unit){
+    val context=LocalContext.current
+    val tr:(String,String)->String={b,e->if(bn)b else e}
+    val snapshot=session.scheduledSnapshot?.takeIf{it.chatId==chat}
+    var target by remember(session,chat,snapshot,enabled){mutableStateOf<OwnerScheduledRow?>(null)}
+    var cancel by remember(session,chat){mutableStateOf(false)}
+    var newTime by remember(session,chat){mutableStateOf("")}
+    val zone=java.time.ZoneId.systemDefault()
+    val allowed=CommercialCandidateConfig.ownedScheduleControlEnabled(context)
+    Text(tr("নির্ধারিত পোস্ট","Scheduled posts"),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+    OutlinedButton(enabled=enabled,onClick={session.loadScheduled(chat)},modifier=Modifier.fillMaxWidth()){
+        Text(tr("Telegram শিডিউল দেখুন","View Telegram schedules"))
+    }
+    session.scheduleOutcome?.let{result->
+        Text(when(result){
+            ScheduleControlOutcome.UPDATED->tr("নতুন সময় Telegram তালিকায় নিশ্চিত।","New time confirmed in Telegram.")
+            ScheduleControlOutcome.CANCEL_ACKNOWLEDGED->tr("বাতিল গৃহীত; প্রকাশিত হয়েছে কি না Telegram-এ যাচাই করুন।","Cancellation acknowledged; check Telegram for publication.")
+            ScheduleControlOutcome.UNCONFIRMED->tr("ফল অনিশ্চিত। আবার কাজ করার আগে Telegram-এ যাচাই করুন।","Unconfirmed. Inspect Telegram before another action.")
+        },style=MaterialTheme.typography.bodySmall)
+    }
+    if(snapshot!=null){
+        if(snapshot.partial)Text(tr("সীমিত তালিকা; সব শিডিউল দেখা যাচ্ছে না।","Partial list; not all schedules are shown."),style=MaterialTheme.typography.bodySmall)
+        if(snapshot.rows.isEmpty())Text(tr("এই তালিকায় কোনো শিডিউল নেই।","No schedules in this result."))
+        snapshot.rows.forEach{row->
+            val time=OwnerSchedulePlanner.display(row.sendAt.toLong(),zone)
+            val eligible=OwnerScheduleControl.eligible(snapshot.accountId,chat,row,session.history,System.currentTimeMillis()/1000L)
+            OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp)){
+                Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    Text(time,style=MaterialTheme.typography.titleMedium)
+                    Text("ID "+row.messageId+if(row.repeatSeconds>0)tr(" · পুনরাবৃত্তি"," · Recurring")else "",style=MaterialTheme.typography.bodySmall)
+                    if(eligible){
+                        Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                            TextButton(enabled=enabled&&allowed,onClick={target=row;cancel=false;newTime=time}){Text(tr("সময় বদল","Edit time"))}
+                            TextButton(enabled=enabled&&allowed,onClick={target=row;cancel=true}){Text(tr("বাতিল","Cancel"))}
+                        }
+                        TextButton(enabled=enabled,onClick={session.prepareScheduleDraft(chat,row)}){Text(tr("টেক্সট ডুপ্লিকেট (ড্রাফট)","Duplicate text (draft)"))}
+                    }
+                }
+            }
+        }
+        if(!allowed)Text(tr("Edit/Cancel বাস্তব যাচাই পর্যন্ত বন্ধ।","Edit/Cancel locked until live acceptance."),style=MaterialTheme.typography.bodySmall)
+    }
+    target?.let{row->
+        val at=OwnerSchedulePlanner.parseOnce(newTime,zone)?.takeIf{it in 1..Int.MAX_VALUE.toLong()}?.toInt()
+        val now=System.currentTimeMillis()/1000L
+        val valid=cancel||(at!=null&&snapshot!=null&&OwnerScheduleControl.validNewTime(row,at,now)&&OwnerScheduleControl.noTimeConflict(snapshot,row.messageId,at))
+        AlertDialog(onDismissRequest={target=null},
+            title={Text(if(cancel)tr("শিডিউল বাতিল করবেন?","Cancel schedule?")else tr("বর্তমান সময় প্রতিস্থাপন?","Replace current time?"))},
+            text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Text("ID "+row.messageId)
+                if(!cancel)OutlinedTextField(newTime,{newTime=it.take(16)},label={Text("YYYY-MM-DD HH:mm")},singleLine=true,isError=!valid)
+                Text(if(cancel)tr("ইতিমধ্যে প্রকাশিত হলে বাতিল নিশ্চিত নয়।","Cancellation is not guaranteed if already published.")else tr("এই পোস্টের সময়ই বদলাবে, নতুন পোস্ট তৈরি হবে না।","Changes this entry only, without creating a new post."))
+            }},
+            confirmButton={TextButton(enabled=enabled&&allowed&&valid,onClick={target=null;session.controlScheduled(chat,row,if(cancel)null else at,true)}){Text(tr("নিশ্চিত","Confirm"))}},
+            dismissButton={TextButton(onClick={target=null}){Text(tr("ফিরুন","Back"))}})
+    }
+    session.duplicateDraft?.let{draft->
+        AlertDialog(onDismissRequest={session.clearDuplicateDraft()},title={Text(tr("নতুন ড্রাফট তৈরি?","Create a new draft?"))},
+            text={Text(tr("এটি বর্তমান composer-এর খসড়া প্রতিস্থাপন করবে। পুরোনো শিডিউল অক্ষত থাকবে; নতুন সময় ও অনুমোদন ছাড়া কিছু পাঠানো হবে না।","This replaces the composer draft. The original schedule stays unchanged; nothing sends without a new time and confirmation."))},
+            confirmButton={TextButton(enabled=enabled,onClick={applyDraft(draft);session.clearDuplicateDraft()}){Text(tr("ড্রাফট ব্যবহার","Use draft"))}},
+            dismissButton={TextButton(onClick={session.clearDuplicateDraft()}){Text(tr("বাতিল","Cancel"))}})
     }
 }
