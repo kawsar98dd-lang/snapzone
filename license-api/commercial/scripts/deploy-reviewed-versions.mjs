@@ -47,16 +47,46 @@ export async function deployReviewedVersions(input,request=fetch,migrationCheck=
   const secretList=await call(path(role)+'/secrets'),required=plan[role].secrets.required;
   if(!Array.isArray(secretList)||secretList.length!==required.length||new Set(secretList.map(s=>s.name)).size!==required.length||secretList.some(s=>s.type!=='secret_text'||!required.includes(s.name)))throw Error('SECRET_SET');
  }
+ // Reconcile live state, not the shape of the create-deployment response.
+ // Only the two exact previously reviewed versions are permitted.
+ async function reconcile(role){
+  const current=await active(role),rec=approved[role];
+  if(current!==rec.activeVersion&&current!==rec.uploadedVersion)throw Error('VERSION_DRIFT');
+  await verifyState(role,current);
+  return current;
+ }
+ async function confirmActive(role,id){
+  const previous=approved[role].activeVersion;
+  for(let i=0;i<5;i++){
+   const current=await active(role);
+   if(current===id)return;
+   if(current!==previous)throw Error('VERSION_DRIFT');
+   if(i<4)await new Promise(resolve=>setTimeout(resolve,1000));
+  }
+  throw Error('DEPLOYMENT_NOT_CONFIRMED');
+ }
  try{
   await verifyDomains();await verifyData();
-  for(const role of roles){stage=role.toUpperCase()+'_BASELINE';await verifyState(role,approved[role].activeVersion);}
+  const initial={};
+  for(const role of roles){stage=role.toUpperCase()+'_BASELINE';initial[role]=await reconcile(role);}
+  if(initial.admin===approved.admin.activeVersion&&initial.customer===approved.customer.uploadedVersion)throw Error('UNEXPECTED_DEPLOYMENT_ORDER');
   for(const role of roles){
+   stage=role.toUpperCase()+'_RECONCILE';
+   await verifyDomains();
+   if(role==='customer')await verifyState('admin',approved.admin.uploadedVersion);
+   const current=await reconcile(role),id=approved[role].uploadedVersion;
+   if(current===id){
+    console.log(role.toUpperCase()+'_ALREADY_DEPLOYED_SKIP_WRITE');
+    continue;
+   }
    stage=role.toUpperCase()+'_DEPLOY';
-   await verifyDomains();await verifyState(role,approved[role].activeVersion);
-   const id=approved[role].uploadedVersion;
-   const result=await call(path(role)+'/deployments',{strategy:'percentage',versions:[{version_id:id,percentage:100}],annotations:{'workers/message':'TGPostOne owner-approved disabled runtime deployment'}});
-   if(singleActiveVersion({deployments:[result]})!==id)throw Error('DEPLOYMENT_RESPONSE');
-   stage=role.toUpperCase()+'_POSTFLIGHT';await verifyState(role,id);
+   // Send exactly once. A successful response acknowledges the request;
+   // actual traffic state must be proven independently using GET.
+   await call(path(role)+'/deployments',{strategy:'percentage',versions:[{version_id:id,percentage:100}],annotations:{'workers/message':'TGPostOne owner-approved disabled runtime deployment'}});
+   stage=role.toUpperCase()+'_POSTFLIGHT';
+   await confirmActive(role,id);
+   await verifyState(role,id);
+   console.log(role.toUpperCase()+'_DEPLOYMENT_READBACK_OK');
   }
   stage='FINAL';await verifyDomains();await verifyData();
   for(const role of roles)await verifyState(role,approved[role].uploadedVersion);
