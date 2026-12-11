@@ -11,7 +11,7 @@ function fixture(mutate=(path,result)=>result){
     const path=new URL(url).pathname+new URL(url).search;calls.push({path,method:o.method,body:o.body});
     const c=path.includes('nap-commercial-admin')?configs.admin:configs.customer;
     let r;
-    if(path.includes('/domains?'))r=[{service:c.name,hostname:new URL(c.vars.ADMIN_ORIGIN??c.vars.CUSTOMER_ORIGIN).hostname,enabled:true,previews_enabled:false}];
+    if(path.endsWith('/workers/domains'))r=[...Object.values(configs).map(x=>({service:x.name,hostname:new URL(x.vars.ADMIN_ORIGIN??x.vars.CUSTOMER_ORIGIN).hostname,enabled:true,previews_enabled:false})),{service:'unrelated-worker',hostname:'unrelated.example.org',enabled:true,previews_enabled:true}];
     else if(path.endsWith('/subdomain'))r={enabled:false,previews_enabled:false};
     else if(path.endsWith('/secrets'))r=[];
     else if(path.endsWith('/settings'))r={bindings:[{name:'COMMERCIAL_DB',type:'d1',database_id:input.databaseId},...Object.entries(c.vars).map(([name,text])=>({name,text,type:'plain_text'}))]};
@@ -23,12 +23,34 @@ function fixture(mutate=(path,result)=>result){
 }
 test('runtime preflight checks exact domains, disabled state, D1 and empty key/data state without writes',async()=>{
   const f=fixture();assert.equal(await verifyFirstRuntime(input,f.request,async()=>true),true);
-  assert.equal(f.calls.length,9);
+  assert.equal(f.calls.length,8);
   assert.equal(f.calls.filter(c=>c.method==='POST').length,1);
   assert.match(JSON.parse(f.calls.at(-1).body).sql,/^SELECT /);
 });
 test('runtime preflight stops for existing credentials/data, unexpected domain, preview or DB binding',async()=>{
-  for(const mutate of [(p,r)=>p.endsWith('/secrets')?[{name:'ACTIVATION_HMAC_HEX'}]:r,(p,r)=>p.endsWith('/subdomain')?{enabled:true,previews_enabled:false}:r,(p,r)=>p.includes('/domains?')?[]:r,(p,r)=>p.endsWith('/settings')?{bindings:[]}:r,(p,r)=>p.endsWith('/query')?[{success:true,results:r[0].results.map(x=>({...x,n:1}))}]:r]){
+  for(const mutate of [(p,r)=>p.endsWith('/secrets')?[{name:'ACTIVATION_HMAC_HEX'}]:r,(p,r)=>p.endsWith('/subdomain')?{enabled:true,previews_enabled:false}:r,(p,r)=>p.endsWith('/workers/domains')?[]:r,(p,r)=>p.endsWith('/settings')?{bindings:[]}:r,(p,r)=>p.endsWith('/query')?[{success:true,results:r[0].results.map(x=>({...x,n:1}))}]:r]){
     await assert.rejects(verifyFirstRuntime(input,fixture(mutate).request,async()=>true));
   }
+});
+
+test('domain ownership, custom preview flags and unexpected extra routes fail closed with safe stage',async()=>{
+  for(const patch of [
+    r=>r.map(d=>d.service==='nap-commercial-admin'?{...d,previews_enabled:true}:d),
+    r=>r.map(d=>d.service==='nap-commercial-admin'?{...d,enabled:undefined}:d),
+    r=>r.map(d=>d.service==='nap-commercial-admin'?{...d,service:'wrong-worker'}:d),
+    r=>[...r,{service:'nap-commercial-admin',hostname:'extra.example.org',enabled:true,previews_enabled:false}]
+  ]){
+    const f=fixture((p,r)=>p.endsWith('/workers/domains')?patch(r):r);
+    await assert.rejects(verifyFirstRuntime(input,f.request,async()=>true),{message:'ADMIN_DOMAIN:DOMAIN_STATE'});
+  }
+});
+test('incomplete account domain lists stop; transport error details never leak',async()=>{
+  const f=fixture();
+  await assert.rejects(verifyFirstRuntime(input,async(u,o)=>{
+    const response=await f.request(u,o);
+    if(u.endsWith('/workers/domains'))return {ok:true,json:async()=>({...await response.json(),result_info:{total_pages:2,total_count:100}})};
+    return response;
+  },async()=>true),{message:'DOMAIN_LIST:API'});
+  await assert.rejects(verifyFirstRuntime(input,async()=>({ok:false,status:403}),async()=>true),{message:'DOMAIN_LIST:HTTP_403'});
+  await assert.rejects(verifyFirstRuntime(input,async()=>{throw Error('private-value-never-log');},async()=>true),{message:'DOMAIN_LIST:UNEXPECTED_RESPONSE'});
 });
