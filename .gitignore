@@ -34,3 +34,8 @@ owner-vault/
 backup-????????T??????Z-*/
 
 .replica-*/
+
+# Private commercial deployment review inputs/outputs (never commit).
+wrangler.admin.disabled.json
+wrangler.customer.disabled.json
+android-public-review.json
