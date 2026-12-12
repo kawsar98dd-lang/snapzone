@@ -358,7 +358,7 @@ private class CommercialNativeSession(
         return LiveDestinationPermission(chatId,account,DestinationPermissionRules.assess(facts),true)
     }
     private fun content(p:TdApi.ChatPermissions?)=if(p==null)ContentPermissions() else ContentPermissions(p.canSendBasicMessages,p.canSendPhotos,p.canSendVideos)
-    /** Group inspection is read-only in this batch. Never infer consent from membership. */
+    /** Fresh group inspection; membership alone is never proof of consent to advertise. */
     private suspend fun inspectGroup(account:Long,chatId:Long):LiveDestinationPermission{
         check(chatId in listedIds)
         fun unknown()=LiveDestinationPermission(chatId,account,DestinationAssessment(DestinationPermissionState.UNKNOWN))
@@ -1292,9 +1292,10 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
             OutlinedTextField(text,{text=it.take(OwnerPostRules.MAX_TEXT)},label={Text(tr("পোস্ট লিখুন","Write post"))},modifier=Modifier.fillMaxWidth(),enabled=enabled,minLines=3,maxLines=6)
             Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
                 Checkbox(checked=consent,onCheckedChange={consent=it},enabled=enabled)
-                Text(tr("গ্রুপের নিয়মে এই নির্দিষ্ট পোস্ট অনুমোদিত।","This specific post is authorized by the group's rules."),style=MaterialTheme.typography.bodySmall)
+                Text(tr("গ্রুপের নিয়ম বা অ্যাডমিনের সুস্পষ্ট অনুমতিতে এই নির্দিষ্ট পোস্ট প্রকাশ করা যাবে।","The group rules or an administrator explicitly authorize this specific post."),style=MaterialTheme.typography.bodySmall)
             }
             if(!release)Text(tr("বাস্তব যাচাই পর্যন্ত প্রেরণ বন্ধ।","Sending locked until live acceptance."),style=MaterialTheme.typography.bodySmall)
+            else Text(tr("একবারে একটি পোস্ট। কোনো স্বয়ংক্রিয় বা পুনরাবৃত্ত প্রেরণ নয়।","One post at a time. No automatic or repeated sending."),style=MaterialTheme.typography.bodySmall)
             Button(enabled=canReview,onClick={review=true},modifier=Modifier.fillMaxWidth()){Text(tr("পোস্ট পর্যালোচনা","Review post"))}
         }
     }
