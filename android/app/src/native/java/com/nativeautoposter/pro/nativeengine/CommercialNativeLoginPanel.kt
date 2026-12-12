@@ -133,6 +133,8 @@ private class CommercialNativeSession(
         check(choice(current)==selected)
         val properties=provider(account,TdApi.GetMessageProperties(selected.sourceChat,selected.messageId)) as? TdApi.MessageProperties?:error("SOURCE")
         check(properties.canBeForwarded)
+        val latest=provider(account,TdApi.GetMessage(selected.sourceChat,selected.messageId)) as? TdApi.Message?:error("SOURCE")
+        check(choice(latest)==selected)
     }
     private fun scheduleRow(message:TdApi.Message):OwnerScheduledRow?{
         val s=message.schedulingState as? TdApi.MessageSchedulingStateSendAtDate?:return null
@@ -440,17 +442,29 @@ private class CommercialNativeSession(
                     disableNotification=true;allowPaidBroadcast=false;paidMessageStarCount=0;onlyPreview=false
                     if(at>0)schedulingState=TdApi.MessageSchedulingStateSendAtDate(at,0)
                 }
-                val input=staged?.second?:TdApi.InputMessageText(TdApi.FormattedText(text,emptyArray<TdApi.TextEntity>()),
-                    TdApi.LinkPreviewOptions(true,"",false,false,false),false)
+                // Capture the outer request values explicitly; generated TDLib
+                // fields have the same names as the enclosing Kotlin variables.
+                val targetChatId=chatId
+                val sendOptions=options
+                val request:TdApi.Function<out TdApi.Object> = if(forward==null){
+                    val input=staged?.second?:TdApi.InputMessageText(TdApi.FormattedText(text,emptyArray<TdApi.TextEntity>()),
+                        TdApi.LinkPreviewOptions(true,"",false,false,false),false)
+                    TdApi.SendMessage(targetChatId,null,null,sendOptions,null,input)
+                }else{
+                    TdApi.ForwardMessages().apply{
+                        this.chatId=targetChatId
+                        fromChatId=forward.sourceChat
+                        messageIds=longArrayOf(forward.messageId)
+                        this.options=sendOptions
+                        sendCopy=false
+                        removeCaption=false
+                    }
+                }
                 val response=withTimeout(30_000L){
                     suspendCancellableCoroutine<TdApi.Object>{c->
                         check(permitted()&&client===active)
                         invoked=true
-                        if(forward==null)active.send(TdApi.SendMessage(chatId,null,null,options,null,input)){r->if(c.isActive)c.resume(r)}
-                        else active.send(TdApi.ForwardMessages().apply{
-                            this.chatId=chatId;fromChatId=forward.sourceChat;messageIds=longArrayOf(forward.messageId)
-                            this.options=options;sendCopy=false;removeCaption=false
-                        }){r->if(c.isActive)c.resume(r)}
+                        active.send(request){r->if(c.isActive)c.resume(r)}
                     }
                 }
                 check(permitted()&&client===active)
