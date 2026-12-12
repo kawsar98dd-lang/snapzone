@@ -163,8 +163,10 @@ private class CommercialNativeSession(
         return msg
     }
     fun controlScheduled(chat:Long,expected:OwnerScheduledRow,newAt:Int?,confirmed:Boolean){
-        if(!confirmed||!CommercialCandidateConfig.ownedScheduleControlEnabled(context))return
-        if(scheduledSnapshot?.takeIf{it.chatId==chat}?.rows?.contains(expected)!=true)return
+        val generalControl=CommercialCandidateConfig.ownedScheduleControlEnabled(context)
+        val privateControl=CommercialCandidateConfig.privateOwnedScheduleAllowed(context,chat)
+        if(!confirmed||(!generalControl&&!privateControl))return
+        if(scheduledSnapshot?.takeIf{it.chatId==chat&&!it.partial}?.rows?.contains(expected)!=true)return
         perform { account->
             scheduledSnapshot=null;scheduleOutcome=ScheduleControlOutcome.UNCONFIRMED
             val rows=withContext(Dispatchers.IO){journal.history(account)}
@@ -174,10 +176,14 @@ private class CommercialNativeSession(
             check(newAt==null||OwnerScheduleControl.validNewTime(expected,newAt,now()))
             val permission=freshOwnership(account,chat)
             val initial=readScheduled(account,chat)
-            check(expected in initial.rows)
+            check(!initial.partial&&expected in initial.rows)
             check(newAt==null||OwnerScheduleControl.noTimeConflict(initial,expected.messageId,newAt))
             val msg=scheduleMessage(account,chat,expected)
             val kind=forwardKind(msg)?:error("SCHEDULE_TYPE")
+            if(!generalControl){
+                // No media/forward/foreign schedule controls in private text acceptance.
+                check(privateControl&&kind==ForwardKind.TEXT&&msg.content is TdApi.MessageText)
+            }
             val op=CommercialForwardRules.operation(kind,expected.sendAt)
             check(CommercialContentRules.permits(permission,account,chat,op)&&CustomerLicenseOwner.permitsOperation(scope,op))
             val props=provider(account,TdApi.GetMessageProperties(chat,msg.id)) as? TdApi.MessageProperties?:error("SCHEDULE_PROPERTIES")
@@ -192,11 +198,25 @@ private class CommercialNativeSession(
                 check(OwnerScheduleControl.eligible(account,chat,expected,rows,now())&&OwnerScheduleControl.validNewTime(expected,newAt,now()))
                 check(CustomerLicenseOwner.permitsOperation(scope,op))
             }
+            // Both cancel and edit require a fresh complete snapshot before mutation.
+            val finalSnapshot=readScheduled(account,chat)
+            check(!finalSnapshot.partial&&expected in finalSnapshot.rows)
+            check(newAt==null||OwnerScheduleControl.noTimeConflict(finalSnapshot,expected.messageId,newAt))
+            val finalMessage=scheduleMessage(account,chat,expected)
+            check(forwardKind(finalMessage)==kind&&
+                OwnerScheduleControl.eligible(account,chat,expected,rows,now())&&
+                (newAt==null||OwnerScheduleControl.validNewTime(expected,newAt,now())))
+            if(!generalControl)check(finalMessage.content is TdApi.MessageText&&CommercialCandidateConfig.privateOwnedScheduleAllowed(context,chat))
+            check(CommercialContentRules.permits(freshOwnership(account,chat),account,chat,op)&&CustomerLicenseOwner.permitsOperation(scope,op))
+            val finalProps=provider(account,TdApi.GetMessageProperties(chat,expected.messageId)) as? TdApi.MessageProperties?:error("SCHEDULE_PROPERTIES")
+            check(OwnerScheduleControl.eligible(account,chat,expected,rows,now())&&
+                (newAt==null||OwnerScheduleControl.validNewTime(expected,newAt,now())))
+            check(CustomerLicenseOwner.permitsOperation(scope,op))
             val command=if(newAt==null){
-                check(props.canBeDeletedForAllUsers)
+                check(props.canBeDeletedForAllUsers&&finalProps.canBeDeletedForAllUsers)
                 TdApi.DeleteMessages(chat,longArrayOf(expected.messageId),true)
             }else{
-                check(props.canEditSchedulingState)
+                check(props.canEditSchedulingState&&finalProps.canEditSchedulingState)
                 TdApi.EditMessageSchedulingState(chat,expected.messageId,TdApi.MessageSchedulingStateSendAtDate(newAt,0))
             }
             check(provider(account,command) is TdApi.Ok)
@@ -856,8 +876,8 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     val owned=permission!=null&&CommercialContentRules.permits(permission,permission.accountId,permission.chatId,opBase)
     val parsed=if(!once)0 else OwnerSchedulePlanner.parseOnce(date,java.time.ZoneId.systemDefault())
         ?.takeIf{OwnerPostRules.validSchedule(it,System.currentTimeMillis()/1000L)}?.toInt()
-    val privateText=media==null&&permission?.ownedChannel==true&&parsed==0&&
-        CommercialCandidateConfig.privateOwnedTextAllowed(context,permission.chatId,0)
+    val privateText=media==null&&permission?.ownedChannel==true&&parsed!=null&&
+        CommercialCandidateConfig.privateOwnedTextAllowed(context,permission.chatId,parsed)
     val releaseEnabled=if(media==null)CommercialCandidateConfig.ownedTextEnabled(context)||privateText else CommercialCandidateConfig.ownedMediaEnabled(context)
     val record=session.lastRecord
     // Invalidate confirmation if any displayed input, permission, or foreground gate changes.
@@ -1010,7 +1030,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
             FilterChip(selected=once,onClick={once=true},enabled=available,label={Text(tr("একবার","Once"))})
         }
         if(once)CommercialOnceDateInput(bn,date,{date=it},available)
-        if(privateText)Text(tr("ব্যক্তিগত মালিক পরীক্ষা · নির্ধারিত নিজস্ব চ্যানেলে একটি টেক্সট পোস্ট।","Private owner acceptance · one text post to the pinned owned channel."),style=MaterialTheme.typography.bodySmall)
+        if(privateText)Text(tr("ব্যক্তিগত মালিক পরীক্ষা · নির্ধারিত নিজস্ব চ্যানেলে এখন বা একবার টেক্সট পোস্ট।","Private owner acceptance · one immediate or once-scheduled text post to the pinned owned channel."),style=MaterialTheme.typography.bodySmall)
         if(!releaseEnabled)Text(tr("চ্যানেল যাচাই ও পোস্ট প্রস্তুতি মাত্র; এই build-এ প্রেরণ বন্ধ।","Channel verification and preparation only; sending is locked in this build."),style=MaterialTheme.typography.bodySmall)
         val op=when(media?.kind){
             null->CommercialTextRules.operation(parsed?:0)
@@ -1052,7 +1072,8 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     var cancel by remember(session,chat){mutableStateOf(false)}
     var newTime by remember(session,chat){mutableStateOf("")}
     val zone=java.time.ZoneId.systemDefault()
-    val allowed=CommercialCandidateConfig.ownedScheduleControlEnabled(context)
+    val allowed=CommercialCandidateConfig.ownedScheduleControlEnabled(context)||
+        CommercialCandidateConfig.privateOwnedScheduleAllowed(context,chat)
     Text(tr("নির্ধারিত পোস্ট","Scheduled posts"),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
     OutlinedButton(enabled=enabled,onClick={session.loadScheduled(chat)},modifier=Modifier.fillMaxWidth()){
         Text(tr("Telegram শিডিউল দেখুন","View Telegram schedules"))
@@ -1069,7 +1090,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         if(snapshot.rows.isEmpty())Text(tr("এই তালিকায় কোনো শিডিউল নেই।","No schedules in this result."))
         snapshot.rows.forEach{row->
             val time=OwnerSchedulePlanner.display(row.sendAt.toLong(),zone)
-            val eligible=OwnerScheduleControl.eligible(snapshot.accountId,chat,row,session.history,System.currentTimeMillis()/1000L)
+            val eligible=!snapshot.partial&&OwnerScheduleControl.eligible(snapshot.accountId,chat,row,session.history,System.currentTimeMillis()/1000L)
             OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp)){
                 Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     Text(time,style=MaterialTheme.typography.titleMedium)

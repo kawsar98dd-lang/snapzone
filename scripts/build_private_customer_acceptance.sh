@@ -26,6 +26,11 @@ case "${TGPOSTONE_PRIVATE_OWNED_TEXT_ACCEPTANCE:-false}" in
  false) [[ -z "${TGPOSTONE_PRIVATE_OWNED_TEXT_CHAT_ID+x}" ]] || fail "Unexpected test channel." ;;
  *) fail "Invalid private text setting." ;;
 esac
+case "${TGPOSTONE_PRIVATE_OWNED_ONCE_ACCEPTANCE:-false}" in
+ true) [[ "${TGPOSTONE_PRIVATE_OWNED_TEXT_ACCEPTANCE:-false}" == true ]] || fail "Private once needs pinned text acceptance." ;;
+ false) ;;
+ *) fail "Invalid private once setting." ;;
+esac
 command -v gradle >/dev/null || fail "Install reviewed Gradle 8.10.2."
 command -v python3 >/dev/null || fail "Python 3 required."
 [[ -n "${ANDROID_HOME:-}" ]] || fail "ANDROID_HOME not configured."
@@ -48,7 +53,7 @@ printf '%s\n' "Building private customer acceptance; output is unsigned and conf
  cd android
  gradle -PnativeTdlib=true :app:assembleCustomerCandidate :app:lintCustomerCandidate :app:testCustomerCandidateUnitTest --no-daemon --no-build-cache --no-configuration-cache >"$out/private-build.log" 2>&1
 ) || fail "Private build failed. Review private log locally; do not upload it."
-unset TGPOSTONE_TELEGRAM_API_ID TGPOSTONE_TELEGRAM_API_HASH TGPOSTONE_PRIVATE_LOGIN_ACCEPTANCE TGPOSTONE_PRIVATE_OWNED_TEXT_ACCEPTANCE TGPOSTONE_PRIVATE_OWNED_TEXT_CHAT_ID
+unset TGPOSTONE_TELEGRAM_API_ID TGPOSTONE_TELEGRAM_API_HASH TGPOSTONE_PRIVATE_LOGIN_ACCEPTANCE TGPOSTONE_PRIVATE_OWNED_TEXT_ACCEPTANCE TGPOSTONE_PRIVATE_OWNED_TEXT_CHAT_ID TGPOSTONE_PRIVATE_OWNED_ONCE_ACCEPTANCE
 shopt -s nullglob
 apks=(android/app/build/outputs/apk/customerCandidate/*-unsigned.apk)
 [[ "${#apks[@]}" == 1 ]] || fail "Expected exactly one unsigned candidate."
