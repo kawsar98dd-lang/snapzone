@@ -11,6 +11,22 @@ check(privateLoginSetting == null || privateLoginSetting == "false" || privateLo
     "Invalid private login acceptance setting"
 }
 val privateLoginAcceptance = privateLoginSetting == "true"
+// Only the separate, owner-only private delivery workflow may use credentials
+// on GitHub-hosted runners. The workflow checks repository visibility before
+// secrets are available. These additional environment checks are defense in depth.
+val privateBuildRepository = "kawsar98dd-lang/tgpostone-private-build"
+val privateBuildApproved = providers.environmentVariable("TGPOSTONE_PRIVATE_BUILD_APPROVED").orNull == "true"
+val privateBuildHostAllowed = if (providers.environmentVariable("GITHUB_ACTIONS").orNull == "true") {
+    privateBuildApproved &&
+        providers.environmentVariable("GITHUB_REPOSITORY").orNull == privateBuildRepository &&
+        providers.environmentVariable("GITHUB_EVENT_NAME").orNull == "workflow_dispatch" &&
+        providers.environmentVariable("GITHUB_ACTOR").orNull == "kawsar98dd-lang" &&
+        providers.environmentVariable("GITHUB_TRIGGERING_ACTOR").orNull == "kawsar98dd-lang" &&
+        providers.environmentVariable("GITHUB_WORKFLOW_REF").orNull ==
+            "$privateBuildRepository/.github/workflows/private-acceptance.yml@refs/heads/main"
+} else {
+    !privateBuildApproved && providers.environmentVariable("CI").orNull.isNullOrEmpty()
+}
 // Separate explicit owner test target; never enabled in public CI.
 val privateTextSetting = providers.environmentVariable("TGPOSTONE_PRIVATE_OWNED_TEXT_ACCEPTANCE").orNull
 val privateTextChat = providers.environmentVariable("TGPOSTONE_PRIVATE_OWNED_TEXT_CHAT_ID").orNull
@@ -26,7 +42,7 @@ val privateOnceAcceptance = privateOnceSetting == "true"
 check(!privateOnceAcceptance || privateTextAcceptance) { "Private once requires pinned private text acceptance" }
 if (privateTextAcceptance) {
     check(privateLoginAcceptance && nativeTdlib && !ownerLivePilot) { "Private owned text requires private customer login" }
-    check(providers.environmentVariable("GITHUB_ACTIONS").orNull != "true") { "Private text acceptance must not run in public CI" }
+    check(privateBuildHostAllowed) { "Private text acceptance needs an approved private build host" }
     check(privateTextChat?.matches(Regex("-[1-9][0-9]{0,18}")) == true &&
         (privateTextChat?.toLongOrNull() ?: 0L) < 0L) { "One explicit owned test channel required" }
 } else {
@@ -36,8 +52,8 @@ val privateApiId = providers.environmentVariable("TGPOSTONE_TELEGRAM_API_ID").or
 val privateApiHash = providers.environmentVariable("TGPOSTONE_TELEGRAM_API_HASH").orNull
 if (privateLoginAcceptance) {
     check(nativeTdlib && !ownerLivePilot) { "Private customer login requires native TDLib" }
-    check(providers.environmentVariable("GITHUB_ACTIONS").orNull != "true") {
-        "Private credential build is not permitted in the existing public artifact workflows"
+    check(privateBuildHostAllowed) {
+        "Private credentials require the owner-controlled private build host"
     }
     check(privateApiId?.matches(Regex("[1-9][0-9]{0,9}")) == true &&
         (privateApiId.toIntOrNull() ?: 0) > 0 &&
