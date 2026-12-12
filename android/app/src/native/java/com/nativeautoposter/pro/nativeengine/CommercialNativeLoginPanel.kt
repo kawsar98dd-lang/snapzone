@@ -960,6 +960,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
                 val c=permission.assessment.content
                 Text(if(permission.assessment.state==DestinationPermissionState.AVAILABLE)tr("Telegram-এর পোস্ট অনুমতি পাওয়া গেছে","Telegram posting permissions found")else tr("পোস্ট অনুমতি নিশ্চিত নয়","Posting permission unavailable"))
                 Text(tr("টেক্সট","Text")+": "+if(c.text)tr("অনুমতি আছে","Allowed")else tr("বন্ধ","Denied"))
+                if(c.text&&!permission.groupManager)Text(tr("সদস্য হিসেবেও অনুমোদিত একটি টেক্সট পোস্ট পাঠাতে পারবেন। অ্যাডমিন হওয়া প্রয়োজন নেই।","Members can review and send an authorized single text post; admin status is not required."),style=MaterialTheme.typography.bodySmall)
                 Text(tr("ছবি","Photo")+": "+if(c.photo)tr("অনুমতি আছে","Allowed")else tr("বন্ধ","Denied"))
                 Text(tr("ভিডিও","Video")+": "+if(c.video)tr("অনুমতি আছে","Allowed")else tr("বন্ধ","Denied"))
                 Text(if(groupRelease)tr("গ্রুপের নিয়ম বা অ্যাডমিনের সুস্পষ্ট অনুমতি প্রয়োজন। শুধু Telegram-এর অনুমতি যথেষ্ট নয়।","Explicit authorization under group rules or from an administrator is required. Telegram permissions alone are not enough.") else tr("এই build-এ গ্রুপে প্রেরণ বন্ধ।","Group sending is locked in this build."),style=MaterialTheme.typography.bodySmall)

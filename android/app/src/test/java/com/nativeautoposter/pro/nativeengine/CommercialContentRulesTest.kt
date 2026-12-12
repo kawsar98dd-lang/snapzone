@@ -9,6 +9,20 @@ class CommercialContentRulesTest {
         assertFalse(CommercialContentRules.permits(p,22,-10,CommercialOperation.TEXT))
         assertFalse(CommercialContentRules.permits(p.copy(ownedChannel=false),22,-10,CommercialOperation.PHOTO))
     }
+    @Test fun ordinaryMemberTextDoesNotRequireAdmin(){
+        val facts=DestinationFacts(LiveChatKind.GROUP,DestinationRole.MEMBER,general=ContentPermissions(text=true))
+        val p=LiveDestinationPermission(-10,22,DestinationPermissionRules.assess(facts))
+        assertTrue(GroupSinglePostRules.permits(p,22,-10,true,CommercialOperation.TEXT))
+        assertFalse(GroupSinglePostRules.permits(p,22,-10,false,CommercialOperation.TEXT))
+        assertFalse(GroupSinglePostRules.permits(p,23,-10,true,CommercialOperation.TEXT))
+        assertFalse(GroupSinglePostRules.permits(p,22,-11,true,CommercialOperation.TEXT))
+        for(role in listOf(DestinationRole.NON_MEMBER,DestinationRole.UNKNOWN)){
+            assertFalse(GroupSinglePostRules.permits(p.copy(assessment=DestinationPermissionRules.assess(facts.copy(role=role))),22,-10,true,CommercialOperation.TEXT))
+        }
+        val restricted=facts.copy(role=DestinationRole.RESTRICTED_MEMBER,personal=ContentPermissions())
+        assertFalse(GroupSinglePostRules.permits(p.copy(assessment=DestinationPermissionRules.assess(restricted)),22,-10,true,CommercialOperation.TEXT))
+        assertFalse(GroupSinglePostRules.permits(p,22,-10,true,CommercialOperation.ONCE_TEXT))
+    }
     @Test fun groupMediaRequiresVerifiedManagerAndExactPermission(){
         val p=LiveDestinationPermission(-10,22,DestinationAssessment(DestinationPermissionState.AVAILABLE,ContentPermissions(true,true,true)))
         for(op in listOf(CommercialOperation.PHOTO,CommercialOperation.VIDEO)){
