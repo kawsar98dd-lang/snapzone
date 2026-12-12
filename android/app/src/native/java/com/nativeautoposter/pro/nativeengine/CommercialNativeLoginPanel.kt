@@ -858,6 +858,8 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     val context=LocalContext.current
     val tr:(String,String)->String={b,e->if(bn)b else e}
     var query by remember(session){mutableStateOf("")}
+    var groupDraftChat by remember(session){mutableStateOf<Long?>(null)}
+    var groupDraftText by remember(session){mutableStateOf("")}
     var text by remember(session){mutableStateOf("")}
     var once by remember(session){mutableStateOf(false)}
     var date by remember(session){mutableStateOf("")}
@@ -884,14 +886,21 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     var confirmation by remember(session,permission,selectedTitle,parsed,text,media,available,releaseEnabled,record){mutableStateOf(false)}
     HorizontalDivider()
     Text(tr("২. গ্রুপ বা চ্যানেল নির্বাচন","2. Select group or channel"),style=MaterialTheme.typography.titleLarge)
-    Text(tr("পরিচিত গ্রুপের অনুমতি দেখা যাবে। গ্রুপে প্রেরণ ও স্বয়ংক্রিয় শিডিউল এখনো পরীক্ষাধীন।","Inspect known group permissions. Group sending and automatic scheduling are still in acceptance."),style=MaterialTheme.typography.bodySmall)
+    val groupRelease=CommercialCandidateConfig.groupSingleTextEnabled(context)
+    Text(if(groupRelease)tr("অনুমোদিত গ্রুপে একটি টেক্সট পোস্ট পর্যালোচনা করে পাঠানো যাবে।","Review and send one authorized group text post.") else tr("পরিচিত গ্রুপের অনুমতি দেখা যাবে; এই build-এ প্রেরণ বন্ধ।","Inspect known group permissions; sending is locked in this build."),style=MaterialTheme.typography.bodySmall)
     OutlinedTextField(query,{query=it.take(80)},label={Text(tr("পরিচিত গ্রুপ বা চ্যানেল","Known group or channel"))},singleLine=true,enabled=available,modifier=Modifier.fillMaxWidth())
     OutlinedButton(enabled=available&&LiveChatRules.validSearch(query),onClick={session.findChannels(query)},modifier=Modifier.fillMaxWidth()){
         Text(tr("পরিচিত গ্রুপ ও চ্যানেল খুঁজুন","Find known groups and channels"))
     }
     if(session.operationBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
     session.channelRows.forEach{row->
-        OutlinedButton(enabled=available,onClick={session.inspectChannel(row.id)},modifier=Modifier.fillMaxWidth()){
+        OutlinedButton(enabled=available,onClick={
+            if(row.kind!=LiveChatKind.GROUP||groupDraftChat!=row.id){
+                groupDraftChat=if(row.kind==LiveChatKind.GROUP)row.id else null
+                groupDraftText=""
+            }
+            session.inspectChannel(row.id)
+        },modifier=Modifier.fillMaxWidth()){
             Text(row.title+" · "+if(row.kind==LiveChatKind.GROUP)tr("গ্রুপ","Group")else tr("চ্যানেল","Channel"))
         }
     }
@@ -905,7 +914,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
                 Text(tr("টেক্সট","Text")+": "+if(c.text)tr("অনুমতি আছে","Allowed")else tr("বন্ধ","Denied"))
                 Text(tr("ছবি","Photo")+": "+if(c.photo)tr("অনুমতি আছে","Allowed")else tr("বন্ধ","Denied"))
                 Text(tr("ভিডিও","Video")+": "+if(c.video)tr("অনুমতি আছে","Allowed")else tr("বন্ধ","Denied"))
-                Text(tr("গ্রুপের নিয়মে পোস্টটি অনুমোদিত হতে হবে। বাস্তব গ্রহণযোগ্যতা পরীক্ষা পর্যন্ত গ্রুপে প্রেরণ বন্ধ।","The group must permit this post. Group sending remains locked until live acceptance."),style=MaterialTheme.typography.bodySmall)
+                Text(if(groupRelease)tr("গ্রুপের নিয়ম বা অ্যাডমিনের সুস্পষ্ট অনুমতি প্রয়োজন। শুধু Telegram-এর অনুমতি যথেষ্ট নয়।","Explicit authorization under group rules or from an administrator is required. Telegram permissions alone are not enough.") else tr("এই build-এ গ্রুপে প্রেরণ বন্ধ।","Group sending is locked in this build."),style=MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -921,7 +930,9 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         }
     }
     if(selectedGroup&&permission!=null&&permission.assessment.content.text)
-        CommercialGroupSinglePostPanel(session,bn,permission,selectedTitle.orEmpty(),available)
+        CommercialGroupSinglePostPanel(session,bn,permission,selectedTitle.orEmpty(),available,
+            if(groupDraftChat==permission.chatId)groupDraftText else "",
+            { value-> if(groupDraftChat==permission.chatId)groupDraftText=value })
     CommercialCalendarDraftPanel(session,bn,permission,available)
     fun receiptLabel(state:OwnerPostState)=when(state){
         OwnerPostState.IN_FLIGHT->tr("ফল অনিশ্চিত","Unconfirmed")
@@ -946,7 +957,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
             OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp)){
                 Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     Text(receiptLabel(r.state),style=MaterialTheme.typography.titleSmall)
-                    Text(tr("চ্যানেল: ","Channel: ")+r.chatId+" · "+r.attempt.toString().take(8),style=MaterialTheme.typography.bodySmall)
+                    Text(tr("গন্তব্য: ","Destination: ")+r.chatId+" · "+r.attempt.toString().take(8),style=MaterialTheme.typography.bodySmall)
                     if(r.scheduledAt>0)Text(OwnerSchedulePlanner.display(r.scheduledAt.toLong(),java.time.ZoneId.systemDefault()),style=MaterialTheme.typography.bodySmall)
                 }
             }
@@ -1277,10 +1288,18 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
 }
 
 /** Explicit single-text group post; no scheduling, batch, forwarding or background send. */
-@Composable private fun CommercialGroupSinglePostPanel(session:CommercialNativeSession,bn:Boolean,p:LiveDestinationPermission,title:String,enabled:Boolean){
+@Composable private fun CommercialGroupSinglePostPanel(session:CommercialNativeSession,bn:Boolean,p:LiveDestinationPermission,title:String,enabled:Boolean,text:String,onText:(String)->Unit){
     val context=LocalContext.current
     val tr:(String,String)->String={b,e->if(bn)b else e}
-    var text by remember(session,p.chatId){mutableStateOf("")}
+    var admitted by remember(session,p.accountId,p.chatId){mutableStateOf<Pair<String,java.util.UUID?>?>(null)}
+    // Admission is not delivery. Keep the draft in the parent on inspection/dispatch errors.
+    LaunchedEffect(session.operationBusy,session.lastRecord,admitted){
+        val pending=admitted?:return@LaunchedEffect
+        if(!session.operationBusy){
+            if(text==pending.first&&GroupSinglePostRules.confirmedDelivery(p.accountId,p.chatId,pending.second,session.lastRecord))onText("")
+            admitted=null
+        }
+    }
     var consent by remember(session,p,text,enabled){mutableStateOf(false)}
     var review by remember(session,p,text,consent,enabled,session.lastRecord){mutableStateOf(false)}
     val release=CommercialCandidateConfig.groupSingleTextEnabled(context)
@@ -1289,7 +1308,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp)){
         Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text(tr("একটি গ্রুপ পোস্ট","Single group post"),style=MaterialTheme.typography.titleMedium)
-            OutlinedTextField(text,{text=it.take(OwnerPostRules.MAX_TEXT)},label={Text(tr("পোস্ট লিখুন","Write post"))},modifier=Modifier.fillMaxWidth(),enabled=enabled,minLines=3,maxLines=6)
+            OutlinedTextField(text,{onText(it.take(OwnerPostRules.MAX_TEXT))},label={Text(tr("পোস্ট লিখুন","Write post"))},modifier=Modifier.fillMaxWidth(),enabled=enabled,minLines=3,maxLines=6)
             Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
                 Checkbox(checked=consent,onCheckedChange={consent=it},enabled=enabled)
                 Text(tr("গ্রুপের নিয়ম বা অ্যাডমিনের সুস্পষ্ট অনুমতিতে এই নির্দিষ্ট পোস্ট প্রকাশ করা যাবে।","The group rules or an administrator explicitly authorize this specific post."),style=MaterialTheme.typography.bodySmall)
@@ -1301,6 +1320,13 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     }
     if(review&&canReview)AlertDialog(onDismissRequest={review=false},title={Text(tr("এই গ্রুপে একটি পোস্ট?","Send one post to this group?"))},
         text={Text(title+" · "+p.chatId+"\n"+text)},
-        confirmButton={TextButton(onClick={review=false;if(session.postContent(p.chatId,text,0,null,true,groupConsent=consent)){text="";consent=false}}){Text(tr("নিশ্চিত","Confirm"))}},
+        confirmButton={TextButton(onClick={
+            review=false
+            val prior=session.lastRecord?.attempt
+            if(session.postContent(p.chatId,text,0,null,true,groupConsent=consent)){
+                admitted=text to prior
+                consent=false
+            }
+        }){Text(tr("নিশ্চিত","Confirm"))}},
         dismissButton={TextButton(onClick={review=false}){Text(tr("বাতিল","Cancel"))}})
 }

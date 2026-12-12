@@ -6,4 +6,9 @@ internal object GroupSinglePostRules{
     fun permits(p:LiveDestinationPermission,account:Long,chat:Long,consent:Boolean,op:CommercialOperation):Boolean =
         consent&&account>0&&chat!=0L&&p.accountId==account&&p.chatId==chat&&!p.ownedChannel&&
         p.assessment.state==DestinationPermissionState.AVAILABLE&&p.assessment.content.text&&op==CommercialOperation.TEXT
+
+    /** A new, exact-account/destination durable receipt is required to clear the draft. */
+    fun confirmedDelivery(account:Long,chat:Long,prior:java.util.UUID?,receipt:OwnerPostRecord?):Boolean =
+        account>0&&chat!=0L&&receipt!=null&&receipt.accountId==account&&receipt.chatId==chat&&
+            receipt.attempt!=prior&&receipt.state==OwnerPostState.SENT&&receipt.messageId!=0L&&receipt.scheduledAt==0
 }
