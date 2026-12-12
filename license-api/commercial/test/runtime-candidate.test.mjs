@@ -23,7 +23,7 @@ test('owner public trust fingerprint matches P-256; isolated candidate enrollmen
  const privateGate=gradle.slice(gradle.indexOf('if (privateLoginAcceptance) {'),gradle.indexOf('val tdlibRoot'));
  for(const required of ['check(nativeTdlib && !ownerLivePilot)','check(privateBuildHostAllowed)','(privateApiId.toIntOrNull() ?: 0) > 0','privateApiHash?.matches(Regex("[0-9a-fA-F]{32}")) == true','check(privateApiId == null && privateApiHash == null)'])assert.ok(privateGate.includes(required),required);
  const hostGate=gradle.slice(gradle.indexOf('val privateBuildRepository'),gradle.indexOf('val privateTextSetting'));
- for(const expected of ['"kawsar98dd-lang/tgpostone-private-build"','TGPOSTONE_PRIVATE_BUILD_APPROVED','GITHUB_REPOSITORY','GITHUB_EVENT_NAME','workflow_dispatch','GITHUB_ACTOR','GITHUB_TRIGGERING_ACTOR','GITHUB_WORKFLOW_REF','/.github/workflows/private-acceptance.yml@refs/heads/main','!privateBuildApproved && providers.environmentVariable("CI").orNull.isNullOrEmpty()'])assert.ok(hostGate.includes(expected),expected);
+ for(const expected of ['"kawsar98dd-lang/tgpostone-private-build"','TGPOSTONE_PRIVATE_BUILD_APPROVED','GITHUB_REPOSITORY','GITHUB_EVENT_NAME','workflow_dispatch','GITHUB_ACTOR','GITHUB_TRIGGERING_ACTOR','GITHUB_WORKFLOW_REF','/.github/workflows/private-acceptance.yml@refs/heads/release/v12.0.1-customer-candidate','!privateBuildApproved && providers.environmentVariable("CI").orNull.isNullOrEmpty()'])assert.ok(hostGate.includes(expected),expected);
  assert.equal(gradle.split('check(privateBuildHostAllowed)').length,4);
  assert.ok(gradle.includes('check(privateLoginAcceptance && nativeTdlib && !ownerLivePilot && !privateTextAcceptance && !privateOnceAcceptance)'));
  assert.ok(kt.includes('(GROUP_SINGLE_TEXT_ENABLED||BuildConfig.CUSTOMER_PRIVATE_GROUP_SINGLE_TEXT)&&appConfig(context)!=null'));
@@ -39,7 +39,7 @@ test('owner public trust fingerprint matches P-256; isolated candidate enrollmen
  assert.ok(customer.includes('buildConfigField("boolean", "CUSTOMER_PRIVATE_GROUP_SINGLE_TEXT", privateGroupAcceptance.toString())'));
  assert.ok(customer.includes('buildConfigField("boolean", "CUSTOMER_PRIVATE_GROUP_SINGLE_MEDIA", privateGroupMediaAcceptance.toString())'));
  assert.ok(gradle.includes('check(!privateGroupMediaAcceptance || privateGroupAcceptance)'));
- assert.ok(defaults.includes('versionCode = if(privateGroupAcceptance) 35 else 34; versionName = if(privateGroupAcceptance) "12.0.0" else "11.2.3"'));
+ assert.ok(defaults.includes('versionCode = if(privateGroupAcceptance) 36 else 34; versionName = if(privateGroupAcceptance) "12.0.1" else "11.2.3"'));
  assert.ok(kt.includes('groupSingleTextEnabled(context)&&BuildConfig.CUSTOMER_PRIVATE_GROUP_SINGLE_MEDIA'));
  assert.ok(kt.includes('BuildConfig.CUSTOMER_PRIVATE_OWNED_ONCE'));
 

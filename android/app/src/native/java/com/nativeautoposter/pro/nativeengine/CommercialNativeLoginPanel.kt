@@ -290,7 +290,7 @@ private class CommercialNativeSession(
         return if(at==0)s==null else s is TdApi.MessageSchedulingStateSendAtDate&&s.sendDate==at&&s.repeatPeriod==0
     }
     private fun ready(account:Long):Boolean =
-        allowed()&&gate.state.stage==AuthStage.READY&&!gate.state.busy&&gate.state.accountId==account
+        allowed()&&pickerTarget==null&&gate.state.stage==AuthStage.READY&&!gate.state.busy&&gate.state.accountId==account
     private suspend fun provider(account:Long,f:TdApi.Function<*>):TdApi.Object {
         check(ready(account))
         val active=checkNotNull(client)
@@ -516,6 +516,27 @@ private class CommercialNativeSession(
     private var expiryTimer:Runnable?=null
     private var pauseTimer:Runnable?=null
     private var pauseDeadline:Long?=null
+    var pickerTarget by mutableStateOf<Long?>(null);private set
+    private var pickerUntil:Long?=null
+    private var pickerTimer:Runnable?=null
+    fun prepareMediaPicker(chat:Long):Boolean {
+        val account=gate.state.accountId?:return false
+        if(!ready(account)||operationBusy||ioInFlight!=0||destination?.chatId!=chat||destination?.accountId!=account)return false
+        val deadline=CommercialAuthPauseRules.deadline(gate.state.stage,false,0,android.os.SystemClock.elapsedRealtime(),CustomerLicenseOwner.remainingMillis(scope),true)?:return false
+        pickerTarget=chat;pickerUntil=deadline
+        val timer=Runnable{if(pickerTarget!=null)close()};pickerTimer=timer
+        main.postDelayed(timer,(deadline-android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+        return true
+    }
+    private fun clearPicker(){pickerTimer?.let{main.removeCallbacks(it)};pickerTimer=null;pickerTarget=null;pickerUntil=null}
+    fun finishMediaPicker(chat:Long):Boolean {
+        if(pickerTarget!=chat)return false
+        val valid=!closed&&!stopping&&gate.state.stage==AuthStage.READY&&destination?.chatId==chat&&
+            CommercialAuthPauseRules.canResume(pickerUntil,android.os.SystemClock.elapsedRealtime(),true)
+        clearPicker()
+        if(!valid)close()
+        return valid
+    }
     private fun clearPause(){
         pauseTimer?.let{main.removeCallbacks(it)}
         pauseTimer=null;pauseDeadline=null
@@ -524,8 +545,8 @@ private class CommercialNativeSession(
     fun pauseForCode():Boolean {
         if(!allowed()||client==null||pauseDeadline!=null)return false
         val now=android.os.SystemClock.elapsedRealtime()
-        val deadline=CommercialAuthPauseRules.deadline(gate.state.stage,gate.state.busy,ioInFlight,
-            now,CustomerLicenseOwner.remainingMillis(scope))?:return false
+        val deadline=CommercialAuthPauseRules.deadline(gate.state.stage,gate.state.busy||operationBusy,ioInFlight,
+            now,CustomerLicenseOwner.remainingMillis(scope),pickerTarget!=null)?:return false
         pauseDeadline=deadline
         val timer=Runnable{close()};pauseTimer=timer
         main.postDelayed(timer,(deadline-now).coerceAtLeast(0L))
@@ -594,7 +615,7 @@ private class CommercialNativeSession(
         }
         if(stage==AuthStage.CLOSED){
             closed=true;stopping=true;client=null;watch?.done?.cancel();closeTimer?.let{main.removeCallbacks(it)}
-            expiryTimer?.let{main.removeCallbacks(it)};clearPause()
+            expiryTimer?.let{main.removeCallbacks(it)};clearPause();clearPicker()
             gate.update(AuthStage.CLOSED);CustomerLicenseOwner.disconnected(scope);emit();releaseIfFinished();return
         }
         if(stopping){if(stage==AuthStage.CLOSING){gate.update(stage);emit()};return}
@@ -696,7 +717,7 @@ private class CommercialNativeSession(
         watch?.done?.cancel();destination=null;listedIds=emptySet();channelRows=emptyList()
         forwardRows=emptyList();forwardSource=null;forwardSourceTitle=""
         scheduledSnapshot=null;duplicateDraft=null;calendarDraft=null;calendarLoaded=false
-        clearPause()
+        clearPause();clearPicker()
         expiryTimer?.let{main.removeCallbacks(it)}
         CustomerLicenseOwner.disconnected(scope)
     }
@@ -866,7 +887,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         AuthStage.READY->{
             val activeSlot=slots.indexOfFirst{it.scope==session.scope}
             Text(tr("Telegram পরিচয় যাচাই হয়েছে।","Telegram identity verified.")+if(activeSlot>=0)" · "+tr("স্লট ","Slot ")+(activeSlot+1) else "")
-            CommercialOwnedChannelPanel(session,bn,enabled,media?.takeIf{mediaScope==session.scope},clearPicked)
+            CommercialOwnedChannelPanel(session,bn,enabled,media?.takeIf{mediaScope==session.scope},clearPicked,{ picked->media=picked;mediaScope=session.scope })
         }
         AuthStage.BLOCKED->Text(tr("সংযোগ বন্ধ বা অনিশ্চিত। প্রয়োজনে অ্যাপ প্রক্রিয়া পুনরায় শুরু করুন।","Connection blocked or uncertain. Restart the app process if necessary."),color=MaterialTheme.colorScheme.error)
         else->Unit
@@ -881,6 +902,21 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
             else->tr("সংযোগ যাচাই ব্যর্থ।","Connection verification failed.")
         }
         Text(message,color=MaterialTheme.colorScheme.error)
+    }
+    var switchExpanded by remember(session){mutableStateOf(false)}
+    if(state.stage==AuthStage.READY&&slots.size>1){
+        Box {
+            OutlinedButton(enabled=enabled&&!session.operationBusy&&session.pickerTarget==null,onClick={switchExpanded=true},modifier=Modifier.fillMaxWidth()){Text(tr("অন্য অ্যাকাউন্ট নির্বাচন","Choose another account"))}
+            DropdownMenu(expanded=switchExpanded,onDismissRequest={switchExpanded=false}){
+                slots.forEachIndexed{i,slot->
+                    if(slot.scope!=session.scope)DropdownMenuItem(text={Text(tr("স্লট ","Slot ")+(i+1))},onClick={
+                        switchExpanded=false
+                        if(!session.operationBusy&&session.pickerTarget==null){clearPicked();pickerScope=null;selected=slot.scope;session.close()}
+                    })
+                }
+            }
+        }
+        Text(tr("বর্তমান সংযোগ বন্ধ হলে নির্বাচিত স্লটে নিজে সংযোগ করুন।","After the current connection closes, connect the selected slot manually."),style=MaterialTheme.typography.bodySmall)
     }
     var logoutReview by remember(session,state.stage,state.accountId,enabled,session.operationBusy){mutableStateOf(false)}
     if(state.stage==AuthStage.READY){
@@ -899,10 +935,11 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     }
 }
 
-@Composable private fun CommercialOwnedChannelPanel(session:CommercialNativeSession,bn:Boolean,enabled:Boolean,media:OwnerMediaInput?,clearMedia:()->Unit){
+@Composable private fun CommercialOwnedChannelPanel(session:CommercialNativeSession,bn:Boolean,enabled:Boolean,media:OwnerMediaInput?,clearMedia:()->Unit,onMedia:(OwnerMediaInput)->Unit){
     val context=LocalContext.current
     val tr:(String,String)->String={b,e->if(bn)b else e}
     var query by remember(session){mutableStateOf("")}
+    var showChannels by remember(session){mutableStateOf(false)}
     var lastSelectedTarget by remember(session){mutableStateOf<Long?>(null)}
     var groupDraftChat by remember(session){mutableStateOf<Long?>(null)}
     var groupDraftText by remember(session){mutableStateOf("")}
@@ -917,7 +954,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     val forwardAt=if(!forwardOnce)0 else OwnerSchedulePlanner.parseOnce(forwardDate,java.time.ZoneId.systemDefault())
         ?.takeIf{OwnerPostRules.validSchedule(it,System.currentTimeMillis()/1000L)}?.toInt()
     var forwardConfirm by remember(session,forwardChoice,session.destination,enabled,session.operationBusy,forwardOnce,forwardDate,forwardAt,forwardMode){mutableStateOf(false)}
-    val available=enabled&&!session.operationBusy
+    val available=enabled&&!session.operationBusy&&session.pickerTarget==null
     val permission=session.destination
     val selectedTitle=permission?.let{p->session.channelRows.firstOrNull{it.id==p.chatId}?.title}
     val opBase=when(media?.kind){null->CommercialOperation.TEXT;OwnerMediaKind.PHOTO->CommercialOperation.PHOTO;OwnerMediaKind.VIDEO->CommercialOperation.VIDEO}
@@ -933,13 +970,19 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     HorizontalDivider()
     Text(tr("২. গ্রুপ বা চ্যানেল নির্বাচন","2. Select group or channel"),style=MaterialTheme.typography.titleLarge)
     val groupRelease=CommercialCandidateConfig.groupSingleTextEnabled(context)
-    Text(if(groupRelease)tr("অনুমোদিত গ্রুপে একটি টেক্সট পোস্ট পর্যালোচনা করে পাঠানো যাবে।","Review and send one authorized group text post.") else tr("পরিচিত গ্রুপের অনুমতি দেখা যাবে; এই build-এ প্রেরণ বন্ধ।","Inspect known group permissions; sending is locked in this build."),style=MaterialTheme.typography.bodySmall)
+    Text(if(groupRelease)tr("অনুমোদিত গ্রুপে একটি পোস্ট পর্যালোচনা করে পাঠানো যাবে।","Review and send one authorized group post.") else tr("পরিচিত গ্রুপের অনুমতি দেখা যাবে; এই build-এ প্রেরণ বন্ধ।","Inspect known group permissions; sending is locked in this build."),style=MaterialTheme.typography.bodySmall)
     OutlinedTextField(query,{query=it.take(80)},label={Text(tr("পরিচিত গ্রুপ বা চ্যানেল","Known group or channel"))},singleLine=true,enabled=available,modifier=Modifier.fillMaxWidth())
     OutlinedButton(enabled=available&&LiveChatRules.validSearch(query),onClick={session.findChannels(query)},modifier=Modifier.fillMaxWidth()){
         Text(tr("পরিচিত গ্রুপ ও চ্যানেল খুঁজুন","Find known groups and channels"))
     }
     if(session.operationBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
-    session.channelRows.forEach{row->
+    val visibleRows=session.channelRows.filter{showChannels||it.kind==LiveChatKind.GROUP}
+    Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+        Checkbox(checked=showChannels,onCheckedChange={showChannels=it},enabled=available)
+        Text(tr("চ্যানেলও দেখান","Include channels"))
+    }
+    if(session.channelRows.isNotEmpty())Text(tr("দৃশ্যমান ফল: ","Visible results: ")+visibleRows.size,style=MaterialTheme.typography.bodySmall)
+    visibleRows.forEach{row->
         OutlinedButton(enabled=available,onClick={
             if(lastSelectedTarget!=null&&lastSelectedTarget!=row.id)clearMedia()
             lastSelectedTarget=row.id
@@ -982,7 +1025,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         CommercialGroupSinglePostPanel(session,bn,permission,selectedTitle.orEmpty(),available,
             if(groupDraftChat==permission.chatId)groupDraftText else "",
             { value-> if(groupDraftChat==permission.chatId)groupDraftText=value },
-            media,clearMedia)
+            media,clearMedia,onMedia)
     CommercialCalendarDraftPanel(session,bn,permission,available)
     fun receiptLabel(state:OwnerPostState)=when(state){
         OwnerPostState.IN_FLIGHT->tr("ফল অনিশ্চিত","Unconfirmed")
@@ -1345,7 +1388,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
 
 /** Explicit one-at-a-time reviewed group post with content-specific member permissions.
  * No scheduling, batch, forwarding or background send. */
-@Composable private fun CommercialGroupSinglePostPanel(session:CommercialNativeSession,bn:Boolean,p:LiveDestinationPermission,title:String,enabled:Boolean,text:String,onText:(String)->Unit,media:OwnerMediaInput?,clearMedia:()->Unit){
+@Composable private fun CommercialGroupSinglePostPanel(session:CommercialNativeSession,bn:Boolean,p:LiveDestinationPermission,title:String,enabled:Boolean,text:String,onText:(String)->Unit,media:OwnerMediaInput?,clearMedia:()->Unit,onMedia:(OwnerMediaInput)->Unit){
     val context=LocalContext.current
     val tr:(String,String)->String={b,e->if(bn)b else e}
     var admitted by remember(session,p.accountId,p.chatId){mutableStateOf<Triple<String,OwnerMediaInput?,java.util.UUID?>?>(null)}
@@ -1362,6 +1405,12 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     var consent by remember(session,p,text,media,enabled){mutableStateOf(false)}
     var review by remember(session,p,text,media,consent,enabled,session.lastRecord){mutableStateOf(false)}
     val mediaRelease=CommercialCandidateConfig.groupSingleMediaEnabled(context)
+    val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){ uri->
+        if(session.finishMediaPicker(p.chatId)&&uri?.scheme=="content")onMedia(OwnerMediaInput(uri,OwnerMediaKind.PHOTO))
+    }
+    val videoPicker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){ uri->
+        if(session.finishMediaPicker(p.chatId)&&uri?.scheme=="content")onMedia(OwnerMediaInput(uri,OwnerMediaKind.VIDEO))
+    }
     val release=CommercialCandidateConfig.groupSingleTextEnabled(context)
     val operation=when(media?.kind){null->CommercialOperation.TEXT;OwnerMediaKind.PHOTO->CommercialOperation.PHOTO;OwnerMediaKind.VIDEO->CommercialOperation.VIDEO}
     val limit=if(media==null)OwnerPostRules.MAX_TEXT else OwnerMediaRules.CAPTION_MAX
@@ -1370,6 +1419,12 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp)){
         Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text(tr("একটি গ্রুপ পোস্ট","Single group post"),style=MaterialTheme.typography.titleMedium)
+            if(mediaRelease){
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    OutlinedButton(enabled=enabled&&p.assessment.content.photo,onClick={if(session.prepareMediaPicker(p.chatId)){try{photoPicker.launch("image/*")}catch(_:Exception){session.finishMediaPicker(p.chatId)}}},modifier=Modifier.weight(1f)){Text(tr("ছবি বাছাই","Choose photo"))}
+                    OutlinedButton(enabled=enabled&&p.assessment.content.video,onClick={if(session.prepareMediaPicker(p.chatId)){try{videoPicker.launch("video/mp4")}catch(_:Exception){session.finishMediaPicker(p.chatId)}}},modifier=Modifier.weight(1f)){Text(tr("ভিডিও বাছাই","Choose video"))}
+                }
+            }
             if(media!=null){
                 Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
                     Text(if(media.kind==OwnerMediaKind.PHOTO)tr("ছবি নির্বাচিত","Photo selected")else tr("ভিডিও নির্বাচিত","Video selected"),modifier=Modifier.weight(1f))
@@ -1379,7 +1434,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
                 else if(!GroupSinglePostRules.permits(p,p.accountId,p.chatId,true,operation,mediaRelease))
                     Text(tr("এই গ্রুপে নির্বাচিত মিডিয়া পাঠানোর অনুমতি নেই।","The selected media type is not permitted in this group."),style=MaterialTheme.typography.bodySmall)
             }else if(mediaRelease){
-                Text(tr("ছবি/ভিডিও দিতে সংযোগ বন্ধ করে এই স্লটের ফাইল বাছুন।","To attach media, close the connection and select a file for this slot."),style=MaterialTheme.typography.bodySmall)
+                Text(tr("ফাইল বাছার জন্য সর্বোচ্চ ৯০ সেকেন্ড। অনুমতি বা সময় শেষ হলে পুনঃসংযোগ করুন।","Up to 90 seconds to choose a file. Reconnect if authorization or time expires."),style=MaterialTheme.typography.bodySmall)
             }
             OutlinedTextField(text,{onText(it.take(limit))},label={Text(if(media==null)tr("পোস্ট লিখুন","Write post")else tr("ক্যাপশন (ঐচ্ছিক)","Caption (optional)"))},modifier=Modifier.fillMaxWidth(),enabled=enabled,minLines=3,maxLines=6)
             Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){

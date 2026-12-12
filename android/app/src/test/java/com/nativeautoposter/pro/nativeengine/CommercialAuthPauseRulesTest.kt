@@ -13,6 +13,15 @@ class CommercialAuthPauseRulesTest {
         assertNull(CommercialAuthPauseRules.deadline(AuthStage.CODE,true,0,1000,200_000))
         assertNull(CommercialAuthPauseRules.deadline(AuthStage.CODE,false,1,1000,200_000))
     }
+    @Test fun readyPauseOnlyForExplicitIdlePicker(){
+        assertNull(CommercialAuthPauseRules.deadline(AuthStage.READY,false,0,1000,200_000))
+        assertEquals(91_000L,CommercialAuthPauseRules.deadline(AuthStage.READY,false,0,1000,200_000,true))
+        assertEquals(11_000L,CommercialAuthPauseRules.deadline(AuthStage.READY,false,0,1000,10_000,true))
+        assertNull(CommercialAuthPauseRules.deadline(AuthStage.READY,true,0,1000,200_000,true))
+        assertNull(CommercialAuthPauseRules.deadline(AuthStage.READY,false,1,1000,200_000,true))
+        assertNull(CommercialAuthPauseRules.deadline(AuthStage.CLOSING,false,0,1000,200_000,true))
+        assertNull(CommercialAuthPauseRules.deadline(AuthStage.READY,false,0,1000,0,true))
+    }
     @Test fun graceCannotExceedLeaseOrMonotonicBounds(){
         assertEquals(11_000L,CommercialAuthPauseRules.deadline(AuthStage.CODE,false,0,1000,10_000))
         assertNull(CommercialAuthPauseRules.deadline(AuthStage.CODE,false,0,1000,0))
