@@ -36,6 +36,8 @@ internal object CalendarReviewJobs{
         putString("customer",p.scope.customer.toString());putString("license",p.scope.license.toString());putString("slot",p.scope.slot.toString())
         putLong("account",p.accountId);putString("token",token(draft));putBoolean("bn",bn)
     }
+    fun anyArmed(c:Context):Boolean?=runCatching{scheduler(c).getPendingJob(JOB_ID)!=null}.getOrNull()
+    fun stopAll(c:Context):Boolean=runCatching{scheduler(c).cancel(JOB_ID);manager(c).cancel(JOB_ID);anyArmed(c)==false}.getOrDefault(false)
     fun isArmed(c:Context,draft:HybridDraft):Boolean=runCatching{current(c,token(draft))}.getOrDefault(false)
     fun hasOtherPlan(c:Context,draft:HybridDraft):Boolean=runCatching{
         val pending=scheduler(c).getPendingJob(JOB_ID)
@@ -43,7 +45,7 @@ internal object CalendarReviewJobs{
     }.getOrDefault(true)
     fun arm(c:Context,draft:HybridDraft,bn:Boolean):Boolean = runCatching{
         check(CommercialCandidateConfig.isCandidate(c)&&canNotify(c)&&draft.state==HybridDraftState.DRAFT&&draft.plan.startAt>1L)
-        check(HybridSchedulerRules.nextCalendarDate(draft.plan,System.currentTimeMillis()/1000L)!=null)
+        check(CalendarReviewRules.nextReviewDate(draft.plan,System.currentTimeMillis()/1000L)!=null)
         if(current(c,token(draft)))return@runCatching true
         check(!hasOtherPlan(c,draft)){"ANOTHER_PLAN"}
         val info=JobInfo.Builder(JOB_ID,ComponentName(c,CalendarReviewJobService::class.java))
@@ -97,7 +99,7 @@ class CalendarReviewJobService:JobService(){
                 val token=checkNotNull(params.extras.getString("token"))
                 val draft=withContext(Dispatchers.IO){CalendarReviewJobs.read(this@CalendarReviewJobService,params.extras)}
                 val now=System.currentTimeMillis()/1000L
-                if(draft==null||HybridSchedulerRules.nextCalendarDate(draft.plan,now)==null||!CalendarReviewJobs.canNotify(this@CalendarReviewJobService))stop=true
+                if(draft==null||CalendarReviewRules.nextReviewDate(draft.plan,now)==null||!CalendarReviewJobs.canNotify(this@CalendarReviewJobService))stop=true
                 else{
                     val at=withContext(Dispatchers.IO){
                         val refreshed=CalendarReviewJobs.read(this@CalendarReviewJobService,params.extras)

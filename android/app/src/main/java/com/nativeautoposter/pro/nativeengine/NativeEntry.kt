@@ -35,6 +35,8 @@ import android.content.Context
     var bn by remember { mutableStateOf(prefs.getBoolean("bn", true)) }
     var mode by remember { mutableIntStateOf(prefs.getInt("theme_mode",0).coerceIn(0,2)) }
     var appearanceExpanded by remember { mutableStateOf(false) }
+    var reminderStatus by remember { mutableStateOf<Boolean?>(null) }
+    var reminderFeedback by remember { mutableStateOf(false) }
     val dark = mode == 2 || (mode == 0 && isSystemInDarkTheme())
     val colors = if (dark) darkColorScheme(
         primary=Color(0xFF72D9BA),onPrimary=Color(0xFF00382C),
@@ -67,7 +69,7 @@ import android.content.Context
                         Text(tr("নিরাপদ পোস্টিং ওয়ার্কস্পেস","SECURE POSTING WORKSPACE"),style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
                     }
                     if(customer){
-                        TextButton(onClick={appearanceExpanded=true}) { Text(tr("সেটিংস","Settings"),fontWeight=FontWeight.SemiBold) }
+                        TextButton(onClick={reminderStatus=CalendarReviewJobs.anyArmed(context);reminderFeedback=false;appearanceExpanded=true}) { Text(tr("সেটিংস","Settings"),fontWeight=FontWeight.SemiBold) }
                     }else{
                         TextButton(onClick={bn=!bn; prefs.edit().putBoolean("bn",bn).apply()}) { Text(if(bn)"EN" else "বাংলা",fontWeight=FontWeight.SemiBold) }
                     }
@@ -92,6 +94,19 @@ import android.content.Context
                                         Text(label)
                                     }
                                 }
+                                HorizontalDivider()
+                                Text(tr("স্থানীয় রিমাইন্ডার","Local review reminder"),style=MaterialTheme.typography.titleSmall)
+                                Text(when(reminderStatus){
+                                    true->tr("একটি পরিকল্পনা চালু","One plan armed")
+                                    false->tr("বন্ধ","Off")
+                                    null->tr("অবস্থা নিশ্চিত নয়","Status unknown")
+                                },style=MaterialTheme.typography.bodySmall)
+                                TextButton(enabled=reminderStatus!=false,onClick={
+                                    reminderFeedback=CalendarReviewJobs.stopAll(context)
+                                    reminderStatus=CalendarReviewJobs.anyArmed(context)
+                                }){Text(tr("সব স্থানীয় রিমাইন্ডার বন্ধ","Stop all local reminders"))}
+                                if(reminderFeedback)Text(tr("রিমাইন্ডার বন্ধ। ড্রাফট সংরক্ষিত।","Reminders off. Draft retained."),style=MaterialTheme.typography.bodySmall)
+                                Text(tr("স্ক্রিনশট নেওয়া যাবে। OTP ও অ্যাক্টিভেশন কী শেয়ার করবেন না।","Screenshots are allowed. Do not share OTP or activation keys."),style=MaterialTheme.typography.bodySmall)
                                 Text("TGPostOne · "+BuildConfig.VERSION_NAME,style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
                             }
                         },

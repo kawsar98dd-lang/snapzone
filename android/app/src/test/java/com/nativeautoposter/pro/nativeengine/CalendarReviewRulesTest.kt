@@ -29,12 +29,25 @@ class CalendarReviewRulesTest{
     }
     @Test fun remindersRejectRemovedClosingAndMismatchedSlots(){
         val slot=AccountSlot(scope,SlotPhase.VERIFIED,42)
-        val registry=RegistryState(slots=listOf(slot))
+        val registry=RegistryState(SlotPolicy(scope.customer,scope.license,1,5,100,true),listOf(slot))
         assertTrue(CalendarReviewRules.matchesSlot(registry,scope,42))
         assertFalse(CalendarReviewRules.matchesSlot(registry,scope,43))
         assertFalse(CalendarReviewRules.matchesSlot(registry,scope.copy(slot=UUID.randomUUID()),42))
         assertFalse(CalendarReviewRules.matchesSlot(RegistryState(),scope,42))
         assertFalse(CalendarReviewRules.matchesSlot(registry.copy(slots=listOf(slot.copy(phase=SlotPhase.CLOSING))),scope,42))
+        assertFalse(CalendarReviewRules.matchesSlot(registry.copy(lastPolicy=null),scope,42))
+        assertFalse(CalendarReviewRules.matchesSlot(registry.copy(lastPolicy=registry.lastPolicy!!.copy(enabled=false)),scope,42))
+        val prior=(1L..5L).map{AccountSlot(scope.copy(slot=UUID.randomUUID()),SlotPhase.VERIFIED,it)}
+        assertFalse(CalendarReviewRules.matchesSlot(registry.copy(slots=prior+slot),scope,42))
+    }
+    @Test fun weeklyReminderDoesNotExpireAtSevenDaySendBoundary(){
+        val first=now+3600
+        val p=plan.copy(cadence=HybridCadence.WEEKLY,weekday=DayOfWeek.FRIDAY,endAt=first+14*86400L)
+        val near=first-60
+        assertNull(HybridSchedulerRules.nextCalendarDate(p,near))
+        assertEquals(first+7*86400L,CalendarReviewRules.nextReviewDate(p,near))
+        assertNull(CalendarReviewRules.due(HybridDraftRules.create(p),near,0))
+        assertNull(CalendarReviewRules.nextReviewDate(p,p.endAt))
     }
     @Test fun explicitGroupAuthorizationAndSingleTextOnly(){
         val p=LiveDestinationPermission(-100,42,DestinationAssessment(DestinationPermissionState.AVAILABLE,ContentPermissions(text=true)))

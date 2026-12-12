@@ -39,6 +39,7 @@ test('owner public trust fingerprint matches P-256; isolated candidate enrollmen
  assert.ok(customer.includes('buildConfigField("boolean", "CUSTOMER_PRIVATE_GROUP_SINGLE_TEXT", privateGroupAcceptance.toString())'));
  assert.ok(customer.includes('buildConfigField("boolean", "CUSTOMER_PRIVATE_GROUP_SINGLE_MEDIA", privateGroupMediaAcceptance.toString())'));
  assert.ok(gradle.includes('check(!privateGroupMediaAcceptance || privateGroupAcceptance)'));
+ assert.ok(defaults.includes('versionCode = if(privateGroupAcceptance) 35 else 34; versionName = if(privateGroupAcceptance) "12.0.0" else "11.2.3"'));
  assert.ok(kt.includes('groupSingleTextEnabled(context)&&BuildConfig.CUSTOMER_PRIVATE_GROUP_SINGLE_MEDIA'));
  assert.ok(kt.includes('BuildConfig.CUSTOMER_PRIVATE_OWNED_ONCE'));
 

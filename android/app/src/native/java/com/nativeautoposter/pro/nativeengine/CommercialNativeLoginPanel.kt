@@ -864,7 +864,8 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
             },modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(16.dp)){Text(tr("যাচাই করুন","Verify"))}
         }
         AuthStage.READY->{
-            Text(tr("Telegram পরিচয় যাচাই হয়েছে।","Telegram identity verified."))
+            val activeSlot=slots.indexOfFirst{it.scope==session.scope}
+            Text(tr("Telegram পরিচয় যাচাই হয়েছে।","Telegram identity verified.")+if(activeSlot>=0)" · "+tr("স্লট ","Slot ")+(activeSlot+1) else "")
             CommercialOwnedChannelPanel(session,bn,enabled,media?.takeIf{mediaScope==session.scope},clearPicked)
         }
         AuthStage.BLOCKED->Text(tr("সংযোগ বন্ধ বা অনিশ্চিত। প্রয়োজনে অ্যাপ প্রক্রিয়া পুনরায় শুরু করুন।","Connection blocked or uncertain. Restart the app process if necessary."),color=MaterialTheme.colorScheme.error)
@@ -1240,6 +1241,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     val context=LocalContext.current
     val draft=session.calendarDraft
     var reminderMessage by remember(session,draft){mutableStateOf("")}
+    var armed by remember(session,draft,open){mutableStateOf(draft!=null&&CalendarReviewJobs.isArmed(context,draft))}
     val requestNotifications=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
         reminderMessage=if(granted)tr("অনুমতি দেওয়া হয়েছে। আবার চালু করুন চাপুন।","Permission granted. Tap enable again.")else tr("নোটিফিকেশন অনুমতি নেই।","Notification permission denied.")
     }
@@ -1263,21 +1265,26 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
                     if(p.startAt>1L)Text(tr("প্রথম সময়: ","First date: ")+OwnerSchedulePlanner.display(p.startAt,p.zone),style=MaterialTheme.typography.bodySmall)
                     Text(tr("শেষ সময়: ","End: ")+OwnerSchedulePlanner.display(p.endAt,p.zone),style=MaterialTheme.typography.bodySmall)
                     if(draft.state==HybridDraftState.DRAFT&&p.startAt>1L){
-                        Text(tr("ব্যাকগ্রাউন্ড রিমাইন্ডার · একবারে একটি পরিকল্পনা। Telegram-এ স্বয়ংক্রিয় পোস্ট নয়।","Background review reminders · one plan at a time. No automatic Telegram posting."),style=MaterialTheme.typography.bodySmall)
-                        OutlinedButton(enabled=enabled,onClick={
-                            if(android.os.Build.VERSION.SDK_INT>=33&&!CalendarReviewJobs.canNotify(context)){
+                        val nextReview=CalendarReviewRules.nextReviewDate(p,System.currentTimeMillis()/1000L)
+                        Text(if(nextReview!=null)tr("পরবর্তী পর্যালোচনা: ","Next review: ")+OwnerSchedulePlanner.display(nextReview,p.zone) else tr("আর কোনো ভবিষ্যৎ পর্যালোচনা নেই।","No future review remains."),style=MaterialTheme.typography.bodySmall)
+                        Text(if(armed)tr("রিমাইন্ডার চালু","Reminder armed")else tr("রিমাইন্ডার বন্ধ","Reminder off"),style=MaterialTheme.typography.bodySmall)
+                        Text(tr("একটি স্থানীয় রিমাইন্ডার পরিকল্পনা। Android দেরি করতে পারে। Telegram-এ স্বয়ংক্রিয় পোস্ট নয়।","One local reminder plan. Android may delay reminders. No automatic Telegram posting."),style=MaterialTheme.typography.bodySmall)
+                        OutlinedButton(enabled=enabled&&nextReview!=null&&!armed,onClick={
+                            if(android.os.Build.VERSION.SDK_INT>=33&&context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
                                 requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                             }else{
                                 reminderMessage=when{
                                     CalendarReviewJobs.hasOtherPlan(context,draft)->tr("অন্য পরিকল্পনার রিমাইন্ডার চালু আছে। আগে সেটি বন্ধ করুন।","Another plan has reminders. Disable that plan first.")
                                     CalendarReviewJobs.arm(context,draft,bn)->tr("রিমাইন্ডার চালু","Reminder enabled")
-                                    else->tr("চালু হয়নি; অনুমতি বা মেয়াদ দেখুন।","Not enabled; check permission or dates.")
+                                    else->tr("চালু হয়নি; ফোনের Notification Settings ও মেয়াদ দেখুন।","Not enabled; check phone notification settings and dates.")
                                 }
+                                armed=CalendarReviewJobs.isArmed(context,draft)
                             }
                         },modifier=Modifier.fillMaxWidth()){Text(tr("এই পরিকল্পনার রিমাইন্ডার চালু","Enable reminders for this plan"))}
-                        TextButton(enabled=enabled,onClick={
+                        TextButton(enabled=enabled&&armed,onClick={
                             CalendarReviewJobs.cancelMatching(context,draft)
-                            reminderMessage=if(CalendarReviewJobs.isArmed(context,draft))tr("বন্ধ নিশ্চিত নয়","Disable not confirmed")else tr("এই পরিকল্পনার রিমাইন্ডার বন্ধ","Reminders off for this plan")
+                            armed=CalendarReviewJobs.isArmed(context,draft)
+                            reminderMessage=if(armed)tr("বন্ধ নিশ্চিত নয়","Disable not confirmed")else tr("এই পরিকল্পনার রিমাইন্ডার বন্ধ","Reminders off for this plan")
                         }){
                             Text(tr("রিমাইন্ডার বন্ধ করুন","Disable reminders"))
                         }

@@ -287,13 +287,17 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
                         Text(tr("বরাদ্দ স্লট: ","Allocated slots: ")+lease.allocated+" / "+lease.limit,style=MaterialTheme.typography.bodyMedium)
                         LinearProgressIndicator(progress={ (lease.allocated.toFloat()/lease.limit.coerceAtLeast(1)).coerceIn(0f,1f) },modifier=Modifier.fillMaxWidth())
                         Text(tr("স্লট বরাদ্দের পরে Telegram-এ আলাদাভাবে সংযোগ করতে হবে।","An allocated slot still needs a Telegram connection."),style=MaterialTheme.typography.bodySmall)
-                        Text(tr("পোস্টিং এখনো পরীক্ষাধীন।","Posting remains locked for acceptance."),style=MaterialTheme.typography.bodySmall)
+                        val verifiedSlots=CustomerLicenseOwner.slots.count{it.phase==SlotPhase.VERIFIED}
+                        Text(tr("আগে যাচাইকৃত স্লট: ","Previously verified slots: ")+verifiedSlots,style=MaterialTheme.typography.bodyMedium)
+                        Text(if(CommercialCandidateConfig.groupSingleTextEnabled(context))
+                            tr("অনুমোদিত একক গ্রুপ পোস্ট পরীক্ষা চালু।","Reviewed single group posting acceptance available.")
+                            else tr("এই বিল্ডে গ্রুপে প্রেরণ বন্ধ।","Group sending is locked in this build."),style=MaterialTheme.typography.bodySmall)
                         TextButton(onClick={packageDetails=!packageDetails}){
                             Text(if(packageDetails)tr("প্যাকেজের তথ্য লুকান","Hide package details")else tr("প্যাকেজের বিস্তারিত","Package details"))
                         }
                         if(packageDetails){
                             Text(tr("লাইসেন্সে অনুমোদিত ফিচার","License entitlements"),style=MaterialTheme.typography.titleSmall)
-                            val features=listOf(PostingFeature.TEXT to tr("টেক্সট","Text"),PostingFeature.MEDIA to tr("মিডিয়া","Media"),PostingFeature.ONCE to tr("একবারের শিডিউল","Once scheduling"))
+                            val features=listOf(PostingFeature.TEXT to tr("টেক্সট","Text"),PostingFeature.MEDIA to tr("মিডিয়া","Media"),PostingFeature.ONCE to tr("একবারের শিডিউল","Once scheduling"),PostingFeature.DAILY to tr("দৈনিক","Daily"),PostingFeature.WEEKLY to tr("সাপ্তাহিক","Weekly"))
                             features.forEach { (feature,label) ->
                                 Text(label+" · "+if(FeaturePolicy.allows(lease.featureMask,feature))tr("অনুমোদিত","Allowed") else tr("বন্ধ","Disabled"),style=MaterialTheme.typography.bodySmall)
                             }
@@ -338,7 +342,9 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
             Text(tr("বর্তমান বিল্ডের সীমা","Current build limits"),style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
             Text(if(CommercialCandidateConfig.appConfig(context)!=null)
-                tr("ব্যক্তিগত Telegram login পরীক্ষা চালু। পোস্টিং ও শিডিউল বাস্তব যাচাই পর্যন্ত বন্ধ।","Private Telegram login acceptance is available. Sending and scheduling remain locked until live acceptance.")
+                if(CommercialCandidateConfig.groupSingleTextEnabled(context))
+                    tr("Telegram লগইন ও অনুমোদিত একক টেক্সট পোস্ট পরীক্ষা চালু। গ্রুপ মালিক/অ্যাডমিনের মিডিয়া আলাদা যাচাই সাপেক্ষ। Daily/Weekly শুধু স্থানীয় রিমাইন্ডার।","Telegram login and reviewed single text acceptance available. Managed-group media requires its own checks. Daily/weekly are local review reminders only.")
+                else tr("Telegram লগইন পরীক্ষা চালু। গ্রুপে প্রেরণ বন্ধ।","Telegram login acceptance is available. Group sending is locked.")
                 else tr("লাইসেন্স যাচাই করা যাবে। Telegram login, posting ও scheduling এখনো বন্ধ।","License enrollment is available. Telegram login, posting and scheduling remain locked."),
                 style=MaterialTheme.typography.bodySmall)
         }
