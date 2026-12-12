@@ -191,7 +191,7 @@ tasks.register("nativeDependencyInventory") {
     outputs.file(report)
     outputs.upToDateWhen { false }
     doLast {
-        val coordinates = listOf("debugRuntimeClasspath", "releaseRuntimeClasspath")
+        val coordinates = listOf("debugRuntimeClasspath", "releaseRuntimeClasspath", "customerCandidateRuntimeClasspath")
             .flatMap { name -> configurations.getByName(name).incoming.resolutionResult.allComponents.mapNotNull { it.id as? ModuleComponentIdentifier } }
             .map { "${it.group}:${it.module}\t${it.version}" }.distinct().sorted()
         check(coordinates.isNotEmpty()) { "No resolved runtime dependencies" }

@@ -633,7 +633,7 @@ private class CommercialNativeSession(
                     databaseEncryptionKey=checkNotNull(key);useFileDatabase=true;useChatInfoDatabase=true
                     useMessageDatabase=false;useSecretChats=false;apiId=config.apiId;apiHash=config.apiHash
                     systemLanguageCode="bn";deviceModel="Android";systemVersion=android.os.Build.VERSION.RELEASE
-                    applicationVersion="11.2.1"
+                    applicationVersion=com.nativeautoposter.pro.BuildConfig.VERSION_NAME
                 }
                 request(AuthAction.PARAMETERS,p)
             }catch(e:CancellationException){throw e}
