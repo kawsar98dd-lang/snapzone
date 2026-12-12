@@ -960,7 +960,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
                 val c=permission.assessment.content
                 Text(if(permission.assessment.state==DestinationPermissionState.AVAILABLE)tr("Telegram-এর পোস্ট অনুমতি পাওয়া গেছে","Telegram posting permissions found")else tr("পোস্ট অনুমতি নিশ্চিত নয়","Posting permission unavailable"))
                 Text(tr("টেক্সট","Text")+": "+if(c.text)tr("অনুমতি আছে","Allowed")else tr("বন্ধ","Denied"))
-                if(c.text&&!permission.groupManager)Text(tr("সদস্য হিসেবেও অনুমোদিত একটি টেক্সট পোস্ট পাঠাতে পারবেন। অ্যাডমিন হওয়া প্রয়োজন নেই।","Members can review and send an authorized single text post; admin status is not required."),style=MaterialTheme.typography.bodySmall)
+                if(c.any()&&!permission.groupManager)Text(tr("অ্যাডমিন হওয়া প্রয়োজন নেই। সদস্যের সংশ্লিষ্ট অনুমতি থাকলে একটি অনুমোদিত পোস্ট পর্যালোচনা করে পাঠাতে পারবেন।","Admin status is not required. Members can review and send one authorized post if the corresponding permission is available."),style=MaterialTheme.typography.bodySmall)
                 Text(tr("ছবি","Photo")+": "+if(c.photo)tr("অনুমতি আছে","Allowed")else tr("বন্ধ","Denied"))
                 Text(tr("ভিডিও","Video")+": "+if(c.video)tr("অনুমতি আছে","Allowed")else tr("বন্ধ","Denied"))
                 Text(if(groupRelease)tr("গ্রুপের নিয়ম বা অ্যাডমিনের সুস্পষ্ট অনুমতি প্রয়োজন। শুধু Telegram-এর অনুমতি যথেষ্ট নয়।","Explicit authorization under group rules or from an administrator is required. Telegram permissions alone are not enough.") else tr("এই build-এ গ্রুপে প্রেরণ বন্ধ।","Group sending is locked in this build."),style=MaterialTheme.typography.bodySmall)
@@ -1343,7 +1343,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     }
 }
 
-/** Explicit one-at-a-time reviewed group post; media only in managed groups.
+/** Explicit one-at-a-time reviewed group post with content-specific member permissions.
  * No scheduling, batch, forwarding or background send. */
 @Composable private fun CommercialGroupSinglePostPanel(session:CommercialNativeSession,bn:Boolean,p:LiveDestinationPermission,title:String,enabled:Boolean,text:String,onText:(String)->Unit,media:OwnerMediaInput?,clearMedia:()->Unit){
     val context=LocalContext.current
@@ -1375,7 +1375,9 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
                     Text(if(media.kind==OwnerMediaKind.PHOTO)tr("ছবি নির্বাচিত","Photo selected")else tr("ভিডিও নির্বাচিত","Video selected"),modifier=Modifier.weight(1f))
                     TextButton(enabled=enabled,onClick=clearMedia){Text(tr("সরান","Clear"))}
                 }
-                if(!mediaRelease||!p.groupManager)Text(tr("এই মিডিয়া পরীক্ষায় শুধু যাচাইকৃত গ্রুপ মালিক/অ্যাডমিন পাঠাতে পারবেন।","Media acceptance is limited to verified group owners/admins."),style=MaterialTheme.typography.bodySmall)
+                if(!mediaRelease)Text(tr("এই বিল্ডে মিডিয়া বন্ধ।","Media is locked in this build."),style=MaterialTheme.typography.bodySmall)
+                else if(!GroupSinglePostRules.permits(p,p.accountId,p.chatId,true,operation,mediaRelease))
+                    Text(tr("এই গ্রুপে নির্বাচিত মিডিয়া পাঠানোর অনুমতি নেই।","The selected media type is not permitted in this group."),style=MaterialTheme.typography.bodySmall)
             }else if(mediaRelease){
                 Text(tr("ছবি/ভিডিও দিতে সংযোগ বন্ধ করে এই স্লটের ফাইল বাছুন।","To attach media, close the connection and select a file for this slot."),style=MaterialTheme.typography.bodySmall)
             }

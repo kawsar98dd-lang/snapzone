@@ -343,7 +343,9 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
             Text(tr("বর্তমান বিল্ডের সীমা","Current build limits"),style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
             Text(if(CommercialCandidateConfig.appConfig(context)!=null)
                 if(CommercialCandidateConfig.groupSingleTextEnabled(context))
-                    tr("Telegram লগইন ও অনুমোদিত একক টেক্সট পোস্ট পরীক্ষা চালু। গ্রুপ মালিক/অ্যাডমিনের মিডিয়া আলাদা যাচাই সাপেক্ষ। Daily/Weekly শুধু স্থানীয় রিমাইন্ডার।","Telegram login and reviewed single text acceptance available. Managed-group media requires its own checks. Daily/weekly are local review reminders only.")
+                    if(CommercialCandidateConfig.groupSingleMediaEnabled(context))
+                    tr("Telegram লগইন ও অনুমোদিত একক টেক্সট/ছবি/ভিডিও পোস্ট পরীক্ষা চালু। সদস্যের সংশ্লিষ্ট অনুমতি প্রয়োজন। Daily/Weekly শুধু স্থানীয় রিমাইন্ডার।","Telegram login and reviewed single text/photo/video acceptance available, subject to the member's specific permissions. Daily/weekly are local review reminders only.")
+                else tr("Telegram লগইন ও অনুমোদিত একক টেক্সট পোস্ট পরীক্ষা চালু। মিডিয়া বন্ধ।","Telegram login and reviewed single text acceptance available. Media is locked.")
                 else tr("Telegram লগইন পরীক্ষা চালু। গ্রুপে প্রেরণ বন্ধ।","Telegram login acceptance is available. Group sending is locked.")
                 else tr("লাইসেন্স যাচাই করা যাবে। Telegram login, posting ও scheduling এখনো বন্ধ।","License enrollment is available. Telegram login, posting and scheduling remain locked."),
                 style=MaterialTheme.typography.bodySmall)

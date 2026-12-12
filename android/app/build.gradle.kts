@@ -51,7 +51,7 @@ check(privateGroupMediaSetting == null || privateGroupMediaSetting == "true" || 
     "Invalid private group single media setting"
 }
 val privateGroupMediaAcceptance = privateGroupMediaSetting == "true"
-check(!privateGroupMediaAcceptance || privateGroupAcceptance) { "Private managed-group media requires private group acceptance" }
+check(!privateGroupMediaAcceptance || privateGroupAcceptance) { "Private single-group media requires private group acceptance" }
 if (privateGroupAcceptance) {
     check(privateLoginAcceptance && nativeTdlib && !ownerLivePilot && !privateTextAcceptance && !privateOnceAcceptance) {
         "Private group acceptance requires isolated native customer login and no channel acceptance"

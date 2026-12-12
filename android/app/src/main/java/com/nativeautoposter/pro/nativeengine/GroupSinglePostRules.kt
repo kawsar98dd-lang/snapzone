@@ -7,9 +7,9 @@ internal object GroupSinglePostRules{
         consent&&account>0&&chat<0L&&p.accountId==account&&p.chatId==chat&&!p.ownedChannel&&
         p.assessment.state==DestinationPermissionState.AVAILABLE&&when(op){
             CommercialOperation.TEXT->p.assessment.content.text
-            // New media acceptance is limited to a provider-verified group owner/admin.
-            CommercialOperation.PHOTO->mediaEnabled&&p.groupManager&&p.assessment.content.photo
-            CommercialOperation.VIDEO->mediaEnabled&&p.groupManager&&p.assessment.content.video
+            // The actual content-specific provider permissions matter, not admin rank.
+            CommercialOperation.PHOTO->mediaEnabled&&p.assessment.content.photo
+            CommercialOperation.VIDEO->mediaEnabled&&p.assessment.content.video
             else->false // No scheduled, batched, forwarded or unattended group delivery.
         }
 
