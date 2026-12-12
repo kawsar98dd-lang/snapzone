@@ -13,6 +13,11 @@ root="$(git rev-parse --show-toplevel)"
 cd "$root"
 [[ "$(git rev-parse HEAD)" == "$expected" ]] || fail "Source commit mismatch."
 [[ -z "$(git status --porcelain --untracked-files=normal)" ]] || fail "Checkout has changes."
+# Ignored outputs are not covered by git status. A private build must not reuse
+# an old APK or generated BuildConfig from another credential configuration.
+for d in android/app/build android/build android/.gradle; do
+  [[ ! -e "$d" && ! -L "$d" ]] || fail "Use a fresh disposable Android checkout without previous build outputs."
+done
 [[ "${TGPOSTONE_PRIVATE_LOGIN_ACCEPTANCE:-}" == true ]] || fail "Private login not explicitly selected."
 [[ "${TGPOSTONE_TELEGRAM_API_ID:-}" =~ ^[1-9][0-9]{0,9}$ ]] || fail "Product API ID missing or invalid."
 [[ "${TGPOSTONE_TELEGRAM_API_HASH:-}" =~ ^[0-9a-fA-F]{32}$ ]] || fail "Product API configuration missing or invalid."
