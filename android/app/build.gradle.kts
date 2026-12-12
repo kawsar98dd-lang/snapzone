@@ -46,6 +46,12 @@ check(privateGroupSetting == null || privateGroupSetting == "true" || privateGro
     "Invalid private group single text setting"
 }
 val privateGroupAcceptance = privateGroupSetting == "true"
+val privateGroupMediaSetting = providers.environmentVariable("TGPOSTONE_PRIVATE_GROUP_SINGLE_MEDIA").orNull
+check(privateGroupMediaSetting == null || privateGroupMediaSetting == "true" || privateGroupMediaSetting == "false") {
+    "Invalid private group single media setting"
+}
+val privateGroupMediaAcceptance = privateGroupMediaSetting == "true"
+check(!privateGroupMediaAcceptance || privateGroupAcceptance) { "Private managed-group media requires private group acceptance" }
 if (privateGroupAcceptance) {
     check(privateLoginAcceptance && nativeTdlib && !ownerLivePilot && !privateTextAcceptance && !privateOnceAcceptance) {
         "Private group acceptance requires isolated native customer login and no channel acceptance"
@@ -106,7 +112,7 @@ android {
     namespace = "com.nativeautoposter.pro"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
-    defaultConfig { applicationId = "com.nativeautoposter.pro"; minSdk = 26; targetSdk = 35; versionCode = 34; versionName = "11.2.3"; buildConfigField("boolean", "OWNER_LIVE_PILOT", "false"); buildConfigField("boolean", "COMMERCIAL_CANDIDATE", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_LOGIN", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_GROUP_SINGLE_TEXT", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_OWNED_TEXT", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_OWNED_ONCE", "false"); buildConfigField("long", "CUSTOMER_PRIVATE_OWNED_TEXT_CHAT", "0L"); buildConfigField("int", "CUSTOMER_TELEGRAM_API_ID", "0"); buildConfigField("String", "CUSTOMER_TELEGRAM_API_HASH", "\"\""); testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
+    defaultConfig { applicationId = "com.nativeautoposter.pro"; minSdk = 26; targetSdk = 35; versionCode = 34; versionName = "11.2.3"; buildConfigField("boolean", "OWNER_LIVE_PILOT", "false"); buildConfigField("boolean", "COMMERCIAL_CANDIDATE", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_LOGIN", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_GROUP_SINGLE_TEXT", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_GROUP_SINGLE_MEDIA", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_OWNED_TEXT", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_OWNED_ONCE", "false"); buildConfigField("long", "CUSTOMER_PRIVATE_OWNED_TEXT_CHAT", "0L"); buildConfigField("int", "CUSTOMER_TELEGRAM_API_ID", "0"); buildConfigField("String", "CUSTOMER_TELEGRAM_API_HASH", "\"\""); testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     lint { abortOnError = true; textReport = true; xmlReport = true }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -144,6 +150,7 @@ android {
             if (privateLoginAcceptance) {
                 buildConfigField("boolean", "CUSTOMER_PRIVATE_LOGIN", "true")
                 buildConfigField("boolean", "CUSTOMER_PRIVATE_GROUP_SINGLE_TEXT", privateGroupAcceptance.toString())
+                buildConfigField("boolean", "CUSTOMER_PRIVATE_GROUP_SINGLE_MEDIA", privateGroupMediaAcceptance.toString())
                 if (privateTextAcceptance) {
                     buildConfigField("boolean", "CUSTOMER_PRIVATE_OWNED_TEXT", "true")
                     buildConfigField("boolean", "CUSTOMER_PRIVATE_OWNED_ONCE", privateOnceAcceptance.toString())

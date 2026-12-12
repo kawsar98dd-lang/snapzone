@@ -35,6 +35,7 @@ internal object CommercialCandidateConfig {
     private const val OWNED_SCHEDULE_CONTROL_ENABLED=false
     private const val GROUP_SINGLE_TEXT_ENABLED=false
     fun groupSingleTextEnabled(context:Context)=(GROUP_SINGLE_TEXT_ENABLED||BuildConfig.CUSTOMER_PRIVATE_GROUP_SINGLE_TEXT)&&appConfig(context)!=null
+    fun groupSingleMediaEnabled(context:Context)=groupSingleTextEnabled(context)&&BuildConfig.CUSTOMER_PRIVATE_GROUP_SINGLE_MEDIA
     fun ownedScheduleControlEnabled(context:Context)=OWNED_SCHEDULE_CONTROL_ENABLED&&appConfig(context)!=null
     fun ownedForwardEnabled(context:Context)=OWNED_FORWARD_ENABLED&&appConfig(context)!=null
     fun ownedMediaEnabled(context:Context)=OWNED_MEDIA_ENABLED&&appConfig(context)!=null
@@ -89,7 +90,15 @@ internal object CustomerLicenseOwner {
     fun remainingMillis(scope:AccountScope):Long = if(allows(scope))client?.remainingMillis(scope)?:0L else 0L
     suspend fun verifyNativeIdentity(scope:AccountScope,id:Long):Boolean {
         val c=client ?: return false
-        return withContext(Dispatchers.IO){c.verifyNativeIdentity(scope,id)}
+        val (ok,snapshot)=withContext(Dispatchers.IO){
+            val verified=c.verifyNativeIdentity(scope,id)
+            verified to if(verified)c.eligibleSlots() else emptyList()
+        }
+        if(!ok)return false
+        if(client!==c||!allows(scope)){c.disconnect(scope);return false}
+        // Publish only the matching, still-authorized verified slot snapshot.
+        slots=snapshot
+        return true
     }
     fun disconnected(scope:AccountScope){client?.disconnect(scope)}
 

@@ -391,7 +391,7 @@ private class CommercialNativeSession(
             else->DestinationRole.UNKNOWN
         }
         val facts=DestinationFacts(LiveChatKind.GROUP,role,general=content(chat.permissions),personal=content((status as? TdApi.ChatMemberStatusRestricted)?.permissions))
-        return LiveDestinationPermission(chatId,account,DestinationPermissionRules.assess(facts))
+        return LiveDestinationPermission(chatId,account,DestinationPermissionRules.assess(facts),groupManager=role==DestinationRole.OWNER||role==DestinationRole.ADMIN)
     }
     fun inspectChannel(chatId:Long){
         perform { account->
@@ -410,7 +410,8 @@ private class CommercialNativeSession(
         if(!confirmed)return false
         val group=channelRows.firstOrNull{it.id==chatId}?.kind==LiveChatKind.GROUP
         if(group){
-            if(!groupConsent||media!=null||forward!=null||at!=0||!CommercialCandidateConfig.groupSingleTextEnabled(context))return false
+            if(!groupConsent||forward!=null||at!=0||!CommercialCandidateConfig.groupSingleTextEnabled(context))return false
+            if(media!=null&&!CommercialCandidateConfig.groupSingleMediaEnabled(context))return false
         }else if(groupConsent)return false
         if(forward!=null){
             if(media!=null||text.isNotEmpty()||!CommercialCandidateConfig.ownedForwardEnabled(context)||
@@ -429,7 +430,7 @@ private class CommercialNativeSession(
         val account=gate.state.accountId?:return false
         val selected=destination?:return false
         fun eligible(p:LiveDestinationPermission,identity:Long)=if(group)
-            GroupSinglePostRules.permits(p,identity,chatId,groupConsent,op) else CommercialContentRules.permits(p,identity,chatId,op)
+            GroupSinglePostRules.permits(p,identity,chatId,groupConsent,op,CommercialCandidateConfig.groupSingleMediaEnabled(context)) else CommercialContentRules.permits(p,identity,chatId,op)
         if(!CustomerLicenseOwner.permitsOperation(scope,op)||chatId !in listedIds||
             !eligible(selected,account)||!OwnerPostRules.canStart(lastRecord))return false
         return perform { account->
@@ -720,14 +721,25 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     val slots=CustomerLicenseOwner.slots
     val configured=CommercialCandidateConfig.appConfig(context)!=null
     var selected by remember{mutableStateOf<AccountScope?>(null)}
-    // Ephemeral user selection made before starting a native connection.
+    // A stale explicit selection never silently switches to another account.
+    val selectedScope=selected?:slots.firstOrNull()?.scope
+    val index=slots.indexOfFirst{it.scope==selectedScope}
+    // Ephemeral attachment tied to the selected slot, never reused by another account.
     var media by remember{mutableStateOf<OwnerMediaInput?>(null)}
+    var mediaScope by remember{mutableStateOf<AccountScope?>(null)}
+    var pickerScope by remember{mutableStateOf<AccountScope?>(null)}
+    val clearPicked:()->Unit={media=null;mediaScope=null}
     val choosePhoto=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
-        // Cancelling a picker must not discard a previously selected file.
-        if(uri?.scheme=="content")media=OwnerMediaInput(uri,OwnerMediaKind.PHOTO)
+        val chosen=pickerScope;pickerScope=null
+        if(uri?.scheme=="content"&&chosen!=null&&chosen==selectedScope&&session==null){
+            media=OwnerMediaInput(uri,OwnerMediaKind.PHOTO);mediaScope=chosen
+        }
     }
     val chooseVideo=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
-        if(uri?.scheme=="content")media=OwnerMediaInput(uri,OwnerMediaKind.VIDEO)
+        val chosen=pickerScope;pickerScope=null
+        if(uri?.scheme=="content"&&chosen!=null&&chosen==selectedScope&&session==null){
+            media=OwnerMediaInput(uri,OwnerMediaKind.VIDEO);mediaScope=chosen
+        }
     }
     var expanded by remember{mutableStateOf(false)}
     var input by remember(state.stage,session,CustomerLicenseOwner.isForeground){mutableStateOf("")}
@@ -744,29 +756,25 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     }
     // A snapshot is display-only; every start/action rechecks live monotonic lease.
     if(session==null){
-        if(CommercialCandidateConfig.ownedMediaEnabled(context)){
+        if(CommercialCandidateConfig.ownedMediaEnabled(context)||CommercialCandidateConfig.groupSingleMediaEnabled(context)){
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                OutlinedButton(enabled=enabled,onClick={choosePhoto.launch("image/*")},modifier=Modifier.weight(1f)){Text(tr("ছবি বাছাই","Choose photo"))}
-                OutlinedButton(enabled=enabled,onClick={chooseVideo.launch("video/mp4")},modifier=Modifier.weight(1f)){Text(tr("ভিডিও বাছাই","Choose video"))}
+                OutlinedButton(enabled=enabled&&index>=0,onClick={pickerScope=selectedScope;choosePhoto.launch("image/*")},modifier=Modifier.weight(1f)){Text(tr("ছবি বাছাই","Choose photo"))}
+                OutlinedButton(enabled=enabled&&index>=0,onClick={pickerScope=selectedScope;chooseVideo.launch("video/mp4")},modifier=Modifier.weight(1f)){Text(tr("ভিডিও বাছাই","Choose video"))}
             }
             Text(tr("JPEG/PNG সর্বোচ্চ ১০ MiB · MP4 (H.264) সর্বোচ্চ ৫০ MiB / ১০ মিনিট।","JPEG/PNG up to 10 MiB · MP4 (H.264) up to 50 MiB / 10 minutes."),style=MaterialTheme.typography.bodySmall)
             Text(tr("ফাইল সরাসরি Telegram-এ যাবে। আলাদা হোস্টিং নেই।","Files go directly to Telegram. No separate hosting."),style=MaterialTheme.typography.bodySmall)
-            media?.let{picked->
+            media?.takeIf{mediaScope==selectedScope}?.let{picked->
                 OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp)){
                     Row(Modifier.padding(12.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
                         Column(Modifier.weight(1f)){
                             Text(if(picked.kind==OwnerMediaKind.PHOTO)tr("ছবি নির্বাচিত","Photo selected")else tr("ভিডিও নির্বাচিত","Video selected"),style=MaterialTheme.typography.titleSmall)
                             Text(tr("পাঠানোর আগে ফাইল যাচাই হবে","File checked before sending"),style=MaterialTheme.typography.bodySmall)
                         }
-                        TextButton(enabled=enabled,onClick={media=null}){Text(tr("সরান","Clear"))}
+                        TextButton(enabled=enabled,onClick=clearPicked){Text(tr("সরান","Clear"))}
                     }
                 }
             }
         }
-        // Default only the first allocated slot when no explicit selection was made.
-        // A stale explicit selection must never silently switch to another account.
-        val selectedScope=selected?:slots.firstOrNull()?.scope
-        val index=slots.indexOfFirst{it.scope==selectedScope}
         Text(tr("১. অ্যাকাউন্ট নির্বাচন করুন","1. Choose an account"),style=MaterialTheme.typography.titleMedium)
         if(slots.isEmpty())Text(tr("উপরে লাইসেন্স থেকে একটি খালি স্লট বরাদ্দ করুন।","Allocate an empty slot in the license section above."))
         Box {
@@ -776,7 +784,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
             DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){
                 slots.forEachIndexed{i,slot->
                     DropdownMenuItem(text={Text(tr("স্লট ","Slot ")+(i+1)+if(slot.providerId!=null)tr(" · আগে যাচাইকৃত"," · Previously verified")else tr(" · খালি"," · Empty"))},
-                        onClick={selected=slot.scope;expanded=false})
+                        onClick={if(selectedScope!=slot.scope){clearPicked();pickerScope=null};selected=slot.scope;expanded=false})
                 }
             }
         }
@@ -833,7 +841,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         }
         AuthStage.READY->{
             Text(tr("Telegram পরিচয় যাচাই হয়েছে।","Telegram identity verified."))
-            CommercialOwnedChannelPanel(session,bn,enabled,media,{media=null})
+            CommercialOwnedChannelPanel(session,bn,enabled,media?.takeIf{mediaScope==session.scope},clearPicked)
         }
         AuthStage.BLOCKED->Text(tr("সংযোগ বন্ধ বা অনিশ্চিত। প্রয়োজনে অ্যাপ প্রক্রিয়া পুনরায় শুরু করুন।","Connection blocked or uncertain. Restart the app process if necessary."),color=MaterialTheme.colorScheme.error)
         else->Unit
@@ -858,6 +866,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     val context=LocalContext.current
     val tr:(String,String)->String={b,e->if(bn)b else e}
     var query by remember(session){mutableStateOf("")}
+    var lastSelectedTarget by remember(session){mutableStateOf<Long?>(null)}
     var groupDraftChat by remember(session){mutableStateOf<Long?>(null)}
     var groupDraftText by remember(session){mutableStateOf("")}
     var text by remember(session){mutableStateOf("")}
@@ -895,6 +904,8 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     if(session.operationBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
     session.channelRows.forEach{row->
         OutlinedButton(enabled=available,onClick={
+            if(lastSelectedTarget!=null&&lastSelectedTarget!=row.id)clearMedia()
+            lastSelectedTarget=row.id
             if(row.kind!=LiveChatKind.GROUP||groupDraftChat!=row.id){
                 groupDraftChat=if(row.kind==LiveChatKind.GROUP)row.id else null
                 groupDraftText=""
@@ -929,10 +940,11 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
             }
         }
     }
-    if(selectedGroup&&permission!=null&&permission.assessment.content.text)
+    if(selectedGroup&&permission!=null&&permission.assessment.state==DestinationPermissionState.AVAILABLE)
         CommercialGroupSinglePostPanel(session,bn,permission,selectedTitle.orEmpty(),available,
             if(groupDraftChat==permission.chatId)groupDraftText else "",
-            { value-> if(groupDraftChat==permission.chatId)groupDraftText=value })
+            { value-> if(groupDraftChat==permission.chatId)groupDraftText=value },
+            media,clearMedia)
     CommercialCalendarDraftPanel(session,bn,permission,available)
     fun receiptLabel(state:OwnerPostState)=when(state){
         OwnerPostState.IN_FLIGHT->tr("ফল অনিশ্চিত","Unconfirmed")
@@ -1287,28 +1299,43 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     }
 }
 
-/** Explicit single-text group post; no scheduling, batch, forwarding or background send. */
-@Composable private fun CommercialGroupSinglePostPanel(session:CommercialNativeSession,bn:Boolean,p:LiveDestinationPermission,title:String,enabled:Boolean,text:String,onText:(String)->Unit){
+/** Explicit one-at-a-time reviewed group post; media only in managed groups.
+ * No scheduling, batch, forwarding or background send. */
+@Composable private fun CommercialGroupSinglePostPanel(session:CommercialNativeSession,bn:Boolean,p:LiveDestinationPermission,title:String,enabled:Boolean,text:String,onText:(String)->Unit,media:OwnerMediaInput?,clearMedia:()->Unit){
     val context=LocalContext.current
     val tr:(String,String)->String={b,e->if(bn)b else e}
-    var admitted by remember(session,p.accountId,p.chatId){mutableStateOf<Pair<String,java.util.UUID?>?>(null)}
+    var admitted by remember(session,p.accountId,p.chatId){mutableStateOf<Triple<String,OwnerMediaInput?,java.util.UUID?>?>(null)}
     // Admission is not delivery. Keep the draft in the parent on inspection/dispatch errors.
     LaunchedEffect(session.operationBusy,session.lastRecord,admitted){
         val pending=admitted?:return@LaunchedEffect
         if(!session.operationBusy){
-            if(text==pending.first&&GroupSinglePostRules.confirmedDelivery(p.accountId,p.chatId,pending.second,session.lastRecord))onText("")
+            if(text==pending.first&&media==pending.second&&GroupSinglePostRules.confirmedDelivery(p.accountId,p.chatId,pending.third,session.lastRecord)){
+                onText("");clearMedia()
+            }
             admitted=null
         }
     }
-    var consent by remember(session,p,text,enabled){mutableStateOf(false)}
-    var review by remember(session,p,text,consent,enabled,session.lastRecord){mutableStateOf(false)}
+    var consent by remember(session,p,text,media,enabled){mutableStateOf(false)}
+    var review by remember(session,p,text,media,consent,enabled,session.lastRecord){mutableStateOf(false)}
+    val mediaRelease=CommercialCandidateConfig.groupSingleMediaEnabled(context)
     val release=CommercialCandidateConfig.groupSingleTextEnabled(context)
-    val canReview=enabled&&release&&consent&&OwnerPostRules.validText(text)&&OwnerPostRules.canStart(session.lastRecord)&&
-        GroupSinglePostRules.permits(p,p.accountId,p.chatId,consent,CommercialOperation.TEXT)&&CustomerLicenseOwner.permitsOperation(session.scope,CommercialOperation.TEXT)
+    val operation=when(media?.kind){null->CommercialOperation.TEXT;OwnerMediaKind.PHOTO->CommercialOperation.PHOTO;OwnerMediaKind.VIDEO->CommercialOperation.VIDEO}
+    val limit=if(media==null)OwnerPostRules.MAX_TEXT else OwnerMediaRules.CAPTION_MAX
+    val canReview=enabled&&release&&consent&&CommercialContentRules.valid(text,operation,0,System.currentTimeMillis()/1000L)&&OwnerPostRules.canStart(session.lastRecord)&&
+        GroupSinglePostRules.permits(p,p.accountId,p.chatId,consent,operation,mediaRelease)&&CustomerLicenseOwner.permitsOperation(session.scope,operation)
     OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp)){
         Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text(tr("একটি গ্রুপ পোস্ট","Single group post"),style=MaterialTheme.typography.titleMedium)
-            OutlinedTextField(text,{onText(it.take(OwnerPostRules.MAX_TEXT))},label={Text(tr("পোস্ট লিখুন","Write post"))},modifier=Modifier.fillMaxWidth(),enabled=enabled,minLines=3,maxLines=6)
+            if(media!=null){
+                Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                    Text(if(media.kind==OwnerMediaKind.PHOTO)tr("ছবি নির্বাচিত","Photo selected")else tr("ভিডিও নির্বাচিত","Video selected"),modifier=Modifier.weight(1f))
+                    TextButton(enabled=enabled,onClick=clearMedia){Text(tr("সরান","Clear"))}
+                }
+                if(!mediaRelease||!p.groupManager)Text(tr("এই মিডিয়া পরীক্ষায় শুধু যাচাইকৃত গ্রুপ মালিক/অ্যাডমিন পাঠাতে পারবেন।","Media acceptance is limited to verified group owners/admins."),style=MaterialTheme.typography.bodySmall)
+            }else if(mediaRelease){
+                Text(tr("ছবি/ভিডিও দিতে সংযোগ বন্ধ করে এই স্লটের ফাইল বাছুন।","To attach media, close the connection and select a file for this slot."),style=MaterialTheme.typography.bodySmall)
+            }
+            OutlinedTextField(text,{onText(it.take(limit))},label={Text(if(media==null)tr("পোস্ট লিখুন","Write post")else tr("ক্যাপশন (ঐচ্ছিক)","Caption (optional)"))},modifier=Modifier.fillMaxWidth(),enabled=enabled,minLines=3,maxLines=6)
             Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
                 Checkbox(checked=consent,onCheckedChange={consent=it},enabled=enabled)
                 Text(tr("গ্রুপের নিয়ম বা অ্যাডমিনের সুস্পষ্ট অনুমতিতে এই নির্দিষ্ট পোস্ট প্রকাশ করা যাবে।","The group rules or an administrator explicitly authorize this specific post."),style=MaterialTheme.typography.bodySmall)
@@ -1319,12 +1346,12 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         }
     }
     if(review&&canReview)AlertDialog(onDismissRequest={review=false},title={Text(tr("এই গ্রুপে একটি পোস্ট?","Send one post to this group?"))},
-        text={Text(title+" · "+p.chatId+"\n"+text)},
+        text={Text(title+" · "+p.chatId+"\n"+(media?.kind?.name?:"TEXT")+"\n"+text)},
         confirmButton={TextButton(onClick={
             review=false
             val prior=session.lastRecord?.attempt
-            if(session.postContent(p.chatId,text,0,null,true,groupConsent=consent)){
-                admitted=text to prior
+            if(session.postContent(p.chatId,text,0,media,true,groupConsent=consent)){
+                admitted=Triple(text,media,prior)
                 consent=false
             }
         }){Text(tr("নিশ্চিত","Confirm"))}},

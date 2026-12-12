@@ -9,6 +9,26 @@ class CommercialContentRulesTest {
         assertFalse(CommercialContentRules.permits(p,22,-10,CommercialOperation.TEXT))
         assertFalse(CommercialContentRules.permits(p.copy(ownedChannel=false),22,-10,CommercialOperation.PHOTO))
     }
+    @Test fun groupMediaRequiresVerifiedManagerAndExactPermission(){
+        val p=LiveDestinationPermission(-10,22,DestinationAssessment(DestinationPermissionState.AVAILABLE,ContentPermissions(true,true,true)))
+        for(op in listOf(CommercialOperation.PHOTO,CommercialOperation.VIDEO)){
+            assertFalse(GroupSinglePostRules.permits(p,22,-10,true,op,true))
+            val managed=p.copy(groupManager=true)
+            assertTrue(GroupSinglePostRules.permits(managed,22,-10,true,op,true))
+            assertFalse(GroupSinglePostRules.permits(managed,22,-10,true,op,false))
+            assertFalse(GroupSinglePostRules.permits(managed,22,-10,false,op,true))
+            assertFalse(GroupSinglePostRules.permits(managed,23,-10,true,op,true))
+            assertFalse(GroupSinglePostRules.permits(managed,22,-11,true,op,true))
+            assertFalse(GroupSinglePostRules.permits(managed.copy(ownedChannel=true),22,-10,true,op,true))
+            assertFalse(GroupSinglePostRules.permits(managed.copy(assessment=DestinationAssessment(DestinationPermissionState.DENIED)),22,-10,true,op,true))
+        }
+        val photoOnly=p.copy(groupManager=true,assessment=DestinationAssessment(DestinationPermissionState.AVAILABLE,ContentPermissions(photo=true)))
+        assertTrue(GroupSinglePostRules.permits(photoOnly,22,-10,true,CommercialOperation.PHOTO,true))
+        assertFalse(GroupSinglePostRules.permits(photoOnly,22,-10,true,CommercialOperation.VIDEO,true))
+        assertTrue(GroupSinglePostRules.permits(p,22,-10,true,CommercialOperation.TEXT))
+        for(op in listOf(CommercialOperation.ONCE_TEXT,CommercialOperation.ONCE_PHOTO,CommercialOperation.ONCE_VIDEO))
+            assertFalse(GroupSinglePostRules.permits(p.copy(groupManager=true),22,-10,true,op,true))
+    }
     @Test fun groupDraftRequiresNewExactConfirmedDelivery(){
         val attempt=java.util.UUID.randomUUID()
         val older=java.util.UUID.randomUUID()
