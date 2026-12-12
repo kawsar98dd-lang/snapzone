@@ -598,6 +598,7 @@ private class CommercialNativeSession(
             gate.update(AuthStage.CLOSED);CustomerLicenseOwner.disconnected(scope);emit();releaseIfFinished();return
         }
         if(stopping){if(stage==AuthStage.CLOSING){gate.update(stage);emit()};return}
+        if(stage==AuthStage.CLOSING){providerClosing();return}
         if(pauseDeadline!=null){
             // While paused only an unchanged waiting-state notification is tolerated.
             // Any transition requires explicit foreground reconnection, not background authentication.
@@ -643,6 +644,13 @@ private class CommercialNativeSession(
     fun phone(v:String){if(v.matches(Regex("\\+[1-9][0-9]{6,14}")))request(AuthAction.PHONE,TdApi.SetAuthenticationPhoneNumber(v,null))}
     fun code(v:String){if(v.length in 1..32)request(AuthAction.CODE,TdApi.CheckAuthenticationCode(v))}
     fun password(v:String){if(v.length in 1..256)request(AuthAction.PASSWORD,TdApi.CheckAuthenticationPassword(v))}
+    /** Explicit account logout, not slot removal or automatic switching. */
+    fun logout(confirmed:Boolean):Boolean {
+        val account=gate.state.accountId?:return false
+        if(!confirmed||operationBusy||!ready(account))return false
+        request(AuthAction.LOGOUT,TdApi.LogOut())
+        return true
+    }
     private fun request(action:AuthAction,function:TdApi.Function<*>){
         if(!allowed()){close();return}
         val active=client?:return
@@ -676,12 +684,14 @@ private class CommercialNativeSession(
                     when(result.code){429->"RATE_LIMIT";in 500..599->"NETWORK";else->"REJECTED"}
                 }else if(result is TdApi.Ok&&action!=AuthAction.IDENTITY)null else "NATIVE_ERROR"
                 gate.complete(ticket,error=error);emit()
-                if(action==AuthAction.IDENTITY||action==AuthAction.PARAMETERS&&error!=null||error=="RATE_LIMIT")close()
+                if(action==AuthAction.LOGOUT){
+                    // Acknowledgement is not closure. Retain the owner until the actual Closed update.
+                    if(error==null)providerClosing() else close()
+                }else if(action==AuthAction.IDENTITY||action==AuthAction.PARAMETERS&&error!=null||error=="RATE_LIMIT")close()
             }}
         }catch(_:Exception){main.removeCallbacks(timeout);gate.complete(ticket,error="NATIVE_ERROR");emit();close()}
     }
-    fun close(){
-        if(closed||stopping)return
+    private fun stopAdmission(){
         stopping=true
         watch?.done?.cancel();destination=null;listedIds=emptySet();channelRows=emptyList()
         forwardRows=emptyList();forwardSource=null;forwardSourceTitle=""
@@ -689,11 +699,25 @@ private class CommercialNativeSession(
         clearPause()
         expiryTimer?.let{main.removeCallbacks(it)}
         CustomerLicenseOwner.disconnected(scope)
+    }
+    private fun armCloseDeadline(){
+        closeTimer?.let{main.removeCallbacks(it)}
+        val timer=Runnable{if(!closed){gate.closeWaitExpired();emit()}}
+        closeTimer=timer;main.postDelayed(timer,60_000L)
+    }
+    private fun providerClosing(){
+        if(closed||stopping)return
+        stopAdmission()
+        gate.update(AuthStage.CLOSING);emit()
+        armCloseDeadline()
+    }
+    fun close(){
+        if(closed||stopping)return
+        stopAdmission()
         gate.update(AuthStage.BLOCKED);emit()
         val active=client?:return
         gate.update(AuthStage.CLOSING);emit()
-        val timer=Runnable{if(!closed){gate.closeWaitExpired();emit()}}
-        closeTimer=timer;main.postDelayed(timer,60_000L)
+        armCloseDeadline()
         try{active.send(TdApi.Close()){ /* Only provider Closed releases ownership. */ }}
         catch(_:Exception){gate.closeWaitExpired();emit()}
     }
@@ -857,7 +881,19 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         }
         Text(message,color=MaterialTheme.colorScheme.error)
     }
-    OutlinedButton(onClick={input="";CommercialNativeOwner.close()},modifier=Modifier.fillMaxWidth()){
+    var logoutReview by remember(session,state.stage,state.accountId,enabled,session.operationBusy){mutableStateOf(false)}
+    if(state.stage==AuthStage.READY){
+        OutlinedButton(enabled=enabled&&!session.operationBusy,onClick={logoutReview=true},modifier=Modifier.fillMaxWidth()){
+            Text(tr("Telegram লগআউট","Log out of Telegram"))
+        }
+    }
+    if(logoutReview&&state.stage==AuthStage.READY&&enabled&&!session.operationBusy)AlertDialog(
+        onDismissRequest={logoutReview=false},
+        title={Text(tr("এই অ্যাকাউন্ট থেকে লগআউট?","Log out of this account?"))},
+        text={Text(tr("Telegram session বন্ধ হবে। স্লট ও পূর্বের পরিচয় সংরক্ষিত থাকবে। পুনরায় লগইন করলে একই অ্যাকাউন্ট ব্যবহার করুন।","The Telegram session will be logged out. The slot and its bound identity are retained. Sign in to the same account again."))},
+        confirmButton={TextButton(onClick={logoutReview=false;if(session.logout(true))clearPicked()}){Text(tr("লগআউট","Log out"))}},
+        dismissButton={TextButton(onClick={logoutReview=false}){Text(tr("বাতিল","Cancel"))}})
+    OutlinedButton(enabled=!state.busy&&!session.operationBusy,onClick={input="";CommercialNativeOwner.close()},modifier=Modifier.fillMaxWidth()){
         Text(tr("সংযোগ বন্ধ করুন (লগআউট নয়)","Close connection (not logout)"))
     }
 }
