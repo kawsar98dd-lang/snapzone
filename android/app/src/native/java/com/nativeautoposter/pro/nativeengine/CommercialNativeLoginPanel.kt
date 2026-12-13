@@ -542,6 +542,18 @@ private class CommercialNativeSession(
             }finally{watch=null}
         }
     }
+    private var authTimer:Pair<Ticket,Runnable>?=null
+    private fun clearAuthTimer(ticket:Ticket?=null){
+        val current=authTimer?:return
+        if(ticket==null||current.first==ticket){
+            main.removeCallbacks(current.second)
+            authTimer=null
+        }
+    }
+    private fun clearStaleAuthTimer(){
+        val current=authTimer?:return
+        if(!gate.isPending(current.first))clearAuthTimer(current.first)
+    }
     private var closeTimer:Runnable?=null
     private var expiryTimer:Runnable?=null
     private var pauseTimer:Runnable?=null
@@ -618,7 +630,7 @@ private class CommercialNativeSession(
                 if(u is TdApi.UpdateAuthorizationState||u is TdApi.UpdateMessageSendSucceeded||u is TdApi.UpdateMessageSendFailed)
                     main.post{if(!closed)update(u)}
             },
-                {main.post{if(!closed)close()}},{main.post{if(!closed)close()}})
+                {main.post{if(!closed)transportFailed()}},{main.post{if(!closed)transportFailed()}})
         }catch(_:Exception){
             // Do not release the process owner on ambiguous Client.create failure.
             stopping=true;expiryTimer?.let{main.removeCallbacks(it)};gate.update(AuthStage.BLOCKED);emit()
@@ -651,8 +663,8 @@ private class CommercialNativeSession(
         }
         if(stage==AuthStage.CLOSED){
             closed=true;stopping=true;client=null;watch?.done?.cancel();closeTimer?.let{main.removeCallbacks(it)}
-            expiryTimer?.let{main.removeCallbacks(it)};clearPause();clearPicker()
-            gate.update(AuthStage.CLOSED);CustomerLicenseOwner.disconnected(scope);emit();releaseIfFinished();return
+            stopAdmission()
+            gate.update(AuthStage.CLOSED);emit();releaseIfFinished();return
         }
         if(stopping){if(stage==AuthStage.CLOSING){gate.update(stage);emit()};return}
         if(stage==AuthStage.CLOSING){providerClosing();return}
@@ -664,7 +676,7 @@ private class CommercialNativeSession(
         }
         if(!allowed()){close();return}
         if(stage==AuthStage.VERIFY_IDENTITY&&gate.state.stage==AuthStage.READY)return
-        gate.update(stage);emit()
+        gate.update(stage);clearStaleAuthTimer();emit()
         when(stage){
             AuthStage.PARAMETERS->if(!parameterStarted){parameterStarted=true;parameters()}
             AuthStage.VERIFY_IDENTITY->request(AuthAction.IDENTITY,TdApi.GetMe())
@@ -714,12 +726,17 @@ private class CommercialNativeSession(
         val active=client?:return
         val ticket=gate.begin(action)?:return
         emit()
-        val timeout=Runnable{if(!closed&&gate.isPending(ticket)){gate.timeout(ticket);emit();close()}}
+        clearAuthTimer()
+        val timeout=Runnable{
+            clearAuthTimer(ticket)
+            if(!closed&&gate.isPending(ticket)){gate.timeout(ticket);emit();close()}
+        }
+        authTimer=ticket to timeout
         main.postDelayed(timeout,45_000L)
         try{
             active.send(function){result->main.post{
-                if(closed||stopping||!gate.isPending(ticket)){main.removeCallbacks(timeout);return@post}
-                if(!allowed()){main.removeCallbacks(timeout);close();return@post}
+                if(closed||stopping||!gate.isPending(ticket)){clearAuthTimer(ticket);return@post}
+                if(!allowed()){clearAuthTimer(ticket);close();return@post}
                 if(action==AuthAction.IDENTITY&&result is TdApi.User){
                     val id=result.id
                     trackIo {
@@ -733,11 +750,11 @@ private class CommercialNativeSession(
                             }else {CustomerLicenseOwner.disconnected(scope);close()}
                         }catch(e:CancellationException){throw e}
                         catch(_:Exception){close()}
-                        finally{main.removeCallbacks(timeout)}
+                        finally{clearAuthTimer(ticket)}
                     }
                     return@post
                 }
-                main.removeCallbacks(timeout)
+                clearAuthTimer(ticket)
                 val error=if(result is TdApi.Error){
                     when(result.code){429->"RATE_LIMIT";in 500..599->"NETWORK";else->"REJECTED"}
                 }else if(result is TdApi.Ok&&action!=AuthAction.IDENTITY)null else "NATIVE_ERROR"
@@ -747,20 +764,20 @@ private class CommercialNativeSession(
                     if(error==null)providerClosing() else {logoutTracker.invalidate();close()}
                 }else if(action==AuthAction.IDENTITY||action==AuthAction.PARAMETERS&&error!=null||error=="RATE_LIMIT")close()
             }}
-        }catch(_:Exception){main.removeCallbacks(timeout);gate.complete(ticket,error="NATIVE_ERROR");emit();close()}
+        }catch(_:Exception){clearAuthTimer(ticket);gate.complete(ticket,error="NATIVE_ERROR");emit();close()}
     }
     private fun stopAdmission(){
         stopping=true
         watch?.done?.cancel();destination=null;listedIds=emptySet();channelRows=emptyList();forumTopics=emptyList()
         forwardRows=emptyList();forwardSource=null;forwardSourceTitle=""
         scheduledSnapshot=null;duplicateDraft=null;calendarDraft=null;calendarLoaded=false
-        clearPause();clearPicker()
-        expiryTimer?.let{main.removeCallbacks(it)}
+        clearPause();clearPicker();clearAuthTimer()
+        expiryTimer?.let{main.removeCallbacks(it)};expiryTimer=null
         CustomerLicenseOwner.disconnected(scope)
     }
     private fun armCloseDeadline(){
         closeTimer?.let{main.removeCallbacks(it)}
-        val timer=Runnable{if(!closed){gate.closeWaitExpired();emit()}}
+        val timer=Runnable{if(!closed){logoutTracker.invalidate();gate.closeWaitExpired();emit()}}
         closeTimer=timer;main.postDelayed(timer,60_000L)
     }
     private fun providerClosing(){
@@ -768,6 +785,11 @@ private class CommercialNativeSession(
         stopAdmission()
         gate.update(AuthStage.CLOSING);emit()
         armCloseDeadline()
+    }
+    private fun transportFailed(){
+        // Even while closing, a transport failure invalidates retirement evidence.
+        logoutTracker.invalidate()
+        close()
     }
     fun close(){
         if(closed||stopping)return
@@ -1119,7 +1141,7 @@ private data class OwnerDraftAdmission(val account:Long,val chat:Long,val at:Int
         OwnerPostState.IN_FLIGHT->tr("ফল অনিশ্চিত","Unconfirmed")
         OwnerPostState.SENT->tr("প্রেরণ নিশ্চিত","Send confirmed")
         OwnerPostState.FAILED->tr("প্রেরণ ব্যর্থ","Send failed")
-        OwnerPostState.SCHEDULED->tr("শিডিউল গৃহীত, প্রেরণ নয়","Scheduled, not sent")
+        OwnerPostState.SCHEDULED->tr("শিডিউল জমার রেকর্ড; বর্তমান অবস্থা Telegram-এ দেখুন","Schedule submission receipt; check current state in Telegram")
         OwnerPostState.NOT_DISPATCHED->tr("পাঠানো শুরু হয়নি","Not dispatched")
         OwnerPostState.REVIEWED_UNCERTAIN->tr("পর্যালোচিত, প্রেরণ নিশ্চিত নয়","Reviewed, delivery unconfirmed")
     }

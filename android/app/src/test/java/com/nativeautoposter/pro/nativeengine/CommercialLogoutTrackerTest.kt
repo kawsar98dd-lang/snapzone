@@ -15,6 +15,17 @@ class CommercialLogoutTrackerTest{
         tracker.providerClosed()
         assertEquals(CommercialLogoutProof(scope,42),tracker.proof())
     }
+    @Test fun lateClosedAfterClosureTimeoutCannotRestoreProof(){
+        val tracker=CommercialLogoutTracker(scope)
+        tracker.request(42);tracker.providerLoggingOut()
+        tracker.invalidate()
+        tracker.providerClosed()
+        assertNull(tracker.proof())
+        tracker.request(42);tracker.providerLoggingOut();tracker.providerClosed()
+        assertNotNull(tracker.proof())
+        tracker.invalidate()
+        assertNull(tracker.proof())
+    }
     @Test fun timeoutOrOrdinaryCloseInvalidatesPendingProof(){
         val tracker=CommercialLogoutTracker(scope)
         tracker.request(42);tracker.providerLoggingOut();tracker.invalidate();tracker.providerClosed()

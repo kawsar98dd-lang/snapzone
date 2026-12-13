@@ -15,6 +15,8 @@ internal class CommercialLogoutTracker(private val scope:AccountScope){
     }
     fun providerLoggingOut(){if(requested!=null&&!closed)loggingOut=true}
     fun providerClosed(){closed=true}
+    /** A missed close deadline or transport failure permanently revokes this attempt.
+     * A subsequent Closed may release the client, but cannot restore logout proof. */
     fun invalidate(){requested=null;loggingOut=false;closed=false}
     fun proof():CommercialLogoutProof?=requested?.takeIf{loggingOut&&closed}?.let{CommercialLogoutProof(scope,it)}
 }

@@ -66,6 +66,9 @@ test('owner public trust fingerprint matches P-256; isolated candidate enrollmen
  assert.ok(native.includes('if(forumTopic!=null&&(!group||media!=null||forward!=null||at!=0||forumTopic !in forumTopics))return false'));
  assert.ok(native.includes('topicMatches(msg,forumTopic?.topicId)'));
  assert.ok(native.includes('verifyForumTopic(account,chatId,forumTopic)'));
+ assert.ok(native.includes('clearPause();clearPicker();clearAuthTimer()'));
+ assert.ok(native.includes('if(!closed){logoutTracker.invalidate();gate.closeWaitExpired();emit()}'));
+ assert.ok(native.includes('if(!gate.isPending(current.first))clearAuthTimer(current.first)'));
  assert.ok(native.includes('GroupSinglePostRules.permits(p,identity,chatId,groupConsent,op,CommercialCandidateConfig.groupSingleMediaEnabled(context))'));
  for(const workflow of ['ci.yml','tgpostone-customer-build.yml']){
    const yaml=readFileSync(new URL('../../../.github/workflows/'+workflow,import.meta.url),'utf8');
