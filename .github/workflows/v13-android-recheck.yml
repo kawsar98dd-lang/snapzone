@@ -1,0 +1,31 @@
+name: V13 Android Focused Preflight
+on:
+  push:
+    branches: ['development/v13-central-license-foundation']
+    paths: ['.github/workflows/v13-android-recheck.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android-license-compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Kotlin and unit tests only (no native build or APK)
+        run: gradle :app:compileCustomerCandidateKotlin :app:testDebugUnitTest --no-daemon
+        working-directory: android

@@ -1,7 +1,8 @@
 package com.nativeautoposter.pro.nativeengine
 
 import android.content.Context
-import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -40,6 +41,7 @@ private fun projectNativeConfigured(c:Context)=BuildConfig.PROJECT_NATIVE_ACCEPT
 
 private class ProjectNativeSession(private val context:Context,private val license:ProjectLicenseClient,
     val slot:UUID,private val epoch:Long,private val token:Long){
+    private val main=Handler(Looper.getMainLooper())
     private val gate=AuthGate()
     var state by mutableStateOf(AuthSnapshot());private set
     private var client:Client?=null
@@ -73,8 +75,8 @@ private class ProjectNativeSession(private val context:Context,private val licen
             vault=v;creationAttempted=true
             try{
                 TdlibSession.configureLogging()
-                client=Client.create({u->if(u is TdApi.UpdateAuthorizationState)ProjectNativeOwner.jobs.launch{update(u.authorizationState)}},
-                    {ProjectNativeOwner.jobs.launch{stop()}},{ProjectNativeOwner.jobs.launch{stop()}})
+                client=Client.create({u->if(u is TdApi.UpdateAuthorizationState)main.post{update(u.authorizationState)}},
+                    {main.post{stop()}},{main.post{stop()}})
             }catch(_:Exception){stop();return@work}
             heartbeat=ProjectNativeOwner.jobs.launch{
                 while(live()){
@@ -82,8 +84,11 @@ private class ProjectNativeSession(private val context:Context,private val licen
                     if(!live())break
                     if(state.busy)continue
                     val id=state.accountId
-                    val ok=withContext(Dispatchers.IO){if(id==null)license.admitNativeSlot(slot)!=null else license.checkNativeIdentity(slot,id)}
-                    if(!ok||!live()){stop();break}
+                    ioCount++
+                    try{
+                        val ok=withContext(Dispatchers.IO){if(id==null)license.admitNativeSlot(slot)!=null else license.checkNativeIdentity(slot,id)}
+                        if(!ok||!live()){stop();break}
+                    }finally{ioCount--;releaseIfSafe()}
                 }
             }
         }
@@ -183,7 +188,7 @@ private class ProjectNativeSession(private val context:Context,private val licen
         if(sendClose)try{client?.send(TdApi.Close()){} }catch(_:Exception){gate.closeWaitExpired();emit()}
     }
 }
-internal fun projectNativeIdle()=ProjectNativeOwner.ownership.idle()
+internal fun projectNativeIdle()=ProjectNativeOwner.session==null&&ProjectNativeOwner.ownership.idle()
 internal fun projectNativeStop()=ProjectNativeOwner.stop()
 @Composable internal fun ProjectNativeLoginPanel(bn:Boolean,license:ProjectLicenseClient,slots:List<String>,enabled:Boolean){
     val c=LocalContext.current
