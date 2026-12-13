@@ -297,11 +297,11 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
                         }
                         if(packageDetails){
                             Text(tr("লাইসেন্সে অনুমোদিত ফিচার","License entitlements"),style=MaterialTheme.typography.titleSmall)
-                            val features=listOf(PostingFeature.TEXT to tr("টেক্সট","Text"),PostingFeature.MEDIA to tr("মিডিয়া","Media"),PostingFeature.ONCE to tr("একবারের শিডিউল","Once scheduling"),PostingFeature.DAILY to tr("দৈনিক","Daily"),PostingFeature.WEEKLY to tr("সাপ্তাহিক","Weekly"))
+                            val features=listOf(PostingFeature.TEXT to tr("টেক্সট","Text"),PostingFeature.MEDIA to tr("মিডিয়া","Media"),PostingFeature.ONCE to tr("একবারের শিডিউল","Once scheduling"),PostingFeature.DAILY to tr("দৈনিক পরিকল্পনার লাইসেন্স","Daily plan entitlement"),PostingFeature.WEEKLY to tr("সাপ্তাহিক পরিকল্পনার লাইসেন্স","Weekly plan entitlement"))
                             features.forEach { (feature,label) ->
                                 Text(label+" · "+if(FeaturePolicy.allows(lease.featureMask,feature))tr("অনুমোদিত","Allowed") else tr("বন্ধ","Disabled"),style=MaterialTheme.typography.bodySmall)
                             }
-                            Text(tr("এটি লাইসেন্সের অনুমতি, প্রেরণের নিশ্চয়তা নয়।","Entitlements do not indicate live sending availability."),style=MaterialTheme.typography.bodySmall)
+                            Text(tr("এটি লাইসেন্সের অনুমতি, প্রেরণের নিশ্চয়তা নয়। Daily/Weekly শুধু পর্যালোচনার রিমাইন্ডার; নিজে থেকে পোস্ট পাঠায় না।","Entitlements do not indicate live sending availability. Daily/weekly are review reminders, not automatic posting."),style=MaterialTheme.typography.bodySmall)
                             Text(tr("এই lease-এর মেয়াদ: ","This lease expires: ")+java.time.Instant.ofEpochSecond(lease.expiresAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime())
                             Text(tr("এটি সাবস্ক্রিপশনের শেষ তারিখ নয়।","This is not the subscription expiry date."),style=MaterialTheme.typography.bodySmall)
                         }
@@ -310,6 +310,7 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
                         Button(enabled=!working&&lease.allocated<lease.limit,onClick={CustomerLicenseOwner.reserveSlot()},modifier=Modifier.fillMaxWidth()){
                             Text(tr("অ্যাকাউন্ট স্লট যোগ করুন","Add account slot"))
                         }
+                        Text(tr("লগআউট করলে বরাদ্দ স্লট মুক্ত হয় না। স্লট অপসারণ এই সংস্করণে উপলব্ধ নয়।","Logging out does not free an allocated slot. Slot removal is unavailable in this version."),style=MaterialTheme.typography.bodySmall)
 
                     }else Text(tr("মেয়াদ শেষ, নেটওয়ার্ক সমস্যা বা অনুমতি বাতিল হলে নতুন কাজ বন্ধ থাকবে।","Expired, unavailable or revoked authorization blocks new work."))
                 }
@@ -341,6 +342,16 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
     OutlinedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp)){
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
             Text(tr("বর্তমান বিল্ডের সীমা","Current build limits"),style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold)
+            if(CommercialCandidateConfig.ownedTextEnabled(context)){
+                Text(tr("নিজস্ব চ্যানেলে একক টেক্সট ও অনুমোদিত একবারের শিডিউল উপলব্ধ; লাইসেন্স ও Telegram অনুমতি প্রয়োজন।","Owned-channel single text and eligible once scheduling are available, subject to license and Telegram permissions."),style=MaterialTheme.typography.bodySmall)
+            }
+            if(CommercialCandidateConfig.ownedMediaEnabled(context)){
+                Text(tr("নিজস্ব চ্যানেলে একক ছবি/ভিডিও উপলব্ধ।","Owned-channel single photo/video is available."),style=MaterialTheme.typography.bodySmall)
+            }
+            if(CommercialCandidateConfig.ownedForwardEnabled(context)){
+                Text(tr("নিজস্ব চ্যানেলের মধ্যে এখনই ফরোয়ার্ড করা যায়; শিডিউল ফরোয়ার্ড বন্ধ।","Immediate forwarding between owned channels is available; scheduled forwarding is locked."),style=MaterialTheme.typography.bodySmall)
+            }
+            Text(tr("গ্রুপ শিডিউল ও ফোরাম টপিক পোস্টিং উপলব্ধ নয়।","Group scheduling and forum-topic posting are unavailable."),style=MaterialTheme.typography.bodySmall)
             Text(if(CommercialCandidateConfig.appConfig(context)!=null)
                 if(CommercialCandidateConfig.groupSingleTextEnabled(context))
                     if(CommercialCandidateConfig.groupSingleMediaEnabled(context))

@@ -109,6 +109,19 @@ class AccountRegistryTest {
             assertEquals(30,admitted.map { it.scope.slot }.toSet().size)
         } finally { pool.shutdownNow() }
     }
+    @Test fun thirtySlotDowngradeAndRestoreKeepsEveryIdentityAndScope() {
+        val r=registry(30)
+        val all=(1..30).map { id -> r.reserve(1)!!.scope.also { assertTrue(r.verifyIdentity(it,id.toLong(),1)) } }
+        val before=r.snapshot()
+        for ((revision,limit) in listOf(5,10,15,20,30).withIndex()) {
+            assertTrue(r.applyPolicy(policy(limit,revision+2L)))
+            assertEquals(before,r.snapshot())
+            assertEquals(limit,all.count { r.canOperate(it,1) })
+            assertNull(r.reserve(1))
+        }
+        assertFalse(r.verifyIdentity(all.last(),1,1))
+        assertEquals(before,r.snapshot())
+    }
     @Test fun explicitFeatureMaskFailClosed() {
         assertTrue(FeaturePolicy.allows(1,PostingFeature.TEXT))
         assertFalse(FeaturePolicy.allows(1,PostingFeature.MEDIA))

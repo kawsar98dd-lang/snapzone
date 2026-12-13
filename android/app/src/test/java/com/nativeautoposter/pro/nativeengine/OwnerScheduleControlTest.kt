@@ -30,6 +30,21 @@ class OwnerScheduleControlTest {
         assertFalse(OwnerScheduleControl.noTimeConflict(snapshot.copy(partial=true),row.messageId,row.sendAt+120))
         assertTrue(OwnerScheduleControl.noTimeConflict(snapshot,null,row.sendAt+120))
     }
+    @Test fun changeOutcomeNeedsCompleteMatchingProviderSnapshot() {
+        val at=row.sendAt+600
+        val changed=row.copy(sendAt=at)
+        val after=OwnerScheduledSnapshot(42,-100,listOf(changed),false)
+        assertEquals(ScheduleControlOutcome.UPDATED,OwnerScheduleControl.outcome(42,-100,row,at,after))
+        assertEquals(ScheduleControlOutcome.UNCONFIRMED,OwnerScheduleControl.outcome(42,-100,row,at,after.copy(partial=true)))
+        assertEquals(ScheduleControlOutcome.UNCONFIRMED,OwnerScheduleControl.outcome(43,-100,row,at,after))
+        assertEquals(ScheduleControlOutcome.UNCONFIRMED,OwnerScheduleControl.outcome(42,-101,row,at,after))
+        assertEquals(ScheduleControlOutcome.UNCONFIRMED,OwnerScheduleControl.outcome(42,-100,row,at,after.copy(rows=listOf(row))))
+        assertEquals(ScheduleControlOutcome.UNCONFIRMED,OwnerScheduleControl.outcome(42,-100,row,at,after.copy(rows=listOf(changed,changed))))
+        val empty=after.copy(rows=emptyList())
+        assertEquals(ScheduleControlOutcome.CANCEL_ACKNOWLEDGED,OwnerScheduleControl.outcome(42,-100,row,null,empty))
+        assertEquals(ScheduleControlOutcome.UNCONFIRMED,OwnerScheduleControl.outcome(42,-100,row,null,empty.copy(partial=true)))
+        assertEquals(ScheduleControlOutcome.UNCONFIRMED,OwnerScheduleControl.outcome(42,-100,row,null,after))
+    }
     @Test fun newTimeMustBeDifferentAndBounded() {
         assertFalse(OwnerScheduleControl.validNewTime(row,row.sendAt,now))
         assertFalse(OwnerScheduleControl.validNewTime(row,(now+299).toInt(),now))

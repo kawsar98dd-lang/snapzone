@@ -221,10 +221,7 @@ private class CommercialNativeSession(
             }
             check(provider(account,command) is TdApi.Ok)
             val after=readScheduled(account,chat)
-            val matches=after.rows.filter{it.messageId==expected.messageId}
-            scheduleOutcome=if(newAt==null&&matches.isEmpty()&&!after.partial)ScheduleControlOutcome.CANCEL_ACKNOWLEDGED
-                else if(newAt!=null&&matches.singleOrNull()==expected.copy(sendAt=newAt))ScheduleControlOutcome.UPDATED
-                else ScheduleControlOutcome.UNCONFIRMED
+            scheduleOutcome=OwnerScheduleControl.outcome(account,chat,expected,newAt,after)
             scheduledSnapshot=after
         }
     }
