@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from './project-license-worker.mjs';
+const origin='https://license.example.test', ip='192.0.2.10';
+const env=extra=>({PROJECT_LICENSE_ENABLED:'true',PROJECT_ACTIVATION_READY:'true',PROJECT_LEGACY_ISOLATION:'true',COMMERCIAL_DB:{},PROJECT_LICENSE_ORIGIN:origin,...extra});
+const req=(headers={'CF-Connecting-IP':ip})=>new Request(origin+'/v2/activate',{method:'POST',headers});
+const limiter=(fn)=>({limit:fn});
+test('shared customer limiter wins and uses existing customer namespace',async()=>{let calls=[];const r=await worker.fetch(req(),env({CUSTOMER_RATE_LIMIT:limiter(async x=>{calls.push(x);return {success:true};}),PROJECT_RATE_LIMIT:limiter(async()=>{assert.fail('legacy fallback called');})}));assert.deepEqual(calls,[{key:'customer:'+ip}]);assert.equal(r.status,400);});
+test('shared denial never falls back',async()=>{let fallback=0;const r=await worker.fetch(req(),env({CUSTOMER_RATE_LIMIT:limiter(async()=>({success:false})),PROJECT_RATE_LIMIT:limiter(async()=>{fallback++;return {success:true};})}));assert.equal(r.status,429);assert.equal(fallback,0);});
+test('existing project limiter works only when shared binding absent',async()=>{let key;const r=await worker.fetch(req(),env({PROJECT_RATE_LIMIT:limiter(async x=>{key=x.key;return {success:false};})}));assert.equal(key,'customer:'+ip);assert.equal(r.status,429);});
+test('missing limiter fails closed',async()=>assert.equal((await worker.fetch(req(),env({}))).status,503));
+test('shared limiter failure fails closed without fallback',async()=>{let fallback=0;const r=await worker.fetch(req(),env({CUSTOMER_RATE_LIMIT:limiter(async()=>{throw Error('unavailable');}),PROJECT_RATE_LIMIT:limiter(async()=>{fallback++;return {success:true};})}));assert.equal(r.status,503);assert.equal(fallback,0);});
+test('invalid client IP denied before limiter',async()=>{let calls=0;const r=await worker.fetch(req({}),env({CUSTOMER_RATE_LIMIT:limiter(async()=>{calls++;return {success:true};})}));assert.equal(r.status,403);assert.equal(calls,0);});
