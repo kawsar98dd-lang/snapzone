@@ -39,7 +39,7 @@ test('owner public trust fingerprint matches P-256; isolated candidate enrollmen
  assert.ok(customer.includes('buildConfigField("boolean", "CUSTOMER_PRIVATE_GROUP_SINGLE_TEXT", privateGroupAcceptance.toString())'));
  assert.ok(customer.includes('buildConfigField("boolean", "CUSTOMER_PRIVATE_GROUP_SINGLE_MEDIA", privateGroupMediaAcceptance.toString())'));
  assert.ok(gradle.includes('check(!privateGroupMediaAcceptance || privateGroupAcceptance)'));
- assert.ok(defaults.includes('versionCode = if(privateOwnedContentAcceptance) 37 else if(privateGroupAcceptance) 36 else 34; versionName = if(privateOwnedContentAcceptance) "12.0.2" else if(privateGroupAcceptance) "12.0.1" else "11.2.3"'));
+ assert.ok(defaults.includes('versionCode = if(privateOwnedContentAcceptance) 38 else if(privateGroupAcceptance) 36 else 34; versionName = if(privateOwnedContentAcceptance) "12.0.3" else if(privateGroupAcceptance) "12.0.1" else "11.2.3"'));
  assert.ok(gradle.includes('check(!privateOwnedContentAcceptance || privateGroupAcceptance)'));
  assert.ok(customer.includes('buildConfigField("boolean", "CUSTOMER_PRIVATE_OWNED_CONTENT", privateOwnedContentAcceptance.toString())'));
  for(const kind of ['Forward','ScheduleControl'])assert.ok(kt.includes('fun owned'+kind+'Enabled(context:Context)=(OWNED_'+(kind==='Forward'?'FORWARD':'SCHEDULE_CONTROL')+'_ENABLED||BuildConfig.CUSTOMER_PRIVATE_OWNED_CONTENT)&&appConfig(context)!=null'));
