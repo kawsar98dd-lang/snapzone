@@ -1,7 +1,8 @@
-name: Commercial D1 - approved first migration
+name: Commercial D1 - V14 approved additive migration
 on:
   push:
     branches: ['deployment/v11-commercial-migration']
+    paths: ['maintenance/v14-migration-request.txt']
 permissions:
   contents: read
 concurrency:
@@ -9,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   migrate:
-    if: github.ref == 'refs/heads/deployment/v11-commercial-migration'
+    if: github.repository == 'kawsar98dd-lang/snapzone' && github.ref == 'refs/heads/deployment/v11-commercial-migration' && github.actor == 'kawsar98dd-lang'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: commercial-migration
@@ -20,11 +21,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify local commercial regressions
-        run: node --test license-api/commercial/test/*.test.mjs
-      - name: Install existing pinned Wrangler version without cloud credentials
+      - name: Check exact owner request and local migration guard
+        run: |
+          set -euo pipefail
+          test "$(cat maintenance/v14-migration-request.txt)" = 'APPLY 0005-0009 nap-commercial-apk BACKUP 16666895206 SAVED'
+          node license-api/commercial/scripts/v14-migration-guard.mjs --self-test
+          node --test license-api/commercial/test/*.test.mjs
+      - name: Install pinned Wrangler without cloud credentials
         run: npm install --prefix "$RUNNER_TEMP/nap-wrangler" --no-audit --no-fund --save-exact wrangler@4.169.1
-      - name: First migration only after owner approval and fresh preflight
+      - name: Check actual primary and apply only unapplied 0005–0009
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -34,11 +39,9 @@ jobs:
         run: |
           set -euo pipefail
           test "$OWNER_BOOKMARK_CONFIRMED" = 'YES'
-          node license-api/commercial/scripts/migration-verification.mjs before
-          node license-api/commercial/scripts/permanent-d1-preflight.mjs --prepare-migration-config
-          cd license-api/commercial
-          "$RUNNER_TEMP/nap-wrangler/node_modules/.bin/wrangler" d1 migrations apply COMMERCIAL_DB --remote --config wrangler.migration-only.private.json
-          node scripts/migration-verification.mjs after
-      - name: Remove generated migration configuration
+          node license-api/commercial/scripts/v14-migration-guard.mjs before "$RUNNER_TEMP/v14-migration"
+          "$RUNNER_TEMP/nap-wrangler/node_modules/.bin/wrangler" d1 migrations apply COMMERCIAL_DB --remote --config "$RUNNER_TEMP/v14-migration/wrangler.json"
+          node license-api/commercial/scripts/v14-migration-guard.mjs after
+      - name: Remove private generated migration configuration
         if: always()
-        run: rm -f license-api/commercial/wrangler.migration-only.private.json
+        run: rm -rf "$RUNNER_TEMP/v14-migration"
