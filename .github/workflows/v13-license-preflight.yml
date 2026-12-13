@@ -1,0 +1,48 @@
+name: V13 License Consolidated Preflight
+on:
+  push:
+    branches: ['development/v13-central-license-foundation']
+    paths: ['.github/workflows/v13-license-preflight.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v13-license-preflight-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  license:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: bash license-api/commercial/v13-staged/run-consolidated-checks.sh
+  android-license-compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Kotlin compilation only (no native TDLib, APK or signing)
+        run: gradle :app:compileCustomerCandidateKotlin :app:testDebugUnitTest --no-daemon
+        working-directory: android
