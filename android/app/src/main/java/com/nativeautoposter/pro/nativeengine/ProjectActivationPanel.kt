@@ -17,14 +17,16 @@ import java.util.UUID
 /** A different project build may update the same package; never silently switch identities.
  * This is license-only staging; no Telegram login or native dispatch path is enabled. */
 internal object ProjectCandidateMode {
-    var foreground by mutableStateOf(false)
+    private val foregroundGate=ProjectForegroundGate()
+    var foreground by mutableStateOf(false);private set
+    fun foregroundChanged(value:Boolean){foregroundGate.setForeground(value);foreground=value}
     private fun marker(c:Context)=File(c.noBackupFilesDir,"tgp2-project-pin")
     fun selected(c:Context)=BuildConfig.PROJECT_LICENSE_V2||marker(c).exists()||File(c.noBackupFilesDir,"tgp2-project-pin.bak").exists()
     @Synchronized fun create(c:Context):ProjectLicenseClient{
         check(BuildConfig.PROJECT_LICENSE_V2&&CommercialCandidateConfig.isCandidate(c))
         val project=BuildConfig.TGP_PROJECT_ID
         check(ProjectLicenseProtocol.validProject(project))
-        val client=ProjectLicenseClient(c,project,BuildConfig.TGP_LICENSE_ORIGIN,mapOf(BuildConfig.TGP_LICENSE_KID to ProjectLicenseProtocol.decode(BuildConfig.TGP_LICENSE_SPKI,256)))
+        val client=ProjectLicenseClient(c,project,BuildConfig.TGP_LICENSE_ORIGIN,mapOf(BuildConfig.TGP_LICENSE_KID to ProjectLicenseProtocol.decode(BuildConfig.TGP_LICENSE_SPKI,256)),foregroundGate)
         val pin=AtomicFile(marker(c))
         if(marker(c).exists()||File(c.noBackupFilesDir,"tgp2-project-pin.bak").exists()){
             val old=pin.openRead().use{input->val out=java.io.ByteArrayOutputStream();while(out.size()<65){val b=input.read();if(b<0)break;out.write(b)};out.toByteArray()}

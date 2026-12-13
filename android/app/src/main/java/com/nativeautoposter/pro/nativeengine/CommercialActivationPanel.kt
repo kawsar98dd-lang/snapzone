@@ -247,7 +247,7 @@ internal object CustomerLicenseOwner {
 }
 internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
     if(CommercialCandidateConfig.isCandidate(context)){
-        if(ProjectCandidateMode.selected(context)){CustomerLicenseOwner.foregroundChanged(false);ProjectCandidateMode.foreground=foreground}
+        if(ProjectCandidateMode.selected(context)){CustomerLicenseOwner.foregroundChanged(false);ProjectCandidateMode.foregroundChanged(foreground)}
         else CustomerLicenseOwner.foregroundChanged(foreground)
     }
 }

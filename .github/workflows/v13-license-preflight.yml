@@ -46,3 +46,22 @@ jobs:
       - name: Kotlin compilation only (no native TDLib, APK or signing)
         run: gradle :app:compileCustomerCandidateKotlin :app:testDebugUnitTest --no-daemon
         working-directory: android
+  browser-admin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install playwright==1.51.0
+      - name: Real Chromium mobile admin acceptance (local fixture)
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium || true)"
+          if [ -z "$CHROMIUM_PATH" ]; then python -m playwright install --with-deps chromium; fi
+          python license-api/commercial/v13-staged/browser-acceptance.py

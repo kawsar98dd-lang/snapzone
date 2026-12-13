@@ -11,11 +11,12 @@ import javax.net.ssl.HttpsURLConnection
 
 /** Staged V2 adapter. Trust/origin/project must be release-pinned, never supplied by a response.
  * Not wired to native admission or UI. No session or send operation here. IO thread only. */
-internal class ProjectLicenseClient(context:Context,private val project:String,private val origin:String, trustedSpki:Map<String,ByteArray>){
+internal class ProjectLicenseClient(context:Context,private val project:String,private val origin:String, trustedSpki:Map<String,ByteArray>,private val foregroundGate:ProjectForegroundGate){
     private val store=CommercialEnrollmentStore(context.applicationContext,project)
     private val verifier=ProjectLeaseVerifier(trustedSpki)
     private val random=SecureRandom()
     private var lease:ProjectLease?=null
+    private var leaseEpoch:Long?=null
     private var highestSequence=0L
     init{
         require(ProjectLicenseProtocol.validProject(project)&&trustedSpki.isNotEmpty())
@@ -55,23 +56,24 @@ internal class ProjectLicenseClient(context:Context,private val project:String,p
         store.bind(r,value);return binding(store.load())
     }
     fun activate(code:String):ProjectBinding=synchronized(lock){
-        lease=null;require(ProjectLicenseProtocol.validCode(code));val r=store.initialize();check(!r.pending&&r.binding==null)
+        checkNotNull(foregroundGate.capture());lease=null;require(ProjectLicenseProtocol.validCode(code));val r=store.initialize();check(!r.pending&&r.binding==null)
         val n=ByteArray(32).also(random::nextBytes)
         try{val q=request(r,"activate",n,code);val pending=store.markPending(r);acceptBinding(pending,post("/v2/activate",q,201))}finally{n.fill(0)}
     }
     fun recover():ProjectBinding=synchronized(lock){
-        lease=null;val r=store.load();check(r.pending&&r.binding==null)
+        checkNotNull(foregroundGate.capture());lease=null;val r=store.load();check(r.pending&&r.binding==null)
         val n=ByteArray(32).also(random::nextBytes)
         try{acceptBinding(r,post("/v2/recover",request(r,"recover",n),200))}finally{n.fill(0)}
     }
     fun refresh():Boolean=synchronized(lock){
-        lease=null
+        lease=null;leaseEpoch=null
         try{
+            val epoch=checkNotNull(foregroundGate.capture())
             val r=store.load();val b=binding(r);val n=ByteArray(32).also(random::nextBytes)
             try{
                 val q=request(r,"renew",n);val sent=SystemClock.elapsedRealtime();val response=post("/v2/renew",q,200);val received=SystemClock.elapsedRealtime()
                 check(exact(response,"lease"));val next=checkNotNull(verifier.verify(response.getString("lease"),b,n,sent,received))
-                check(next.sequence>highestSequence);highestSequence=next.sequence;lease=next;true
+                check(foregroundGate.valid(epoch)&&next.sequence>highestSequence);highestSequence=next.sequence;leaseEpoch=epoch;lease=next;true
             }finally{n.fill(0)}
         }catch(_:Exception){false}
     }
@@ -79,16 +81,17 @@ internal class ProjectLicenseClient(context:Context,private val project:String,p
         val r=store.loadExisting()?:return@synchronized EnrollmentPhase.NEW
         when{r.pending->EnrollmentPhase.PENDING;r.binding!=null->EnrollmentPhase.BOUND;else->EnrollmentPhase.NEW}
     }
-    fun currentLease():ProjectLease?=synchronized(lock){lease?.takeIf{it.validAt(SystemClock.elapsedRealtime())}}
+    fun currentLease():ProjectLease?=synchronized(lock){lease?.takeIf{leaseEpoch?.let(foregroundGate::valid)==true&&it.validAt(SystemClock.elapsedRealtime())}}
     /** Online check is required for each sensitive action; never authorize using list/cached lease alone. */
     fun slotAction(action:String,slot:String):JSONObject=synchronized(lock){
         try{
+            val epoch=checkNotNull(foregroundGate.capture())
             check(action in setOf("allocate","check","release-request","list"))
             val r=store.load();val b=binding(r);val l=checkNotNull(currentLease());check(l.binding==b)
             val n=ByteArray(32).also(random::nextBytes)
             try{
-                val q=request(r,"slot-"+action,n,slot=slot);val sent=SystemClock.elapsedRealtime();val out=post("/v2/slots/"+action,q,200)
-                check(SystemClock.elapsedRealtime()-sent<=30_000L&&l.validAt(SystemClock.elapsedRealtime()))
+                check(foregroundGate.valid(epoch));val q=request(r,"slot-"+action,n,slot=slot);val sent=SystemClock.elapsedRealtime();val out=post("/v2/slots/"+action,q,200)
+                check(foregroundGate.valid(epoch)&&SystemClock.elapsedRealtime()-sent<=30_000L&&l.validAt(SystemClock.elapsedRealtime()))
                 check(out.getString("project")==project&&out.getString("device")==b.device.toString())
                 if(action=="check"){
                     check(exact(out,"project","device","slot","action","confirmed","revision","featureMask"))
@@ -104,14 +107,15 @@ internal class ProjectLicenseClient(context:Context,private val project:String,p
      * Must be called immediately before action; cannot cancel already accepted work. */
     fun authorizeOperation(slot:UUID,operation:CommercialOperation):Boolean=synchronized(lock){
         try{
-            check(refresh())
+            val epoch=checkNotNull(foregroundGate.capture())
+            check(refresh()&&foregroundGate.valid(epoch))
             val current=checkNotNull(currentLease())
             check(CommercialOperationRules.allows(current.featureMask,operation))
             slotAction("check",slot.toString())
-            check(currentLease()===current&&current.validAt(SystemClock.elapsedRealtime()))
+            check(foregroundGate.valid(epoch)&&currentLease()===current&&current.validAt(SystemClock.elapsedRealtime()))
             true
         }catch(_:Exception){lease=null;false}
     }
-    fun invalidate()=synchronized(lock){lease=null}
+    fun invalidate()=synchronized(lock){lease=null;leaseEpoch=null}
     companion object{private val lock=Any()}
 }
