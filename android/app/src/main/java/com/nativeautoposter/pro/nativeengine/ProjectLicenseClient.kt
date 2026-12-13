@@ -1,0 +1,96 @@
+package com.nativeautoposter.pro.nativeengine
+
+import android.content.Context
+import android.os.SystemClock
+import org.json.JSONObject
+import java.net.URI
+import java.net.URL
+import java.security.SecureRandom
+import java.util.UUID
+import javax.net.ssl.HttpsURLConnection
+
+/** Staged V2 adapter. Trust/origin/project must be release-pinned, never supplied by a response.
+ * Not wired to native admission or UI. No session or send operation here. IO thread only. */
+internal class ProjectLicenseClient(context:Context,private val project:String,private val origin:String, trustedSpki:Map<String,ByteArray>){
+    private val store=CommercialEnrollmentStore(context.applicationContext,project)
+    private val verifier=ProjectLeaseVerifier(trustedSpki)
+    private val random=SecureRandom()
+    private var lease:ProjectLease?=null
+    private var highestSequence=0L
+    init{
+        require(ProjectLicenseProtocol.validProject(project)&&trustedSpki.isNotEmpty())
+        val u=URI(origin);require(u.scheme=="https"&&u.host!=null&&u.userInfo==null&&u.path.isEmpty()&&u.query==null&&u.fragment==null&&u.port in setOf(-1,443))
+    }
+    private fun uuid(s:String)=UUID.fromString(s).also{require(it.toString()==s)}
+    private fun exact(o:JSONObject,vararg keys:String)=o.length()==keys.size&&keys.all{o.has(it)}
+    private fun post(path:String,body:JSONObject,status:Int):JSONObject{
+        require(path in setOf("/v2/activate","/v2/recover","/v2/renew","/v2/slots/allocate","/v2/slots/check","/v2/slots/release-request","/v2/slots/list"))
+        val bytes=body.toString().toByteArray(Charsets.UTF_8);require(bytes.size<=4096)
+        val conn=URL(origin+path).openConnection() as HttpsURLConnection
+        try{
+            conn.instanceFollowRedirects=false;conn.useCaches=false;conn.connectTimeout=10_000;conn.readTimeout=10_000
+            conn.requestMethod="POST";conn.doOutput=true
+            conn.setRequestProperty("Content-Type","application/json");conn.setRequestProperty("Accept","application/json");conn.setRequestProperty("Cache-Control","no-store")
+            conn.setFixedLengthStreamingMode(bytes.size);conn.outputStream.use{it.write(bytes)}
+            check(conn.responseCode==status){"REQUEST_DENIED_OR_UNCONFIRMED"}
+            check(conn.contentType?.substringBefore(';')?.trim()?.equals("application/json",true)==true)
+            val response=conn.inputStream.use{input->val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(512);while(out.size()<8193){val n=input.read(buffer,0,minOf(buffer.size,8193-out.size()));if(n<0)break;check(n>0);out.write(buffer,0,n)};out.toByteArray()}
+            try{check(response.size in 1..8192);return JSONObject(String(response,Charsets.UTF_8))}finally{response.fill(0)}
+        }finally{bytes.fill(0);conn.disconnect()}
+    }
+    private fun binding(r:EnrollmentRecord):ProjectBinding {
+        val b=checkNotNull(r.binding);check(!r.pending)
+        return ProjectBinding(project,b.customer,b.license,b.device,b.fingerprint)
+    }
+    private fun request(r:EnrollmentRecord,purpose:String,n:ByteArray,code:String?=null,slot:String?=null):JSONObject{
+        val at=System.currentTimeMillis()/1000
+        val proof=ProjectLicenseProtocol.proof(purpose,project,r.device,r.fingerprint,n,at,code,slot)
+        return JSONObject().put("project",project).put("device",r.device.toString()).put("nonce",ProjectLicenseProtocol.b64(n)).put("timestamp",at)
+            .put("spki",ProjectLicenseProtocol.b64(store.publicKey(r))).put("signature",ProjectLicenseProtocol.b64(store.sign(r,proof))).also{if(code!=null)it.put("code",code);if(slot!=null)it.put("slot",slot)}
+    }
+    private fun acceptBinding(r:EnrollmentRecord,response:JSONObject):ProjectBinding{
+        check(exact(response,"binding"));val b=response.getJSONObject("binding")
+        check(exact(b,"project","customer","license","device","fingerprint")&&b.getString("project")==project)
+        val value=LicenseBinding(uuid(b.getString("customer")),uuid(b.getString("license")),uuid(b.getString("device")),b.getString("fingerprint"))
+        store.bind(r,value);return binding(store.load())
+    }
+    fun activate(code:String):ProjectBinding=synchronized(lock){
+        lease=null;require(ProjectLicenseProtocol.validCode(code));val r=store.initialize();check(!r.pending&&r.binding==null)
+        val n=ByteArray(32).also(random::nextBytes)
+        try{val q=request(r,"activate",n,code);val pending=store.markPending(r);acceptBinding(pending,post("/v2/activate",q,201))}finally{n.fill(0)}
+    }
+    fun recover():ProjectBinding=synchronized(lock){
+        lease=null;val r=store.load();check(r.pending&&r.binding==null)
+        val n=ByteArray(32).also(random::nextBytes)
+        try{acceptBinding(r,post("/v2/recover",request(r,"recover",n),200))}finally{n.fill(0)}
+    }
+    fun refresh():Boolean=synchronized(lock){
+        lease=null
+        try{
+            val r=store.load();val b=binding(r);val n=ByteArray(32).also(random::nextBytes)
+            try{
+                val q=request(r,"renew",n);val sent=SystemClock.elapsedRealtime();val response=post("/v2/renew",q,200);val received=SystemClock.elapsedRealtime()
+                check(exact(response,"lease"));val next=checkNotNull(verifier.verify(response.getString("lease"),b,n,sent,received))
+                check(next.sequence>highestSequence);highestSequence=next.sequence;lease=next;true
+            }finally{n.fill(0)}
+        }catch(_:Exception){false}
+    }
+    fun currentLease():ProjectLease?=synchronized(lock){lease?.takeIf{it.validAt(SystemClock.elapsedRealtime())}}
+    /** Online check is required for each sensitive action; never authorize using list/cached lease alone. */
+    fun slotAction(action:String,slot:String):JSONObject=synchronized(lock){
+        try{
+            check(action in setOf("allocate","check","release-request","list"))
+            val r=store.load();val b=binding(r);val l=checkNotNull(currentLease());check(l.binding==b)
+            val n=ByteArray(32).also(random::nextBytes)
+            try{
+                val q=request(r,"slot-"+action,n,slot=slot);val sent=SystemClock.elapsedRealtime();val out=post("/v2/slots/"+action,q,200)
+                check(SystemClock.elapsedRealtime()-sent<=30_000L&&l.validAt(SystemClock.elapsedRealtime()))
+                check(out.getString("project")==project&&out.getString("device")==b.device.toString())
+                if(action!="list")check(exact(out,"project","device","slot","action","confirmed")&&out.getString("slot")==slot&&out.getString("action")==action&&out.getBoolean("confirmed"))
+                out
+            }finally{n.fill(0)}
+        }catch(e:Exception){lease=null;throw e}
+    }
+    fun invalidate()=synchronized(lock){lease=null}
+    companion object{private val lock=Any()}
+}

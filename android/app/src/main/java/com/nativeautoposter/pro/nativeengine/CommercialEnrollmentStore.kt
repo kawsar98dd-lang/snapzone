@@ -43,12 +43,13 @@ internal object EnrollmentCodec {
         }
     }
 }
-internal class CommercialEnrollmentStore(context:Context) {
-    private val root=File(context.noBackupFilesDir,"commercial-enrollment-v1")
+internal class CommercialEnrollmentStore(context:Context, project:String?=null) {
+    init { require(project==null || ProjectLicenseProtocol.validProject(project)) }
+    private val root=File(context.noBackupFilesDir,if(project==null)"commercial-enrollment-v1" else "commercial-enrollment-v2/"+project)
     private val file=AtomicFile(File(root,"binding.bin"))
-    private val deviceAlias="nap-commercial-device-sign-v1"
-    private val wrapAlias="nap-commercial-binding-wrap-v1"
-    private val aad="NAP/COMMERCIAL/ENROLLMENT/1".toByteArray(Charsets.US_ASCII)
+    private val deviceAlias=if(project==null)"nap-commercial-device-sign-v1" else "tgp2-device-sign-"+project
+    private val wrapAlias=if(project==null)"nap-commercial-binding-wrap-v1" else "tgp2-binding-wrap-"+project
+    private val aad=(if(project==null)"NAP/COMMERCIAL/ENROLLMENT/1" else "TGP/COMMERCIAL/ENROLLMENT/2/"+project).toByteArray(Charsets.US_ASCII)
     private fun ks()=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
     private fun exists()=file.baseFile.exists()||File(root,"binding.bin.bak").exists()
     private fun secret()=(ks().getKey(wrapAlias,null) as? SecretKey)?:error("STORAGE")
