@@ -12,7 +12,8 @@ import javax.net.ssl.HttpsURLConnection
 /** Staged V2 adapter. Trust/origin/project must be release-pinned, never supplied by a response.
  * Not wired to native admission or UI. No session or send operation here. IO thread only. */
 internal class ProjectLicenseClient(context:Context,private val project:String,private val origin:String, trustedSpki:Map<String,ByteArray>,private val foregroundGate:ProjectForegroundGate){
-    private val store=CommercialEnrollmentStore(context.applicationContext,project)
+    private val appContext=context.applicationContext
+    private val store=CommercialEnrollmentStore(appContext,project)
     private val verifier=ProjectLeaseVerifier(trustedSpki)
     private val random=SecureRandom()
     private var lease:ProjectLease?=null
@@ -25,7 +26,7 @@ internal class ProjectLicenseClient(context:Context,private val project:String,p
     private fun uuid(s:String)=UUID.fromString(s).also{require(it.toString()==s)}
     private fun exact(o:JSONObject,vararg keys:String)=o.length()==keys.size&&keys.all{o.has(it)}
     private fun post(path:String,body:JSONObject,status:Int):JSONObject{
-        require(path in setOf("/v2/activate","/v2/recover","/v2/renew","/v2/slots/allocate","/v2/slots/check","/v2/slots/release-request","/v2/slots/list"))
+        require(path in setOf("/v2/activate","/v2/recover","/v2/renew","/v2/slots/allocate","/v2/slots/check","/v2/slots/release-request","/v2/slots/list","/v2/identity/bind","/v2/identity/check"))
         val bytes=body.toString().toByteArray(Charsets.UTF_8);require(bytes.size<=4096)
         val conn=URL(origin+path).openConnection() as HttpsURLConnection
         try{
@@ -43,11 +44,11 @@ internal class ProjectLicenseClient(context:Context,private val project:String,p
         val b=checkNotNull(r.binding);check(!r.pending)
         return ProjectBinding(project,b.customer,b.license,b.device,b.fingerprint)
     }
-    private fun request(r:EnrollmentRecord,purpose:String,n:ByteArray,code:String?=null,slot:String?=null):JSONObject{
+    private fun request(r:EnrollmentRecord,purpose:String,n:ByteArray,code:String?=null,slot:String?=null,identity:Long?=null):JSONObject{
         val at=System.currentTimeMillis()/1000
-        val proof=ProjectLicenseProtocol.proof(purpose,project,r.device,r.fingerprint,n,at,code,slot)
+        val proof=ProjectLicenseProtocol.proof(purpose,project,r.device,r.fingerprint,n,at,code,slot,identity)
         return JSONObject().put("project",project).put("device",r.device.toString()).put("nonce",ProjectLicenseProtocol.b64(n)).put("timestamp",at)
-            .put("spki",ProjectLicenseProtocol.b64(store.publicKey(r))).put("signature",ProjectLicenseProtocol.b64(store.sign(r,proof))).also{if(code!=null)it.put("code",code);if(slot!=null)it.put("slot",slot)}
+            .put("spki",ProjectLicenseProtocol.b64(store.publicKey(r))).put("signature",ProjectLicenseProtocol.b64(store.sign(r,proof))).also{if(code!=null)it.put("code",code);if(slot!=null)it.put("slot",slot);if(identity!=null)it.put("identity",identity.toString())}
     }
     private fun acceptBinding(r:EnrollmentRecord,response:JSONObject):ProjectBinding{
         check(exact(response,"binding"));val b=response.getJSONObject("binding")
@@ -102,16 +103,45 @@ internal class ProjectLicenseClient(context:Context,private val project:String,p
             }finally{n.fill(0)}
         }catch(e:Exception){lease=null;throw e}
     }
+    /** Fresh online admission before opening a project-scoped native vault. */
+    fun admitNativeSlot(slot:UUID):NativeVault?=synchronized(lock){
+        try{
+            val epoch=checkNotNull(foregroundGate.capture());check(refresh()&&foregroundGate.valid(epoch))
+            val l=checkNotNull(currentLease());slotAction("check",slot.toString());check(foregroundGate.valid(epoch)&&currentLease()===l)
+            NativeVault(appContext,AccountScope(l.binding.customer,l.binding.license,slot),project)
+        }catch(_:Exception){lease=null;null}
+    }
+    private fun identityAction(action:String,slot:UUID,providerId:Long):Boolean{
+        val epoch=checkNotNull(foregroundGate.capture());val l=checkNotNull(currentLease());val r=store.load()
+        check(l.binding==binding(r)&&providerId>0&&action in setOf("bind","check"))
+        val n=ByteArray(32).also(random::nextBytes)
+        try{
+            val q=request(r,"identity-"+action,n,slot=slot.toString(),identity=providerId)
+            val sent=SystemClock.elapsedRealtime();val out=post("/v2/identity/"+action,q,200)
+            return foregroundGate.valid(epoch)&&SystemClock.elapsedRealtime()-sent<=30_000L&&currentLease()===l&&
+                exact(out,"project","device","slot","action","confirmed","revision","featureMask")&&out.getString("project")==project&&out.getString("device")==l.binding.device.toString()&&out.getString("slot")==slot.toString()&&out.getString("action")==action&&out.getBoolean("confirmed")&&out.getLong("revision")==l.revision&&out.getInt("featureMask")==l.featureMask
+        }finally{n.fill(0)}
+    }
+    /** Call only with identity from successful provider GetMe, never typed input. */
+    fun bindNativeIdentity(slot:UUID,providerId:Long):Boolean=synchronized(lock){
+        try{
+            val epoch=checkNotNull(foregroundGate.capture());check(refresh()&&foregroundGate.valid(epoch))
+            val l=checkNotNull(currentLease());val v=NativeVault(appContext,AccountScope(l.binding.customer,l.binding.license,slot),project)
+            val old=v.boundId();check(old==null||old==providerId);check(identityAction("bind",slot,providerId))
+            v.bind(providerId);check(foregroundGate.valid(epoch)&&currentLease()===l);true
+        }catch(_:Exception){lease=null;false}
+    }
     /** IO-thread authorization primitive for future native integration.
      * Fresh signed lease + current slot revision/mask; no cached-only grant.
      * Must be called immediately before action; cannot cancel already accepted work. */
-    fun authorizeOperation(slot:UUID,operation:CommercialOperation):Boolean=synchronized(lock){
+    fun authorizeOperation(slot:UUID,providerId:Long,operation:CommercialOperation):Boolean=synchronized(lock){
         try{
             val epoch=checkNotNull(foregroundGate.capture())
             check(refresh()&&foregroundGate.valid(epoch))
             val current=checkNotNull(currentLease())
             check(CommercialOperationRules.allows(current.featureMask,operation))
-            slotAction("check",slot.toString())
+            val v=NativeVault(appContext,AccountScope(current.binding.customer,current.binding.license,slot),project)
+            check(v.boundId()==providerId&&identityAction("check",slot,providerId))
             check(foregroundGate.valid(epoch)&&currentLease()===current&&current.validAt(SystemClock.elapsedRealtime()))
             true
         }catch(_:Exception){lease=null;false}

@@ -24,9 +24,11 @@ internal object ProjectLicenseProtocol {
     }
     fun validCode(code:String)=runCatching{code.startsWith("TGP-A2.")&&decode(code.substring(7),32).size==32}.getOrDefault(false)
     fun hex(b:ByteArray)=b.joinToString(""){"%02x".format(it.toInt() and 255)}
-    fun proof(purpose:String,project:String,device:UUID,fingerprint:String,nonce:ByteArray,timestamp:Long,code:String?=null,slot:String?=null):ByteArray {
+    fun proof(purpose:String,project:String,device:UUID,fingerprint:String,nonce:ByteArray,timestamp:Long,code:String?=null,slot:String?=null,identity:Long?=null):ByteArray {
         require(validProject(project)&&fingerprint.matches(Regex("[0-9a-f]{64}"))&&nonce.size==32&&timestamp>0)
+        require(identity==null||purpose in setOf("identity-bind","identity-check"))
         val tail=when(purpose){
+            "identity-bind","identity-check"->{require(code==null&&slot!=null&&UUID.fromString(slot).toString()==slot&&identity!=null&&identity>0);slot+"\n"+identity}
             "activate"->{require(code!=null&&validCode(code)&&slot==null);hex(MessageDigest.getInstance("SHA-256").digest(code.toByteArray(Charsets.US_ASCII)))}
             "renew","recover"->{require(code==null&&slot==null);""}
             "slot-list"->{require(code==null&&slot=="-");"-"}

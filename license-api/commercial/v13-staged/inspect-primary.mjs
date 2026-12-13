@@ -7,7 +7,7 @@ function expected(){
  const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');
  try{
   const stages=[];
-  for(const [dir,pattern,count] of [['../migrations/',/^000[1-4]_.*\.sql$/,4],['./',/^000[5-8]_.*\.sql$/,4]]){
+  for(const [dir,pattern,count] of [['../migrations/',/^000[1-4]_.*\.sql$/,4],['./',/^000[5-9]_.*\.sql$/,5]]){
    const base=new URL(dir,import.meta.url),names=readdirSync(base).filter(x=>pattern.test(x)).sort();
    if(names.length!==count)throw Error('LOCAL_SCHEMA');
    for(const name of names)db.exec(readFileSync(new URL(name,base),'utf8'));
@@ -28,7 +28,7 @@ export async function inspectPrimary({accountId,databaseId,token},request=fetch)
  if(!Array.isArray(r)||r.length!==1||r[0].success!==true||!Array.isArray(r[0].results))throw Error('SCHEMA');
  const canonical=rows=>JSON.stringify(rows.map(x=>[x.type,x.name,x.sql]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))));
  const [v1,v2]=expected(),actual=canonical(r[0].results);
- const state=actual===canonical(v1)?'BASELINE_0001_0004':actual===canonical(v2)?'STAGED_0001_0008':'MANUAL_SCHEMA_REVIEW_REQUIRED';
+ const state=actual===canonical(v1)?'BASELINE_0001_0004':actual===canonical(v2)?'STAGED_0001_0009':'MANUAL_SCHEMA_REVIEW_REQUIRED';
  // Do not expose database identifiers, SQL, credentials, or customer data in CI logs.
  return {identityConfirmed:true,schemaState:state,commercialObjectCount:r[0].results.length,workerBindingVerified:false,backupRestoreVerified:false,productionReady:false};
 }

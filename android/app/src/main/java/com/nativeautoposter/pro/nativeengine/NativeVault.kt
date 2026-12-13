@@ -14,16 +14,18 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Separate from the legacy workspace. An invalid key never wipes data or creates a replacement key. */
-internal class NativeVault(context: Context, scope: AccountScope? = null) {
-    private val root = File(context.noBackupFilesDir, if (scope == null) "native-telegram-v1" else "native-telegram-v2/" + scope.namespace())
+internal class NativeVault(context: Context, scope: AccountScope? = null, project: String? = null) {
+    init { require(project==null||(scope!=null&&ProjectLicenseProtocol.validProject(project))) }
+    private val namespace=scope?.let{if(project==null)it.namespace() else "$project/${it.namespace()}"}
+    private val root = File(context.noBackupFilesDir, if (scope == null) "native-telegram-v1" else if(project==null) "native-telegram-v2/" + namespace else "native-telegram-project-v2/" + namespace)
     val database = File(root, "database")
     val files = File(root, "media")
     private val alias = if (scope == null) "nap-native-telegram-wrap-v1" else "nap-native-v2-" +
-        MessageDigest.getInstance("SHA-256").digest(scope.namespace().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
+        MessageDigest.getInstance("SHA-256").digest(checkNotNull(namespace).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
     private val blob = AtomicFile(File(root, "database-key.v1"))
     private val binding = AtomicFile(File(root, "account-id.v1"))
     private val apiConfig = AtomicFile(File(root, "api-config.v1"))
-    private val aad = (if (scope == null) "NAP/TDLIB/DBKEY/1" else "NAP/TDLIB/DBKEY/2/" + scope.namespace()).toByteArray(Charsets.UTF_8)
+    private val aad = (if (scope == null) "NAP/TDLIB/DBKEY/1" else "NAP/TDLIB/DBKEY/2/" + namespace).toByteArray(Charsets.UTF_8)
     private val scoped = scope != null
     private val identityAad = aad + "/IDENTITY".toByteArray(Charsets.UTF_8)
     private val configAad = aad + "/API_CONFIG/1".toByteArray(Charsets.UTF_8)

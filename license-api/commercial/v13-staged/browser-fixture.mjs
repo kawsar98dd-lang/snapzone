@@ -6,7 +6,7 @@ import {bindD1TestArgs} from '../test/sqlite-bindings.mjs';
 import admin from './project-admin-worker.mjs';
 const port=17385,local='http://127.0.0.1:'+port,owner='https://owner.example.test';
 const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
-for(const [dir,pattern,n] of [['../migrations/',/^000[1-4]_.*\.sql$/,4],['./',/^000[5-8]_.*\.sql$/,4]]){
+for(const [dir,pattern,n] of [['../migrations/',/^000[1-4]_.*\.sql$/,4],['./',/^000[5-9]_.*\.sql$/,5]]){
  const base=new URL(dir,import.meta.url),names=readdirSync(base).filter(x=>pattern.test(x)).sort();
  if(names.length!==n)throw Error('missing migration');
  for(const name of names)sql.exec(readFileSync(new URL(name,base),'utf8'));

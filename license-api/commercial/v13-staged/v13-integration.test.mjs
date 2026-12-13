@@ -16,7 +16,7 @@ const owner='https://admin.example.test',origin='https://license.example.test',a
 const now=()=>Math.floor(Date.now()/1000),uid=()=>crypto.randomUUID();
 async function setup(t){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());sql.exec('PRAGMA foreign_keys=ON');
- for(const [dir,pattern,n] of [['../migrations/',/^000[1-4]_.*\.sql$/,4],['./',/^000[5-8]_.*\.sql$/,4]]){
+ for(const [dir,pattern,n] of [['../migrations/',/^000[1-4]_.*\.sql$/,4],['./',/^000[5-9]_.*\.sql$/,5]]){
   const base=new URL(dir,import.meta.url),names=readdirSync(base).filter(x=>pattern.test(x)).sort();assert.equal(names.length,n);
   for(const name of names)sql.exec(readFileSync(new URL(name,base),'utf8'));
  }
@@ -27,7 +27,7 @@ async function setup(t){
  }}}}};
  const signer=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
  const key=encode64(await crypto.subtle.exportKey('pkcs8',signer.privateKey));
- const env={COMMERCIAL_DB:db,ADMIN_ENABLED:'true',ADMIN_ORIGIN:owner,ADMIN_AUD:aud,ADMIN_EMAIL:email,PROJECT_ADMIN_ENABLED:'true',PROJECT_LEGACY_ISOLATION:'true',PROJECT_ACTIVATION_READY:'true',PROJECT_LICENSE_ENABLED:'true',PROJECT_LICENSE_ORIGIN:origin,PROJECT_GRANT_HMAC_HEX:'b'.repeat(64),PROJECT_LEASE_SIGNER_PKCS8_B64URL:key,PROJECT_LEASE_KEY_ID:'fixture-key',PROJECT_RATE_LIMIT:{limit:async()=>({success:true})},CUSTOMER_ENABLED:'true',CUSTOMER_ORIGIN:origin,CUSTOMER_RATE_LIMIT:{limit:async()=>({success:true})},ACTIVATION_HMAC_HEX:'c'.repeat(64),LEASE_KEY_ID:'legacy-fixture',LEASE_SIGNER_PKCS8_B64URL:key};
+ const env={COMMERCIAL_DB:db,ADMIN_ENABLED:'true',ADMIN_ORIGIN:owner,ADMIN_AUD:aud,ADMIN_EMAIL:email,PROJECT_ADMIN_ENABLED:'true',PROJECT_LEGACY_ISOLATION:'true',PROJECT_ACTIVATION_READY:'true',PROJECT_LICENSE_ENABLED:'true',PROJECT_LICENSE_ORIGIN:origin,PROJECT_GRANT_HMAC_HEX:'b'.repeat(64),PROJECT_IDENTITY_READY:'true',PROJECT_IDENTITY_HMAC_HEX:'d'.repeat(64),PROJECT_LEASE_SIGNER_PKCS8_B64URL:key,PROJECT_LEASE_KEY_ID:'fixture-key',PROJECT_RATE_LIMIT:{limit:async()=>({success:true})},CUSTOMER_ENABLED:'true',CUSTOMER_ORIGIN:origin,CUSTOMER_RATE_LIMIT:{limit:async()=>({success:true})},ACTIVATION_HMAC_HEX:'c'.repeat(64),LEASE_KEY_ID:'legacy-fixture',LEASE_SIGNER_PKCS8_B64URL:key};
  const ctx={access:{aud,getIdentity:async()=>({email})}};
  const call=(path,body,w=admin,override=env,auth=ctx)=>w.fetch(new Request(owner+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json',Origin:owner,'X-NAP-Admin':'1'},body:JSON.stringify(body)}),override,auth);
  const client=(path,body,w=worker,override=env)=>w.fetch(new Request(origin+path,{method:'POST',headers:{'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1'},body:JSON.stringify(body)}),override);
@@ -42,7 +42,7 @@ async function setup(t){
   const spki=await crypto.subtle.exportKey('spki',kp.publicKey),fp=Buffer.from(await crypto.subtle.digest('SHA-256',spki)).toString('hex'),device=uid();
   async function proof(purpose,project,extra={}){
    const q={project,device,nonce:encode64(crypto.getRandomValues(new Uint8Array(32))),timestamp:now(),spki:encode64(spki),...extra};
-   const tail=purpose==='activate'?Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(q.code))).toString('hex'):q.slot??'';
+   const tail=purpose==='activate'?Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(q.code))).toString('hex'):purpose.startsWith('identity-')?q.slot+'\n'+q.identity:q.slot??'';
    q.signature=encode64(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},kp.privateKey,proofBytes(purpose,q,fp,tail)));return q;
   }
   return {device,fp,proof,kp,spki};
@@ -140,4 +140,34 @@ test('online slot check returns live feature mask and revision, never stale leas
  await f.expect(await f.cmd('one',a,'package',{accountLimit:5,featureMask:1}),200);
  const after=await f.expect(await slot('check'),200);assert.equal(after.featureMask,1);assert.equal(after.revision,before.revision+1);
  await f.expect(await slot('release-request'),200);await f.expect(await slot('check'),403);
+});
+
+test('V13.9 actual identity binding: duplicate, mismatch, replay, project isolation, release and revocation',async t=>{
+ const f=await setup(t),a=await f.project('one'),b=await f.project('two'),d=await f.device(),e=await f.device();
+ await f.enroll('one',a,d);await f.enroll('two',b,e);
+ const first=uid(),second=uid(),other=uid(),identity='1234567890123456789';
+ for(const [dev,p,slot] of [[d,'one',first],[d,'one',second],[e,'two',other]])await f.expect(await f.client('/v2/slots/allocate',await dev.proof('slot-allocate',p,{slot})),200);
+ const req=(dev,p,slot,act,ident=identity)=>dev.proof('identity-'+act,p,{slot,identity:ident}).then(q=>f.client('/v2/identity/'+act,q));
+ await f.expect(await req(d,'one',first,'check'),403);
+ const signed=await d.proof('identity-bind','one',{slot:first,identity});
+ await f.expect(await f.client('/v2/identity/bind',signed),201-1);
+ await f.expect(await f.client('/v2/identity/bind',signed),403);
+ await f.expect(await req(d,'one',first,'bind'),200);
+ await f.expect(await req(d,'one',first,'bind','123'),403);
+ await f.expect(await req(d,'one',second,'bind'),403);
+ await f.expect(await req(e,'two',other,'bind'),200);
+ await f.expect(await req(d,'two',first,'check'),403);
+ await f.expect(await req(d,'one',first,'check','123'),403);
+ const ok=await f.expect(await req(d,'one',first,'check'),200);assert.equal(ok.featureMask,31);
+ const tags=f.sql.prepare('SELECT identity_tag FROM commercial_v2_slot_identities').all();assert.equal(tags.length,2);assert.notEqual(tags[0].identity_tag,tags[1].identity_tag);assert.ok(!JSON.stringify(tags).includes(identity));
+ await f.expect(await f.cmd('one',a,'package',{accountLimit:5,featureMask:1}),200);
+ const changed=await f.expect(await req(d,'one',first,'check'),200);assert.equal(changed.featureMask,1);assert.equal(changed.revision,ok.revision+1);
+ await f.expect(await f.client('/v2/slots/release-request',await d.proof('slot-release-request','one',{slot:first})),200);
+ await f.expect(await req(d,'one',first,'check'),403);
+ await f.expect(await f.call('/admin/v2/projects/one/slot-release',{commandId:uid(),customer:a.customer,license:a.license,device:d.device,slot:first,cleanupConfirmed:true}),200);
+ await f.expect(await req(d,'one',second,'bind'),200);
+ await f.expect(await f.cmd('one',a,'revoke'),200);
+ await f.expect(await req(d,'one',second,'check'),403);
+ await f.expect(await req(e,'two',other,'check'),200);
+ assert.deepEqual(f.sql.prepare('PRAGMA foreign_key_check').all(),[]);
 });
