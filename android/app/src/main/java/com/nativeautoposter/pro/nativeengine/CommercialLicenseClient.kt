@@ -128,6 +128,17 @@ internal class CommercialLicenseClient(context:Context,private val origin:String
                 ).all{java.nio.file.Files.notExists(it.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS)}
         }
     }
+    /** Registry-only retirement; never delete a session directory, journal or Keystore alias. */
+    fun releaseLoggedOutSlot(proof:CommercialLogoutProof):Boolean=synchronized(lock){
+        val binding=store.load().binding?:return@synchronized false
+        val scope=proof.scope
+        if(registryBinding!=binding||scope.customer!=binding.customer||scope.license!=binding.license)return@synchronized false
+        val r=registry?:return@synchronized false
+        r.releaseLoggedOut(proof,SystemClock.elapsedRealtime()){
+            NativeVault(app,scope).boundId()==proof.accountId&&
+                OwnerPostRules.canStart(OwnerPostJournal(app,scope.slot).last(proof.accountId))
+        }
+    }
     /** Fresh online proof and signed lease per call. No cached token or wall-clock trust.
      * Failure invalidates this adapter's current authorization; no automatic retry.
      * Registry persistence applies strictly increasing lease revision before use. */

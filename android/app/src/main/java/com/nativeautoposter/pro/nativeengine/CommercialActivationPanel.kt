@@ -186,6 +186,16 @@ internal object CustomerLicenseOwner {
             statusRead(c);notice=if(ok)"UNUSED_RELEASED" else "RELEASE_DENIED"
         }
     }
+    fun releaseLoggedOutSlot(scope:AccountScope){
+        if(busy||!foreground||status?.lease==null||!nativeCommercialIdle())return
+        val proof=nativeCommercialLogoutProof(scope)?:return
+        if(slots.none{it.scope==scope&&it.phase==SlotPhase.VERIFIED&&it.providerId==proof.accountId})return
+        runAction(false){c->
+            val ok=withContext(Dispatchers.IO){c.releaseLoggedOutSlot(proof)}
+            if(ok)nativeCommercialForgetLogoutProof(scope)
+            statusRead(c);notice=if(ok)"LOGGED_OUT_RELEASED" else "LOGGED_OUT_DENIED"
+        }
+    }
     private fun cooldown():Long {
         val last=lastAttempt?:return 0L
         return (CommercialRenewalRules.RETRY_MS-(SystemClock.elapsedRealtime()-last)).coerceAtLeast(0L)
@@ -318,7 +328,7 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
                         Button(enabled=!working&&lease.allocated<lease.limit,onClick={CustomerLicenseOwner.reserveSlot()},modifier=Modifier.fillMaxWidth()){
                             Text(tr("অ্যাকাউন্ট স্লট যোগ করুন","Add account slot"))
                         }
-                        Text(tr("লগআউট করলে বরাদ্দ স্লট মুক্ত হয় না। শুধু কখনো সংযুক্ত না হওয়া খালি স্লট সরানো যাবে।","Logging out does not free a slot. Only a never-connected unused reservation can be released."),style=MaterialTheme.typography.bodySmall)
+                        Text(tr("খালি স্লট সরানো যায়। ব্যবহৃত স্লটের জন্য প্রথমে Telegram লগআউট সম্পন্ন করে আলাদাভাবে স্লট মুক্ত করুন।","Unused slots can be released. For a used slot, complete Telegram logout, then separately release the slot."),style=MaterialTheme.typography.bodySmall)
 
                     }else Text(tr("মেয়াদ শেষ, নেটওয়ার্ক সমস্যা বা অনুমতি বাতিল হলে নতুন কাজ বন্ধ থাকবে।","Expired, unavailable or revoked authorization blocks new work."))
                 }
@@ -342,6 +352,8 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
         "STORAGE"->Text(tr("স্টোরেজ পড়া যায়নি; অ্যাপের ডেটা মুছবেন না।","Storage could not be read; do not clear app data."),color=MaterialTheme.colorScheme.error)
         "COOLDOWN"->Text(tr("আগের অনুরোধের পর অন্তত ৫ মিনিট অপেক্ষা করে পুনরায় চেষ্টা করুন।","Wait at least five minutes after the previous request before retrying."),color=MaterialTheme.colorScheme.error)
         "RESERVED"->Text(tr("খালি স্লট বরাদ্দ হয়েছে।","Empty slot allocated."))
+        "LOGGED_OUT_RELEASED"->Text(tr("লগআউট করা স্লট মুক্ত হয়েছে। পুরোনো স্থানীয় ফাইল রাখা হয়েছে।","Logged-out slot released. Existing local files were retained."))
+        "LOGGED_OUT_DENIED"->Text(tr("স্লট মুক্ত করা যায়নি। পরিচয় ও অনিশ্চিত পোস্টের রেকর্ড যাচাই করুন।","Slot could not be released. Check identity and unresolved post records."),color=MaterialTheme.colorScheme.error)
         "UNUSED_RELEASED"->Text(tr("অব্যবহৃত স্লট মুক্ত হয়েছে।","Unused slot released."))
         "RELEASE_DENIED"->Text(tr("স্লটটি অব্যবহৃত বলে নিশ্চিত করা যায়নি। কোনো ডেটা মোছা হয়নি।","Could not prove the slot was unused. No data was deleted."),color=MaterialTheme.colorScheme.error)
         "SLOT_DENIED"->Text(tr("স্লট সীমা বা লাইসেন্স অনুমতি নেই।","Slot limit or license authorization denied."),color=MaterialTheme.colorScheme.error)

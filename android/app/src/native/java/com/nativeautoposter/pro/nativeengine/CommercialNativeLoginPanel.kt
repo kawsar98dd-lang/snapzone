@@ -27,11 +27,12 @@ import org.drinkless.tdlib.TdApi
  * Single owned-channel text path is separately release-locked. */
 private class CommercialNativeSession(
     private val context:Context,val scope:AccountScope,private val config:SavedApiConfig,
-    private val publish:(AuthSnapshot)->Unit,private val released:()->Unit
+    private val publish:(AuthSnapshot)->Unit,private val released:(CommercialLogoutProof?)->Unit
 ){
     private val main=Handler(Looper.getMainLooper())
     private val jobs=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     private val gate=AuthGate()
+    private val logoutTracker=CommercialLogoutTracker(scope)
     private val vault=NativeVault(context,scope)
     private var client:Client?=null
     private var stopping=false
@@ -561,7 +562,7 @@ private class CommercialNativeSession(
         if(!closed||ioInFlight!=0||releasedOnce)return
         releasedOnce=true
         CustomerLicenseOwner.disconnected(scope)
-        released()
+        released(logoutTracker.proof())
         jobs.cancel()
     }
     private fun trackIo(block:suspend ()->Unit){
@@ -600,6 +601,8 @@ private class CommercialNativeSession(
             return
         }
         if(value !is TdApi.UpdateAuthorizationState)return
+        if(value.authorizationState is TdApi.AuthorizationStateLoggingOut)logoutTracker.providerLoggingOut()
+        if(value.authorizationState is TdApi.AuthorizationStateClosed)logoutTracker.providerClosed()
         val stage=when(value.authorizationState){
             is TdApi.AuthorizationStateWaitTdlibParameters->AuthStage.PARAMETERS
             is TdApi.AuthorizationStateWaitPhoneNumber->AuthStage.PHONE
@@ -666,6 +669,7 @@ private class CommercialNativeSession(
     fun logout(confirmed:Boolean):Boolean {
         val account=gate.state.accountId?:return false
         if(!confirmed||operationBusy||!ready(account))return false
+        logoutTracker.request(account)
         request(AuthAction.LOGOUT,TdApi.LogOut())
         return true
     }
@@ -704,7 +708,7 @@ private class CommercialNativeSession(
                 gate.complete(ticket,error=error);emit()
                 if(action==AuthAction.LOGOUT){
                     // Acknowledgement is not closure. Retain the owner until the actual Closed update.
-                    if(error==null)providerClosing() else close()
+                    if(error==null)providerClosing() else {logoutTracker.invalidate();close()}
                 }else if(action==AuthAction.IDENTITY||action==AuthAction.PARAMETERS&&error!=null||error=="RATE_LIMIT")close()
             }}
         }catch(_:Exception){main.removeCallbacks(timeout);gate.complete(ticket,error="NATIVE_ERROR");emit();close()}
@@ -731,6 +735,8 @@ private class CommercialNativeSession(
     }
     fun close(){
         if(closed||stopping)return
+        // Ordinary close, timeout and transport failure cannot certify logout.
+        logoutTracker.invalidate()
         stopAdmission()
         gate.update(AuthStage.BLOCKED);emit()
         val active=client?:return
@@ -743,16 +749,22 @@ private class CommercialNativeSession(
 private object CommercialNativeOwner{
     var state by mutableStateOf(AuthSnapshot());private set
     var session by mutableStateOf<CommercialNativeSession?>(null);private set
+    var logoutProof by mutableStateOf<CommercialLogoutProof?>(null);private set
+    fun forgetProof(scope:AccountScope){if(logoutProof?.scope==scope)logoutProof=null}
     fun start(context:Context,scope:AccountScope){
         if(session!=null||!CustomerLicenseOwner.allows(scope))return
         val config=CommercialCandidateConfig.appConfig(context)?:return
-        val next=CommercialNativeSession(context.applicationContext,scope,config,{state=it},{session=null})
+        logoutProof=null
+        val next=CommercialNativeSession(context.applicationContext,scope,config,{state=it},{proof->logoutProof=proof;session=null})
         session=next
         next.start()
     }
     fun close(){session?.close()}
 }
 internal fun nativeCommercialIdle():Boolean=CommercialNativeOwner.session==null
+internal fun nativeCommercialLogoutProof(scope:AccountScope):CommercialLogoutProof?=
+    CommercialNativeOwner.logoutProof?.takeIf{it.scope==scope&&nativeCommercialIdle()}
+internal fun nativeCommercialForgetLogoutProof(scope:AccountScope)=CommercialNativeOwner.forgetProof(scope)
 internal fun nativeCommercialStop(){CommercialNativeOwner.close()}
 internal fun nativeCommercialPauseForCode():Boolean=CommercialNativeOwner.session?.pauseForCode()==true
 internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.session?.resumePaused()==true
@@ -833,6 +845,20 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         }
         Button(enabled=enabled&&index>=0,onClick={selectedScope?.let{CommercialNativeOwner.start(context,it)}},modifier=Modifier.fillMaxWidth()){
             Text(tr("Telegram সংযোগ করুন","Connect Telegram"))
+        }
+        val used=slots.getOrNull(index)?.takeIf{it.phase==SlotPhase.VERIFIED}
+        val logoutProof=used?.let{nativeCommercialLogoutProof(it.scope)}
+        var retireReview by remember(logoutProof,enabled){mutableStateOf(false)}
+        if(logoutProof!=null){
+            OutlinedButton(enabled=enabled&&pickerScope==null,onClick={retireReview=true},modifier=Modifier.fillMaxWidth()){
+                Text(tr("লগআউট করা স্লট মুক্ত করুন","Release logged-out slot"))
+            }
+            if(retireReview&&enabled)AlertDialog(
+                onDismissRequest={retireReview=false},
+                title={Text(tr("ব্যবহৃত স্লট মুক্ত করবেন?","Release used slot?"))},
+                text={Text(tr("পুরোনো স্থানীয় রেকর্ড রাখা হবে, তবে নতুন স্লটে দেখা যাবে না। Telegram-এ আগে জমা দেওয়া শিডিউল বাতিল হবে না। অনিশ্চিত পোস্ট থাকলে স্লট মুক্ত হবে না।","Old local records are retained but will not appear in a new slot. Previously submitted Telegram schedules are not cancelled. An unresolved send blocks release."))},
+                confirmButton={TextButton(onClick={retireReview=false;clearPicked();pickerScope=null;CustomerLicenseOwner.releaseLoggedOutSlot(logoutProof.scope)}){Text(tr("মুক্ত করুন","Release"))}},
+                dismissButton={TextButton(onClick={retireReview=false}){Text(tr("বাতিল","Cancel"))}})
         }
         val unused=slots.getOrNull(index)?.takeIf{it.phase==SlotPhase.RESERVED&&it.providerId==null}
         var releaseReview by remember(unused,enabled){mutableStateOf(false)}
@@ -938,7 +964,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     if(logoutReview&&state.stage==AuthStage.READY&&enabled&&!session.operationBusy)AlertDialog(
         onDismissRequest={logoutReview=false},
         title={Text(tr("এই অ্যাকাউন্ট থেকে লগআউট?","Log out of this account?"))},
-        text={Text(tr("Telegram session বন্ধ হবে। স্লট ও পূর্বের পরিচয় সংরক্ষিত থাকবে। পুনরায় লগইন করলে একই অ্যাকাউন্ট ব্যবহার করুন।","The Telegram session will be logged out. The slot and its bound identity are retained. Sign in to the same account again."))},
+        text={Text(tr("Telegram লগআউট হবে। স্লট নিজে থেকে মুক্ত হবে না। স্লট মুক্ত করার আগে অনিশ্চিত পোস্ট যাচাই করুন।","Telegram will log out. The slot is not automatically released. Review any unconfirmed post before releasing it."))},
         confirmButton={TextButton(onClick={logoutReview=false;if(session.logout(true))clearPicked()}){Text(tr("লগআউট","Log out"))}},
         dismissButton={TextButton(onClick={logoutReview=false}){Text(tr("বাতিল","Cancel"))}})
     OutlinedButton(enabled=!state.busy&&!session.operationBusy,onClick={input="";CommercialNativeOwner.close()},modifier=Modifier.fillMaxWidth()){

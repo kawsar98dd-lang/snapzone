@@ -166,6 +166,11 @@ internal class LicensedRegistry(private val registry: AccountRegistry, private v
         val now=active.trustedNow(elapsed)?:return false
         return active.enabled&&registry.releaseUnused(scope,now,neverInitialized)
     }
+    @Synchronized fun releaseLoggedOut(proof:CommercialLogoutProof,elapsed:Long,storageVerified:()->Boolean):Boolean {
+        val active=lease?:return false
+        val now=active.trustedNow(elapsed)?:return false
+        return active.enabled&&registry.releaseLoggedOut(proof,now,storageVerified)
+    }
     @Synchronized fun verifyIdentity(scope: AccountScope, id: Long, elapsed: Long): Boolean {
         val active = lease ?: return false
         val now = active.trustedNow(elapsed) ?: return false

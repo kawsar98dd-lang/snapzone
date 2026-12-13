@@ -81,6 +81,16 @@ internal class AccountRegistry(private val customer: UUID, private val license: 
         commit(saved.copy(slots=saved.slots.filterNot{it.scope==scope}))
         return true
     }
+    /** Only after an explicit logout and provider Closed receipt, with no unresolved post.
+     * Keep every old file and key in its original namespace; a new reservation has a new UUID. */
+    @Synchronized fun releaseLoggedOut(proof:CommercialLogoutProof,now:Long,storageVerified:()->Boolean):Boolean {
+        val scope=proof.scope
+        if(!canStart(scope,now)||scope.slot in currentIdentities)return false
+        val slot=saved.slots.firstOrNull{it.scope==scope}?:return false
+        if(slot.phase!=SlotPhase.VERIFIED||slot.providerId!=proof.accountId||!storageVerified())return false
+        commit(saved.copy(slots=saved.slots.filterNot{it.scope==scope}))
+        return true
+    }
     private fun owns(scope: AccountScope): Boolean = scope.customer == customer && scope.license == license
     @Synchronized fun snapshot(): List<AccountSlot> = saved.slots.toList()
     /** Admission check before native session startup; no identity receipt needed yet.

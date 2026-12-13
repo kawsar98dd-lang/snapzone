@@ -142,6 +142,26 @@ class AccountRegistryTest {
         assertTrue(r.canOperate(b,1))
         assertNull(r.reserve(1))
     }
+    @Test fun loggedOutRetirementRequiresExactIdentityAndDisconnectedSlot() {
+        val r=registry()
+        val a=r.reserve(1)!!.scope
+        val b=r.reserve(1)!!.scope
+        assertTrue(r.verifyIdentity(a,42,1))
+        assertTrue(r.verifyIdentity(b,43,1))
+        val proof=CommercialLogoutProof(a,42)
+        assertFalse(r.releaseLoggedOut(proof,1){error("Active identity")})
+        r.disconnect(a)
+        val before=r.snapshot()
+        assertFalse(r.releaseLoggedOut(proof.copy(accountId=43),1){error("Wrong identity")})
+        assertFalse(r.releaseLoggedOut(proof,100){error("Expired lease")})
+        assertFalse(r.releaseLoggedOut(proof,1){false})
+        assertEquals(before,r.snapshot())
+        assertTrue(r.releaseLoggedOut(proof,1){true})
+        assertFalse(r.canStart(a,1))
+        assertFalse(r.releaseLoggedOut(proof,1){true})
+        assertTrue(r.canOperate(b,1))
+        assertNotEquals(a,r.reserve(1)!!.scope)
+    }
     @Test fun explicitFeatureMaskFailClosed() {
         assertTrue(FeaturePolicy.allows(1,PostingFeature.TEXT))
         assertFalse(FeaturePolicy.allows(1,PostingFeature.MEDIA))
