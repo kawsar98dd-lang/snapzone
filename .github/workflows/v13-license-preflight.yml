@@ -2,7 +2,7 @@ name: V13 License Consolidated Preflight
 on:
   push:
     branches: ['development/v13-central-license-foundation']
-    paths: ['.github/workflows/v13-license-preflight.yml']
+    paths: ['.github/workflows/v13-license-preflight.yml', 'license-api/commercial/v13-staged/v13-integration.test.mjs']
   workflow_dispatch:
 permissions:
   contents: read

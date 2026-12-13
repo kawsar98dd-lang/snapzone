@@ -10,8 +10,13 @@ test('owner public trust fingerprint matches P-256; isolated candidate enrollmen
  assert.equal(metadata.candidateActivationEnabled,true);
  assert.ok(kt.includes('private const val COMMERCIAL_ACTIVATION_ENABLED=true'));
  for(const flag of ['OWNED_TEXT_ENABLED','OWNED_MEDIA_ENABLED','OWNED_FORWARD_ENABLED','OWNED_SCHEDULE_CONTROL_ENABLED','GROUP_SINGLE_TEXT_ENABLED'])assert.ok(kt.includes('private const val '+flag+'=false'));
- assert.ok(kt.includes('if(!isCandidate(context)||!BuildConfig.CUSTOMER_PRIVATE_LOGIN)return null'));
+ assert.ok(kt.includes('if(ProjectCandidateMode.selected(context)||!isCandidate(context)||!BuildConfig.CUSTOMER_PRIVATE_LOGIN)return null'));
  assert.ok(kt.includes('val id=BuildConfig.CUSTOMER_TELEGRAM_API_ID'));
+ assert.ok(kt.includes('if(ProjectCandidateMode.selected(modeContext)){ProjectActivationPanel(bn);return}'));
+ const v2=readFileSync(new URL('../../../android/app/src/main/java/com/nativeautoposter/pro/nativeengine/ProjectActivationPanel.kt',import.meta.url),'utf8');
+ assert.ok(v2.includes('PROJECT_SWITCH_BLOCKED'));
+ assert.ok(v2.includes('LEGACY_MIGRATION_REQUIRED'));
+ assert.ok(!v2.includes('CommercialNativeLoginPanel('));
  assert.ok(kt.includes('val hash=BuildConfig.CUSTOMER_TELEGRAM_API_HASH'));
  assert.ok(kt.includes('if(id<=0||!hash.matches(Regex("[0-9a-fA-F]{32}")))return null'));
  assert.ok(kt.includes('context.packageName=="com.nativeautoposter.pro.customer"'));
@@ -39,7 +44,7 @@ test('owner public trust fingerprint matches P-256; isolated candidate enrollmen
  assert.ok(customer.includes('buildConfigField("boolean", "CUSTOMER_PRIVATE_GROUP_SINGLE_TEXT", privateGroupAcceptance.toString())'));
  assert.ok(customer.includes('buildConfigField("boolean", "CUSTOMER_PRIVATE_GROUP_SINGLE_MEDIA", privateGroupMediaAcceptance.toString())'));
  assert.ok(gradle.includes('check(!privateGroupMediaAcceptance || privateGroupAcceptance)'));
- assert.ok(defaults.includes('versionCode = if(privateOwnedContentAcceptance) 38 else if(privateGroupAcceptance) 36 else 34; versionName = if(privateOwnedContentAcceptance) "12.0.3" else if(privateGroupAcceptance) "12.0.1" else "11.2.3"'));
+ assert.ok(defaults.includes('versionCode = if(projectLicenseConfigured) 39 else if(privateOwnedContentAcceptance) 38 else if(privateGroupAcceptance) 36 else 34; versionName = if(privateOwnedContentAcceptance) "12.0.3" else if(privateGroupAcceptance) "12.0.1" else "11.2.3"'));
  assert.ok(gradle.includes('check(!privateOwnedContentAcceptance || privateGroupAcceptance)'));
  assert.ok(customer.includes('buildConfigField("boolean", "CUSTOMER_PRIVATE_OWNED_CONTENT", privateOwnedContentAcceptance.toString())'));
  for(const kind of ['Forward','ScheduleControl'])assert.ok(kt.includes('fun owned'+kind+'Enabled(context:Context)=(OWNED_'+(kind==='Forward'?'FORWARD':'SCHEDULE_CONTROL')+'_ENABLED||BuildConfig.CUSTOMER_PRIVATE_OWNED_CONTENT)&&appConfig(context)!=null'));
@@ -74,7 +79,7 @@ test('owner public trust fingerprint matches P-256; isolated candidate enrollmen
    const yaml=readFileSync(new URL('../../../.github/workflows/'+workflow,import.meta.url),'utf8');
    for(const env of ['TGPOSTONE_PRIVATE_LOGIN_ACCEPTANCE','TGPOSTONE_TELEGRAM_API_ID','TGPOSTONE_TELEGRAM_API_HASH','TGPOSTONE_PRIVATE_OWNED_TEXT_ACCEPTANCE','TGPOSTONE_PRIVATE_OWNED_TEXT_CHAT_ID','TGPOSTONE_PRIVATE_OWNED_ONCE_ACCEPTANCE','TGPOSTONE_PRIVATE_BUILD_APPROVED','TGPOSTONE_PRIVATE_GROUP_SINGLE_TEXT','TGPOSTONE_PRIVATE_GROUP_SINGLE_MEDIA','TGPOSTONE_PRIVATE_OWNED_CONTENT'])assert.ok(!yaml.includes(env),workflow+' must not provision '+env);
  }
- assert.ok(kt.includes('if(!COMMERCIAL_ACTIVATION_ENABLED||!isCandidate(context)'));
+ assert.ok(kt.includes('if(ProjectCandidateMode.selected(context)||!COMMERCIAL_ACTIVATION_ENABLED||!isCandidate(context)'));
 });
 test('runtime plan keeps disabled origins, permanent D1, required secrets and bounded rate limit',async()=>{
  const p=await prepareRuntimeCandidate({databaseId:'12345678-1234-1234-1234-123456789abc',audience:'a'.repeat(64),ownerEmail:'owner@nap-fixture.org'});
