@@ -1,0 +1,19 @@
+name: V14 Backup Tool Self-test
+on:
+  push:
+    branches: ['development/v13-central-license-foundation']
+    paths: ['.github/workflows/v14-backup-selftest.yml']
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node license-api/commercial/v13-staged/secure-backup.mjs --self-test
