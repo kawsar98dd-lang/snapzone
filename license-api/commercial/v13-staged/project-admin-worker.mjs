@@ -41,7 +41,7 @@ export function createProjectAdmin(deps){
     const {after,limit}=page(u,uuid);
     return reply(200,paged(await dbRows(db.prepare("SELECT c.customer_id,c.label,l.license_id,l.account_limit,l.expires_at,l.status AS license_status,c.status AS customer_status FROM commercial_customers c JOIN commercial_licenses l ON l.customer_id=c.customer_id WHERE NOT EXISTS(SELECT 1 FROM commercial_project_customers m WHERE m.customer_id=c.customer_id) AND c.customer_id>? ORDER BY c.customer_id LIMIT ?"),after??'',limit+1),limit,'customer_id'));
    }
-   const match=path.match(/^\/admin\/v2\/projects\/([a-z0-9_-]{1,64})(?:\/(customers|status|commands|receipts|tracking|audit|devices|status-receipts|activation-grants|activation-revoke|slot-release|slots|slot-release-receipts))?$/);
+   const match=path.match(/^\/admin\/v2\/projects\/([a-z0-9_-]{1,64})(?:\/(customers|status|commands|receipts|tracking|audit|devices|status-receipts|activation-grants|activation-revoke|slot-release|slots|slot-release-receipts|receipt))?$/);
    if(!match)return reject(404,'NOT_FOUND');
    const [,projectId,section]=match;
    const pr=await first(db.prepare('SELECT project_id,label,gmail_label,github_repo,operational_origin,hosting_label,status,created_at FROM commercial_projects WHERE project_id=?'),projectId);
@@ -63,8 +63,21 @@ export function createProjectAdmin(deps){
    }
    if(method==='POST'&&!u.search&&section==='activation-revoke')return reply(200,await revokeGrant(db,projectId,await body(request)));
    if(method==='POST'&&!u.search&&section==='slot-release')return reply(200,await confirmSlotRelease(db,projectId,await body(request)));
-   if(method==='GET'&&!u.search&&section==='slots'){
-    const result=await dbRows(db.prepare("SELECT s.customer_id,s.license_id,s.device_id,s.slot_id,CASE WHEN u.slot_id IS NOT NULL THEN 'available' WHEN EXISTS(SELECT 1 FROM commercial_v2_slot_commands c WHERE c.project_id=s.project_id AND c.customer_id=s.customer_id AND c.license_id=s.license_id AND c.slot_id=s.slot_id AND c.action='release-request') THEN 'release-pending' ELSE 'blocked' END AS state FROM commercial_project_slots s LEFT JOIN commercial_v2_usable_slots u ON u.project_id=s.project_id AND u.customer_id=s.customer_id AND u.license_id=s.license_id AND u.device_id=s.device_id AND u.slot_id=s.slot_id WHERE s.project_id=? ORDER BY s.customer_id,s.slot_id LIMIT 101"),projectId);
+   if(method==='GET'&&section==='receipt'){
+    const keys=[...u.searchParams.keys()],kind=u.searchParams.get('kind'),commandId=u.searchParams.get('id');
+    if(keys.length!==2||new Set(keys).size!==2||!keys.includes('kind')||!keys.includes('id')||!isId(commandId))fail();
+    const queries={
+     customer:"SELECT a.command_id,a.customer_id,a.license_id,a.action,a.expected_revision,a.created_at FROM commercial_admin_commands a JOIN commercial_project_customers m ON m.customer_id=a.customer_id AND m.license_id=a.license_id WHERE m.project_id=? AND a.command_id=?",
+     status:"SELECT command_id,project_id,expected_status,new_status,created_at FROM commercial_project_status_commands WHERE project_id=? AND command_id=?",
+     release:"SELECT command_id,customer_id,license_id,device_id,slot_id,created_at FROM commercial_v2_slot_releases WHERE project_id=? AND command_id=?"
+    };
+    if(!Object.hasOwn(queries,kind))fail();const result=await first(db.prepare(queries[kind]),projectId,commandId);
+    return result?reply(200,{project:projectId,receipt:result}):reject(404,'RECEIPT_NOT_FOUND');
+   }
+   if(method==='GET'&&section==='slots'){
+    const keys=[...u.searchParams.keys()],customer=u.searchParams.get('customer');
+    if(keys.length>1||keys.length===1&&(keys[0]!=='customer'||!isId(customer)))fail();
+    const result=await dbRows(db.prepare("SELECT s.customer_id,s.license_id,s.device_id,s.slot_id,CASE WHEN u.slot_id IS NOT NULL THEN 'available' WHEN EXISTS(SELECT 1 FROM commercial_v2_slot_commands c WHERE c.project_id=s.project_id AND c.customer_id=s.customer_id AND c.license_id=s.license_id AND c.slot_id=s.slot_id AND c.action='release-request') THEN 'release-pending' ELSE 'blocked' END AS state FROM commercial_project_slots s LEFT JOIN commercial_v2_usable_slots u ON u.project_id=s.project_id AND u.customer_id=s.customer_id AND u.license_id=s.license_id AND u.device_id=s.device_id AND u.slot_id=s.slot_id WHERE s.project_id=? AND (? IS NULL OR s.customer_id=?) ORDER BY s.customer_id,s.slot_id LIMIT 101"),projectId,customer,customer);
     return reply(200,{items:result.slice(0,100),partial:result.length>100});
    }
    if(method==='GET'&&section==='slot-release-receipts'){
