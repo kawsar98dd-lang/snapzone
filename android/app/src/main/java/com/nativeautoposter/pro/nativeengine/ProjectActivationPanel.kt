@@ -24,6 +24,7 @@ internal object ProjectCandidateMode {
         check(BuildConfig.PROJECT_LICENSE_V2&&CommercialCandidateConfig.isCandidate(c))
         val project=BuildConfig.TGP_PROJECT_ID
         check(ProjectLicenseProtocol.validProject(project))
+        val client=ProjectLicenseClient(c,project,BuildConfig.TGP_LICENSE_ORIGIN,mapOf(BuildConfig.TGP_LICENSE_KID to ProjectLicenseProtocol.decode(BuildConfig.TGP_LICENSE_SPKI,256)))
         val pin=AtomicFile(marker(c))
         if(marker(c).exists()||File(c.noBackupFilesDir,"tgp2-project-pin.bak").exists()){
             val old=pin.openRead().use{input->val out=java.io.ByteArrayOutputStream();while(out.size()<65){val b=input.read();if(b<0)break;out.write(b)};out.toByteArray()}
@@ -33,7 +34,7 @@ internal object ProjectCandidateMode {
             val stream=pin.startWrite()
             try{stream.write(project.toByteArray(Charsets.US_ASCII));stream.fd.sync();pin.finishWrite(stream)}catch(e:Exception){pin.failWrite(stream);throw e}
         }
-        return ProjectLicenseClient(c,project,BuildConfig.TGP_LICENSE_ORIGIN,mapOf(BuildConfig.TGP_LICENSE_KID to ProjectLicenseProtocol.decode(BuildConfig.TGP_LICENSE_SPKI,256)))
+        return client
     }
 }
 @Composable internal fun ProjectActivationPanel(bn:Boolean){

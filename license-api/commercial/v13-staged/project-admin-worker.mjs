@@ -49,7 +49,7 @@ export function createProjectAdmin(deps){
    if(method==='GET'&&!section&&!u.search)return reply(200,pr);
    if(section==='customers'){
     if(method==='GET'){const {after,limit}=page(u,uuid);return reply(200,await listProjectCustomers(db,projectId,after,limit));}
-    if(method==='POST'&&!u.search){const input=await body(request);if(!exact(input,['commandId','label','accountLimit','featureMask','expiresAt']))fail();return reply(201,await createProjectCustomer(db,{...input,projectId}));}
+    if(method==='POST'&&!u.search){if(env.PROJECT_LEGACY_ISOLATION!=='true')return reject(409,'LEGACY_ISOLATION_REQUIRED');const input=await body(request);if(!exact(input,['commandId','label','accountLimit','featureMask','expiresAt']))fail();return reply(201,await createProjectCustomer(db,{...input,projectId}));}
    }
    if(method==='POST'&&!u.search&&section==='status'){
     const input=await body(request);if(!exact(input,['commandId','expectedStatus','newStatus'])||!isId(input.commandId)||!['active','disabled'].includes(input.expectedStatus)||!['active','disabled'].includes(input.newStatus)||input.expectedStatus===input.newStatus)fail();
