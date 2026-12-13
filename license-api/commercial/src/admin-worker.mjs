@@ -91,6 +91,10 @@ export default {
       (request.headers.has("Sec-Fetch-Site")&&request.headers.get("Sec-Fetch-Site")!=="same-origin")))
       return error(403,"ACCESS_DENIED");
     try {
+      // Opt-in only after reviewed project schema migration. In co-deployment this
+      // flag must be present on the legacy owner entry as well as the V2 entries.
+      const isolated=env.PROJECT_LEGACY_ISOLATION==="true";
+      const legacyOnly=async customer=>!isolated||!(await db.prepare("SELECT customer_id FROM commercial_project_customers WHERE customer_id=?").bind(customer).first());
       if(method==="GET"&&!url.search&&["/","/admin","/admin/assets/app.css","/admin/assets/app.js"].includes(path)){
         const type=path.endsWith(".css")?"text/css":path.endsWith(".js")?"text/javascript":"text/html";
         const content=type==="text/css"?dashboardCss:type==="text/javascript"?dashboardJs:dashboardHtml;
@@ -99,7 +103,7 @@ export default {
       }
       if(method==="GET"&&path==="/admin/v1/summary"&&!url.search){
         const now=Math.floor(Date.now()/1000);
-        const row=await db.prepare("SELECT count(*) AS total, coalesce(sum(CASE WHEN c.status='active' AND l.status='active' AND l.expires_at>?1 THEN 1 ELSE 0 END),0) AS active, coalesce(sum(CASE WHEN c.status='active' AND l.status='active' AND l.expires_at<=?1 THEN 1 ELSE 0 END),0) AS expired, coalesce(sum(CASE WHEN c.status<>'active' OR l.status<>'active' THEN 1 ELSE 0 END),0) AS inactive FROM commercial_customers c JOIN commercial_licenses l ON c.customer_id=l.customer_id").bind(now).first();
+        const row=await db.prepare("SELECT count(*) AS total, coalesce(sum(CASE WHEN c.status='active' AND l.status='active' AND l.expires_at>?1 THEN 1 ELSE 0 END),0) AS active, coalesce(sum(CASE WHEN c.status='active' AND l.status='active' AND l.expires_at<=?1 THEN 1 ELSE 0 END),0) AS expired, coalesce(sum(CASE WHEN c.status<>'active' OR l.status<>'active' THEN 1 ELSE 0 END),0) AS inactive FROM commercial_customers c JOIN commercial_licenses l ON c.customer_id=l.customer_id"+(isolated?" WHERE NOT EXISTS(SELECT 1 FROM commercial_project_customers m WHERE m.customer_id=c.customer_id)":"")).bind(now).first();
         if(!row||![row.total,row.active,row.expired,row.inactive].every(n=>Number.isSafeInteger(n)&&n>=0)||row.total!==row.active+row.expired+row.inactive)throw Error("STORAGE");
         return reply(200,{...row,asOf:now});
       }
@@ -107,20 +111,27 @@ export default {
       const receiptMatch=path.match(/^\/admin\/v1\/commands\/([a-f0-9-]{36})$/);
       if(method==="GET"&&!url.search&&receiptMatch&&UUID.test(receiptMatch[1])){
         const row=await db.prepare("SELECT command_id,customer_id,license_id,action,expected_revision,created_at FROM commercial_admin_commands WHERE command_id=?").bind(receiptMatch[1]).first();
-        if(!row)return error(404,"RECEIPT_NOT_FOUND");
+        if(!row||!await legacyOnly(row.customer_id))return error(404,"RECEIPT_NOT_FOUND");
         return reply(200,{commandId:row.command_id,customer:row.customer_id,license:row.license_id,
           action:row.action,revision:row.expected_revision===null?1:row.expected_revision+1,createdAt:row.created_at});
       }
-      if(method==="GET"&&path==="/admin/v1/customers")return reply(200,await listCustomers(db,listQuery(url)));
+      if(method==="GET"&&path==="/admin/v1/customers"){
+        const q=listQuery(url);
+        if(!isolated)return reply(200,await listCustomers(db,q));
+        const r=await db.prepare("SELECT c.customer_id,c.label,c.status AS customer_status,l.license_id,l.status AS license_status,l.account_limit,l.feature_mask,l.revision,l.expires_at,EXISTS(SELECT 1 FROM commercial_devices d WHERE d.customer_id=c.customer_id AND d.license_id=l.license_id AND d.revoked_at IS NULL) AS has_device FROM commercial_customers c JOIN commercial_licenses l ON l.customer_id=c.customer_id WHERE c.customer_id>? AND NOT EXISTS(SELECT 1 FROM commercial_project_customers m WHERE m.customer_id=c.customer_id) ORDER BY c.customer_id LIMIT ?").bind(q.after??"",q.limit+1).all();
+        if(!Array.isArray(r?.results))throw Error("STORAGE");
+        const rows=r.results.slice(0,q.limit);return reply(200,{rows,next:r.results.length>q.limit?rows.at(-1).customer_id:null});
+      }
       const deviceMatch=path.match(/^\/admin\/v1\/customers\/([a-f0-9-]{36})\/licenses\/([a-f0-9-]{36})\/devices$/);
       if(method==="GET"&&!url.search&&deviceMatch&&UUID.test(deviceMatch[1])&&UUID.test(deviceMatch[2]))
-        return reply(200,await deviceList(db,deviceMatch[1],deviceMatch[2]));
+        return await legacyOnly(deviceMatch[1])?reply(200,await deviceList(db,deviceMatch[1],deviceMatch[2])):error(404,"NOT_FOUND");
       const auditMatch=path.match(/^\/admin\/v1\/customers\/([a-f0-9-]{36})\/audit$/);
-      if(method==="GET"&&!url.search&&auditMatch&&UUID.test(auditMatch[1]))return reply(200,await auditList(db,auditMatch[1]));
+      if(method==="GET"&&!url.search&&auditMatch&&UUID.test(auditMatch[1]))return await legacyOnly(auditMatch[1])?reply(200,await auditList(db,auditMatch[1])):error(404,"NOT_FOUND");
       if(method==="POST"&&!url.search&&["/admin/v1/customers","/admin/v1/commands","/admin/v1/activation-grants"].includes(path)){
         let input;
         try{input=await jsonBody(request);}catch{return error(400,"INVALID_BODY");}
         if(path==="/admin/v1/customers")return reply(201,await createCustomer(db,input));
+        if(isolated&&(typeof input?.customer!=="string"||!UUID.test(input.customer)||!await legacyOnly(input.customer)))return error(404,"NOT_FOUND");
         if(path==="/admin/v1/commands")return reply(200,await changeCustomer(db,input));
         if(!exact(input,["customer","license"])||![input.customer,input.license].every(x=>typeof x==="string"&&UUID.test(x)))
           return error(400,"INVALID_BODY");

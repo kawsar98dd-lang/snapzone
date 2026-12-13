@@ -1,7 +1,8 @@
-name: TGPostOne - approved commercial runtime activation
+name: V14.3 - approved central license coexistence deployment
 on:
   push:
     branches: ['deployment/v11-tgpostone-runtime-versions']
+    paths: ['maintenance/v14-runtime-request.txt']
 permissions:
   contents: read
 concurrency:
@@ -9,9 +10,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/deployment/v11-tgpostone-runtime-versions'
+    if: github.repository == 'kawsar98dd-lang/snapzone' && github.ref == 'refs/heads/deployment/v11-tgpostone-runtime-versions' && github.actor == 'kawsar98dd-lang'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     environment: commercial-workers
     steps:
       - uses: actions/checkout@v4
@@ -20,20 +21,32 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Commercial and cryptographic proof regression
-        run: node --test license-api/commercial/test/*.test.mjs
-      - name: Bundle both activation Workers without cloud credentials
+      - name: Verify owner request and migrated schema fixtures
+        run: |
+          test "$(cat maintenance/v14-runtime-request.txt)" = 'DEPLOY V14 CENTRAL LICENSE 0001-0009'
+          node license-api/commercial/scripts/v14-migration-guard.mjs --self-test
+          node license-api/commercial/scripts/v14-deploy-coexistence.mjs --self-test
+          node --test license-api/commercial/v13-staged/v13-recovery-rehearsal.test.mjs
+      - name: Bundle approved primary entrypoints without cloud credentials
         run: |
           set -euo pipefail
           npm install --prefix "$RUNNER_TEMP/nap-bundle" --no-audit --no-fund --save-exact esbuild@0.25.12
           for role in admin customer; do
-            "$RUNNER_TEMP/nap-bundle/node_modules/.bin/esbuild" "license-api/commercial/src/$role-worker.mjs" --bundle --format=esm --platform=browser --target=es2022 --outfile="$RUNNER_TEMP/$role.mjs"
+            "$RUNNER_TEMP/nap-bundle/node_modules/.bin/esbuild" "license-api/commercial/v13-staged/primary-$role-entry.mjs" --bundle --format=esm --platform=browser --target=es2022 --outfile="$RUNNER_TEMP/$role.mjs"
           done
-      - name: Owner-approved commercial activation and public security smoke
+      - name: Check live D1 and deploy both existing Worker versions
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           COMMERCIAL_D1_ID: ${{ vars.COMMERCIAL_D1_ID }}
           COMMERCIAL_ADMIN_AUD: ${{ secrets.COMMERCIAL_ADMIN_AUD }}
           COMMERCIAL_ADMIN_EMAIL: ${{ secrets.COMMERCIAL_ADMIN_EMAIL }}
-        run: node license-api/commercial/scripts/deploy-commercial-activation.mjs "$RUNNER_TEMP/admin.mjs" "$RUNNER_TEMP/customer.mjs"
+        run: node license-api/commercial/scripts/v14-deploy-coexistence.mjs "$RUNNER_TEMP/admin.mjs" "$RUNNER_TEMP/customer.mjs" "$RUNNER_TEMP/v14-public-trust.json"
+      - name: Save public trust and deployment receipt only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v14-public-trust
+          path: ${{ runner.temp }}/v14-public-trust.json
+          if-no-files-found: ignore
+          retention-days: 7

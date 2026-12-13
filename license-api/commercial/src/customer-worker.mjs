@@ -80,7 +80,11 @@ export default {
       catch{return reject(403,"ACTIVATION_DENIED_OR_UNCONFIRMED");}
     }
     if(path==="/v1/recover"){
-      try{return reply(200,{binding:await recoverBinding(env.COMMERCIAL_DB,input)});}
+      try{
+        const binding=await recoverBinding(env.COMMERCIAL_DB,input);
+        if(env.PROJECT_LEGACY_ISOLATION==="true"&&await env.COMMERCIAL_DB.prepare("SELECT customer_id FROM commercial_project_customers WHERE customer_id=?").bind(binding.customer).first())return reject(403,"RECOVERY_DENIED_OR_UNCONFIRMED");
+        return reply(200,{binding});
+      }
       catch{return reject(403,"RECOVERY_DENIED_OR_UNCONFIRMED");}
     }
     let signing;
