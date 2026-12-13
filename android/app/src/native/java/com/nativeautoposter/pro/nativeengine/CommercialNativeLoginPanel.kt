@@ -158,9 +158,9 @@ private class CommercialNativeSession(
             scheduledSnapshot=readScheduled(account,chat)
         }
     }
-    private suspend fun scheduleMessage(account:Long,chat:Long,expected:OwnerScheduledRow):TdApi.Message{
+    private suspend fun scheduleMessage(account:Long,chat:Long,expected:OwnerScheduledRow,allowForward:Boolean=false):TdApi.Message{
         val msg=provider(account,TdApi.GetMessage(chat,expected.messageId)) as? TdApi.Message?:error("SCHEDULE_CHANGED")
-        check(msg.chatId==chat&&msg.mediaAlbumId==0L&&msg.forwardInfo==null&&msg.paidMessageStarCount==0L&&scheduleRow(msg)==expected)
+        check(msg.chatId==chat&&msg.mediaAlbumId==0L&&(allowForward||msg.forwardInfo==null)&&msg.paidMessageStarCount==0L&&scheduleRow(msg)==expected)
         return msg
     }
     fun controlScheduled(chat:Long,expected:OwnerScheduledRow,newAt:Int?,confirmed:Boolean){
@@ -179,7 +179,7 @@ private class CommercialNativeSession(
             val initial=readScheduled(account,chat)
             check(!initial.partial&&expected in initial.rows)
             check(newAt==null||OwnerScheduleControl.noTimeConflict(initial,expected.messageId,newAt))
-            val msg=scheduleMessage(account,chat,expected)
+            val msg=scheduleMessage(account,chat,expected,generalControl)
             val kind=forwardKind(msg)?:error("SCHEDULE_TYPE")
             if(!generalControl){
                 // No media/forward/foreign schedule controls in private text acceptance.
@@ -188,14 +188,14 @@ private class CommercialNativeSession(
             val op=CommercialForwardRules.operation(kind,expected.sendAt)
             check(CommercialContentRules.permits(permission,account,chat,op)&&CustomerLicenseOwner.permitsOperation(scope,op))
             val props=provider(account,TdApi.GetMessageProperties(chat,msg.id)) as? TdApi.MessageProperties?:error("SCHEDULE_PROPERTIES")
-            scheduleMessage(account,chat,expected)
+            scheduleMessage(account,chat,expected,generalControl)
             check(OwnerScheduleControl.eligible(account,chat,expected,rows,now()))
             check(newAt==null||OwnerScheduleControl.validNewTime(expected,newAt,now()))
             check(CustomerLicenseOwner.permitsOperation(scope,op))
             if(newAt!=null){
                 val latest=readScheduled(account,chat)
                 check(expected in latest.rows&&OwnerScheduleControl.noTimeConflict(latest,expected.messageId,newAt))
-                scheduleMessage(account,chat,expected)
+                scheduleMessage(account,chat,expected,generalControl)
                 check(OwnerScheduleControl.eligible(account,chat,expected,rows,now())&&OwnerScheduleControl.validNewTime(expected,newAt,now()))
                 check(CustomerLicenseOwner.permitsOperation(scope,op))
             }
@@ -203,7 +203,7 @@ private class CommercialNativeSession(
             val finalSnapshot=readScheduled(account,chat)
             check(!finalSnapshot.partial&&expected in finalSnapshot.rows)
             check(newAt==null||OwnerScheduleControl.noTimeConflict(finalSnapshot,expected.messageId,newAt))
-            val finalMessage=scheduleMessage(account,chat,expected)
+            val finalMessage=scheduleMessage(account,chat,expected,generalControl)
             check(forwardKind(finalMessage)==kind&&
                 OwnerScheduleControl.eligible(account,chat,expected,rows,now())&&
                 (newAt==null||OwnerScheduleControl.validNewTime(expected,newAt,now())))
@@ -412,7 +412,8 @@ private class CommercialNativeSession(
             if(media!=null&&!CommercialCandidateConfig.groupSingleMediaEnabled(context))return false
         }else if(groupConsent)return false
         if(forward!=null){
-            if(at!=0||media!=null||text.isNotEmpty()||!CommercialCandidateConfig.ownedForwardEnabled(context)||
+            if(group||media!=null||text.isNotEmpty()||!CommercialCandidateConfig.ownedForwardEnabled(context)||
+                (at!=0&&!CommercialCandidateConfig.ownedScheduledForwardEnabled(context))||
                 forward !in forwardRows||forwardSource!=forward.sourceChat)return false
         }else if(!group&&!(if(media==null)CommercialCandidateConfig.ownedTextEnabled(context)||
             CommercialCandidateConfig.privateOwnedTextAllowed(context,chatId,at)
@@ -423,7 +424,8 @@ private class CommercialNativeSession(
             OwnerMediaKind.VIDEO->if(at==0)CommercialOperation.VIDEO else CommercialOperation.ONCE_VIDEO
         }
         fun valid()=if(forward==null)CommercialContentRules.valid(text,op,at,System.currentTimeMillis()/1000L)
-            else CommercialForwardRules.valid(forward,chatId,at,System.currentTimeMillis()/1000L)
+            else CommercialForwardRules.admission(forward,chatId,at,System.currentTimeMillis()/1000L,
+                destination?.ownedChannel==true,CommercialCandidateConfig.ownedScheduledForwardEnabled(context))
         if(!valid())return false
         val account=gate.state.accountId?:return false
         val selected=destination?:return false
@@ -988,8 +990,11 @@ private data class OwnerDraftAdmission(val account:Long,val chat:Long,val at:Int
     var receiptsExpanded by remember(session){mutableStateOf(false)}
     var forwardMode by remember(session){mutableStateOf(false)}
     var forwardChoice by remember(session,session.forwardRows){mutableStateOf<ForwardChoice?>(null)}
-    val forwardAt=0
-    var forwardConfirm by remember(session,forwardChoice,session.destination,enabled,session.operationBusy,forwardMode){mutableStateOf(false)}
+    var forwardOnce by remember(session){mutableStateOf(false)}
+    var forwardDate by remember(session){mutableStateOf("")}
+    val forwardAt=if(!forwardOnce)0 else OwnerSchedulePlanner.parseOnce(forwardDate,java.time.ZoneId.systemDefault())
+        ?.takeIf{OwnerPostRules.validSchedule(it,System.currentTimeMillis()/1000L)}?.toInt()
+    var forwardConfirm by remember(session,forwardChoice,session.destination,enabled,session.operationBusy,forwardMode,forwardOnce,forwardDate){mutableStateOf(false)}
     val available=enabled&&!session.operationBusy&&session.pickerTarget==null
     val permission=session.destination
     val selectedTitle=permission?.let{p->session.channelRows.firstOrNull{it.id==p.chatId}?.title}
@@ -1149,19 +1154,27 @@ private data class OwnerDraftAdmission(val account:Long,val chat:Long,val at:Int
         Text(tr("মূল উৎস বজায় থাকবে। Telegram অনুমতি না দিলে ফরোয়ার্ড হবে না।","Original attribution is retained. Telegram must allow forwarding."),style=MaterialTheme.typography.bodySmall)
         if(!CommercialCandidateConfig.ownedForwardEnabled(context))Text(tr("ফরোয়ার্ড এখন পরীক্ষাধীন; প্রেরণ বন্ধ।","Forwarding is in acceptance; sending is locked."),style=MaterialTheme.typography.bodySmall)
         val picked=forwardChoice
-        Text(tr("একটি ফরোয়ার্ড এখনই পাঠানো যায়; ফরোয়ার্ড শিডিউল নয়।","One immediate forward; scheduled forwarding is not enabled."),style=MaterialTheme.typography.bodySmall)
-        val canForward=picked!=null&&permission!=null&&CommercialForwardRules.valid(picked,permission.chatId,forwardAt,System.currentTimeMillis()/1000L)&&
+        if(CommercialCandidateConfig.ownedScheduledForwardEnabled(context)){
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                FilterChip(selected=!forwardOnce,onClick={forwardOnce=false},enabled=available,label={Text(tr("এখন","Now"))})
+                FilterChip(selected=forwardOnce,onClick={forwardOnce=true},enabled=available,label={Text(tr("একবারের শিডিউল","Once schedule"))})
+            }
+            if(forwardOnce)OutlinedTextField(forwardDate,{forwardDate=it.take(16)},label={Text("YYYY-MM-DD HH:mm")},
+                enabled=available,singleLine=true,isError=forwardAt==null,modifier=Modifier.fillMaxWidth())
+            Text(tr("একটি ফরোয়ার্ড, অন্তত ৫ মিনিট পরে ও সর্বোচ্চ ৭ দিনের মধ্যে। পুনরাবৃত্তি নয়।","One forward, 5 minutes to 7 days ahead. No recurring send."),style=MaterialTheme.typography.bodySmall)
+        }
+        val canForward=picked!=null&&permission!=null&&forwardAt!=null&&CommercialForwardRules.admission(picked,permission.chatId,forwardAt,System.currentTimeMillis()/1000L,permission.ownedChannel,CommercialCandidateConfig.ownedScheduledForwardEnabled(context))&&
             CommercialCandidateConfig.ownedForwardEnabled(context)&&available&&OwnerPostRules.canStart(record)&&
             CommercialContentRules.permits(permission,permission.accountId,permission.chatId,CommercialForwardRules.operation(picked.kind,forwardAt))&&
             CustomerLicenseOwner.permitsOperation(session.scope,CommercialForwardRules.operation(picked.kind,forwardAt))
         Button(enabled=canForward,onClick={forwardConfirm=true},modifier=Modifier.fillMaxWidth()){
             Text(tr("ফরোয়ার্ড পর্যালোচনা","Review forward"))
         }
-        if(forwardConfirm&&canForward&&picked!=null&&permission!=null)AlertDialog(
+        if(forwardConfirm&&canForward&&picked!=null&&permission!=null&&forwardAt!=null)AlertDialog(
             onDismissRequest={forwardConfirm=false},
             title={Text(tr("একটি পোস্ট ফরোয়ার্ড করবেন?","Forward one post?"))},
             text={Text(tr("উৎস: ","Source: ")+session.forwardSourceTitle+" · "+picked.messageId+"\n"+tr("গন্তব্য: ","Destination: ")+(selectedTitle?:permission.chatId.toString())+" · "+permission.chatId+"\n"+(if(forwardAt==0)tr("এখন","Now")else OwnerSchedulePlanner.display(forwardAt.toLong(),java.time.ZoneId.systemDefault())))},
-            confirmButton={TextButton(onClick={forwardConfirm=false;session.postContent(permission.chatId,"",forwardAt,null,true,picked)}){Text(tr("নিশ্চিত","Confirm"))}},
+            confirmButton={TextButton(onClick={forwardConfirm=false;if(session.postContent(permission.chatId,"",forwardAt,null,true,picked))forwardChoice=null}){Text(tr("নিশ্চিত","Confirm"))}},
             dismissButton={TextButton(onClick={forwardConfirm=false}){Text(tr("বাতিল","Cancel"))}}
         )
     }

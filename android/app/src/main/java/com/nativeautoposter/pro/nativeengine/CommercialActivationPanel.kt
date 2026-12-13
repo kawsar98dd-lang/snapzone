@@ -38,6 +38,7 @@ internal object CommercialCandidateConfig {
     fun groupSingleMediaEnabled(context:Context)=groupSingleTextEnabled(context)&&BuildConfig.CUSTOMER_PRIVATE_GROUP_SINGLE_MEDIA
     fun ownedScheduleControlEnabled(context:Context)=(OWNED_SCHEDULE_CONTROL_ENABLED||BuildConfig.CUSTOMER_PRIVATE_OWNED_CONTENT)&&appConfig(context)!=null
     fun ownedForwardEnabled(context:Context)=(OWNED_FORWARD_ENABLED||BuildConfig.CUSTOMER_PRIVATE_OWNED_CONTENT)&&appConfig(context)!=null
+    fun ownedScheduledForwardEnabled(context:Context)=ownedForwardEnabled(context)&&ownedScheduleControlEnabled(context)
     fun ownedMediaEnabled(context:Context)=(OWNED_MEDIA_ENABLED||BuildConfig.CUSTOMER_PRIVATE_OWNED_CONTENT)&&appConfig(context)!=null
     fun ownedTextEnabled(context:Context)=(OWNED_TEXT_ENABLED||BuildConfig.CUSTOMER_PRIVATE_OWNED_CONTENT)&&appConfig(context)!=null
     /** Private owner acceptance only: immediate/explicit once text, never media,
@@ -371,7 +372,9 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
                 Text(tr("নিজস্ব চ্যানেলে একক ছবি/ভিডিও উপলব্ধ।","Owned-channel single photo/video is available."),style=MaterialTheme.typography.bodySmall)
             }
             if(CommercialCandidateConfig.ownedForwardEnabled(context)){
-                Text(tr("নিজস্ব চ্যানেলের মধ্যে এখনই ফরোয়ার্ড করা যায়; শিডিউল ফরোয়ার্ড বন্ধ।","Immediate forwarding between owned channels is available; scheduled forwarding is locked."),style=MaterialTheme.typography.bodySmall)
+                Text(if(CommercialCandidateConfig.ownedScheduledForwardEnabled(context))
+                    tr("নিজস্ব চ্যানেলের মধ্যে একটি ফরোয়ার্ড এখনই বা একবারের শিডিউলে জমা দেওয়া যায়।","One forward between owned channels can be submitted now or as a once schedule.")
+                    else tr("নিজস্ব চ্যানেলের মধ্যে এখনই ফরোয়ার্ড করা যায়।","Immediate forwarding between owned channels is available."),style=MaterialTheme.typography.bodySmall)
             }
             Text(tr("গ্রুপ শিডিউল ও ফোরাম টপিক পোস্টিং উপলব্ধ নয়।","Group scheduling and forum-topic posting are unavailable."),style=MaterialTheme.typography.bodySmall)
             Text(if(CommercialCandidateConfig.appConfig(context)!=null)

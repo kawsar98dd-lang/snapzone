@@ -11,6 +11,9 @@ internal object CommercialForwardRules {
         ForwardKind.PHOTO->if(at==0)CommercialOperation.PHOTO else CommercialOperation.ONCE_PHOTO
         ForwardKind.VIDEO->if(at==0)CommercialOperation.VIDEO else CommercialOperation.ONCE_VIDEO
     }
+    /** One explicit forward between owned channels; no group, repeat or batch. */
+    fun admission(choice:ForwardChoice,destination:Long,at:Int,now:Long,ownedDestination:Boolean,scheduledEnabled:Boolean):Boolean =
+        ownedDestination&&valid(choice,destination,at,now)&&(at==0||scheduledEnabled)
     fun valid(choice:ForwardChoice,destination:Long,at:Int,now:Long)=
         destination!=0L&&destination!=choice.sourceChat&&(at==0||OwnerPostRules.validSchedule(at.toLong(),now))
 }

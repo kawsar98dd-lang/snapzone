@@ -51,11 +51,14 @@ test('owner public trust fingerprint matches P-256; isolated candidate enrollmen
  assert.ok(native.includes('CommercialCandidateConfig.privateOwnedTextAllowed(context,chatId,at)'));
  assert.ok(native.includes('val fresh=if(group)inspectGroup(account,chatId)else freshOwnership(account,chatId)'));
  assert.ok(native.includes('check(eligible(fresh,account))'));
- assert.ok(native.includes('if(at!=0||media!=null||text.isNotEmpty()||!CommercialCandidateConfig.ownedForwardEnabled(context)||'));
+ assert.ok(native.includes('if(group||media!=null||text.isNotEmpty()||!CommercialCandidateConfig.ownedForwardEnabled(context)||'));
+ assert.ok(native.includes('(at!=0&&!CommercialCandidateConfig.ownedScheduledForwardEnabled(context))'));
+ assert.ok(native.includes('destination?.ownedChannel==true,CommercialCandidateConfig.ownedScheduledForwardEnabled(context)'));
+ assert.ok(native.includes('messageIds=longArrayOf(forward.messageId)'));
  assert.ok(native.includes('if(!confirmed||operationBusy||!ready(account))return false'));
  assert.ok(native.includes('request(AuthAction.LOGOUT,TdApi.LogOut())'));
  assert.ok(native.includes('if(stage==AuthStage.CLOSING){providerClosing();return}'));
- assert.ok(native.includes('if(error==null)providerClosing() else close()'));
+ assert.ok(native.includes('if(error==null)providerClosing() else {logoutTracker.invalidate();close()}'));
  assert.ok(native.includes('if(!groupConsent||forward!=null||at!=0||!CommercialCandidateConfig.groupSingleTextEnabled(context))return false'));
  assert.ok(native.includes('if(media!=null&&!CommercialCandidateConfig.groupSingleMediaEnabled(context))return false'));
  assert.ok(native.includes('groupManager=role==DestinationRole.OWNER||role==DestinationRole.ADMIN'));

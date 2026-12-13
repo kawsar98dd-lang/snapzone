@@ -136,7 +136,7 @@ internal class CommercialLicenseClient(context:Context,private val origin:String
         val r=registry?:return@synchronized false
         r.releaseLoggedOut(proof,SystemClock.elapsedRealtime()){
             NativeVault(app,scope).boundId()==proof.accountId&&
-                OwnerPostRules.canStart(OwnerPostJournal(app,scope.slot).last(proof.accountId))
+                OwnerPostRules.canStart(OwnerPostJournal(app,scope.slot).history(proof.accountId).firstOrNull())
         }
     }
     /** Fresh online proof and signed lease per call. No cached token or wall-clock trust.
