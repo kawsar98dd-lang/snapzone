@@ -1,0 +1,1726 @@
+TGPostOne V14.7 — Offline hardening checkpoint; not a production release
+Permanent purpose: One Master Admin, One Central License Server, One Permanent License Database, One Reusable Source Code, Multiple Independent Projects.
+Baseline: TGPostOne-V14.6-Offline-Full-Source.zip (578 files).
+No GitHub write, Actions, APK build, live registration, cloud deployment, migration, secret or signing change in this batch.
+
+Implemented:
+- V2 post ledger records actual completion/review time (monotonic with respect to previous recorded wall time), preserving existing binary format and account identity.
+- Clean known terminal staged media before ledger retention; pin matching receipt for any remaining canonical media filename, including unsuccessful cleanup and reviewed uncertain media. Unknown files are not automatically deleted. No new retry or send paths.
+- Schedule edit has a separate time input; history states distinguish accepted schedule from confirmed send and uncertain delivery, in BN/EN.
+- Added three real Android instrumentation test cases for AtomicFile/media retention; authored but NOT run (SDK missing).
+- Re-executed local test suites; static declaration inventory and syntax checks. No external vulnerability database queried.
+
+Executed test results (counts are test/scenario executions, not proof of independent feature acceptance): 137 Node license + 48 staged SQLite + 27 ledger JVM + 18 media/review JVM + 10 auth JVM + 68 Edge API + 153 Python = 461 passed, no failing tests reported. Five new pure JVM cases versus V14.6; broader suites also executed. Python emits ResourceWarning for unclosed test SQLite connections, not a test failure; investigate in next QA. Tests use local fixtures/mock adapters where designed and do not prove Cloudflare or Telegram behavior. See actual logs. Static syntax: 48 Python, 12 XML, 24 JSON, 9 shell files parsed, no reported errors. This is not a resolved dependency vulnerability scan.
+
+Release blockers / next gates:
+1. Android SDK 35, Gradle 8.10.2 and generated pinned TDLib are absent in this local environment. No full Android/Kotlin/Compose/TDLib compile, lint, 4/16 KiB emulator run, native instrumentation or physical device measurements. Verify actual generated TdApi compatibility; use existing verified ABI artifacts only after provenance/integrity check. Full source integration is not certified.
+2. Reviewed uncertain/unknown staged media is preserved, blocks further media staging; explicit safe recovery after provider closure still needs design and runtime verification. No automatic retry. Schedule edit/cancel unconfirmed after provider changes requires readback/reconciliation; server schedules can outlive license revocation.
+3. Only creator-owned ordinary groups/channels, one explicit destination, one session at a time. No unsolicited recurring advertising or provider bypass. Daily/weekly local review notification only, not unattended recurring posting. Background review reboot, notification permissions, expiry, cancellation, battery and storage behavior require device tests. No full premium UI visual/UX acceptance yet.
+4. Declared dependencies inventoried, no current OSV/pip vulnerability scan or resolved Maven inventory. Run authorized vulnerability/security review before release, including any findings and test warnings. No blanket clean security claim.
+5. Existing build gates remain private acceptance-only; versionCode 39 for V2, original application ID com.nativeautoposter.pro.customer, signing configuration unchanged. Check installed version and permanent signing fingerprint before upgrade; do not reset old data. Legacy migration and project switching remain protected, not accepted on device. Verify private workflow source pin, no secrets or activation key in public logs/artifacts.
+6. First actual project registration (real separate operational origin, approved hosting, business label), owner-approved V2 grant, signed lease and account lifecycle not done; no live OTP/2FA, real send, media or physical acceptance in this batch. Do not replace permanent D1 or rerun one-time deployment.
+7. Before any GitHub write, review full source changes and complete remaining local source blockers where possible; only then consolidate reviewed changes in one branch. Do not publish APK or deploy until native compile/CI, resolved dependency audit, real license/runtime and physical device gates pass. V15.0 remains target.
+
+=== ACTUAL TEST AND STATIC LOGS ===
+
+=== LICENSE ===
+test_device_revocation (__main__.ProjectTests.test_device_revocation) ... ok
+test_downgrade (__main__.ProjectTests.test_downgrade) ... ok
+test_expiry (__main__.ProjectTests.test_expiry) ... ok
+test_independent_packages (__main__.ProjectTests.test_independent_packages) ... ok
+test_legacy_grant_unchanged (__main__.ProjectTests.test_legacy_grant_unchanged) ... ok
+test_membership_immutable (__main__.ProjectTests.test_membership_immutable) ... ok
+test_missing_project_atomic (__main__.ProjectTests.test_missing_project_atomic) ... ok
+test_project_disable (__main__.ProjectTests.test_project_disable) ... ok
+test_revoke (__main__.ProjectTests.test_revoke) ... ok
+test_scoped_v1_grant_denied (__main__.ProjectTests.test_scoped_v1_grant_denied) ... ok
+test_scoped_v1_lease_denied (__main__.ProjectTests.test_scoped_v1_lease_denied) ... ok
+test_wrong_device (__main__.ProjectTests.test_wrong_device) ... ok
+test_wrong_project (__main__.ProjectTests.test_wrong_project) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.069s
+
+OK
+test_expiry_limit (__main__.T.test_expiry_limit) ... ok
+test_other_project (__main__.T.test_other_project) ... ok
+test_receipt_immutable (__main__.T.test_receipt_immutable) ... ok
+test_redeem_after_expiry (__main__.T.test_redeem_after_expiry) ... ok
+test_stale (__main__.T.test_stale) ... ok
+test_status (__main__.T.test_status) ... ok
+test_tracking (__main__.T.test_tracking) ... ok
+test_tracking_immutable (__main__.T.test_tracking_immutable) ... ok
+test_tracking_no_delete (__main__.T.test_tracking_no_delete) ... ok
+test_wrong_project (__main__.T.test_wrong_project) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.011s
+
+OK
+test_duplicate_open_grant (__main__.Tests.test_duplicate_open_grant) ... ok
+test_expired (__main__.Tests.test_expired) ... ok
+test_grant_tracking_atomic (__main__.Tests.test_grant_tracking_atomic) ... ok
+test_nonce_replay_cross_purpose (__main__.Tests.test_nonce_replay_cross_purpose) ... ok
+test_package_mismatch (__main__.Tests.test_package_mismatch) ... ok
+test_project_revision (__main__.Tests.test_project_revision) ... ok
+test_redemption_and_replay (__main__.Tests.test_redemption_and_replay) ... ok
+test_registration_audit (__main__.Tests.test_registration_audit) ... ok
+test_revoked_device (__main__.Tests.test_revoked_device) ... ok
+test_revoked_grant (__main__.Tests.test_revoked_grant) ... ok
+test_wrong_project_grant (__main__.Tests.test_wrong_project_grant) ... ok
+test_wrong_project_proof (__main__.Tests.test_wrong_project_proof) ... ok
+test_wrong_project_redeem (__main__.Tests.test_wrong_project_redeem) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.061s
+
+OK
+test_allocate_and_check (__main__.Tests.test_allocate_and_check) ... ok
+test_concurrent_cap (__main__.Tests.test_concurrent_cap) ... ok
+test_disabled_license (__main__.Tests.test_disabled_license) ... ok
+test_expiry (__main__.Tests.test_expiry) ... ok
+test_nonce_replay (__main__.Tests.test_nonce_replay) ... ok
+test_pending_blocks_but_counts (__main__.Tests.test_pending_blocks_but_counts) ... ok
+test_release_and_no_reuse (__main__.Tests.test_release_and_no_reuse) ... ok
+test_retention (__main__.Tests.test_retention) ... ok
+test_revoked_device (__main__.Tests.test_revoked_device) ... ok
+test_wrong_device (__main__.Tests.test_wrong_device) ... ok
+test_wrong_project (__main__.Tests.test_wrong_project) ... ok
+test_wrong_release_project (__main__.Tests.test_wrong_release_project) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 1.648s
+
+OK
+TAP version 13
+# (node:4605) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: grant, proof, atomic enrollment, audit and signed renewal
+ok 1 - grant, proof, atomic enrollment, audit and signed renewal
+  ---
+  duration_ms: 54.547167
+  type: 'test'
+  ...
+# Subtest: concurrent redemption permits only one device and one consumed code
+ok 2 - concurrent redemption permits only one device and one consumed code
+  ---
+  duration_ms: 35.018679
+  type: 'test'
+  ...
+# Subtest: tampered proof, wrong code and stale request leave grant unused
+ok 3 - tampered proof, wrong code and stale request leave grant unused
+  ---
+  duration_ms: 13.417473
+  type: 'test'
+  ...
+# Subtest: expiry and package revision invalidate outstanding grants
+ok 4 - expiry and package revision invalidate outstanding grants
+  ---
+  duration_ms: 26.98414
+  type: 'test'
+  ...
+# Subtest: old unused code cannot enroll after device revocation
+ok 5 - old unused code cannot enroll after device revocation
+  ---
+  duration_ms: 23.936964
+  type: 'test'
+  ...
+# Subtest: trigger failure rolls back enrollment, receipt and code consumption
+ok 6 - trigger failure rolls back enrollment, receipt and code consumption
+  ---
+  duration_ms: 33.008467
+  type: 'test'
+  ...
+# Subtest: inactive customer cannot receive or redeem a grant
+ok 7 - inactive customer cannot receive or redeem a grant
+  ---
+  duration_ms: 13.367879
+  type: 'test'
+  ...
+# (node:4606) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: create customer and license atomically; bounded listing
+ok 8 - create customer and license atomically; bounded listing
+  ---
+  duration_ms: 35.912007
+  type: 'test'
+  ...
+# Subtest: package changes, renewal and stale revisions
+ok 9 - package changes, renewal and stale revisions
+  ---
+  duration_ms: 10.751188
+  type: 'test'
+  ...
+# Subtest: suspend and resume invalidate outstanding grant revision
+ok 10 - suspend and resume invalidate outstanding grant revision
+  ---
+  duration_ms: 41.684906
+  type: 'test'
+  ...
+# Subtest: device revoke scoped and license revoke irreversible
+ok 11 - device revoke scoped and license revoke irreversible
+  ---
+  duration_ms: 15.455147
+  type: 'test'
+  ...
+# Subtest: duplicate command or cross-tenant license refused
+ok 12 - duplicate command or cross-tenant license refused
+  ---
+  duration_ms: 26.612943
+  type: 'test'
+  ...
+# Subtest: parallel changes with same revision commit at most once
+ok 13 - parallel changes with same revision commit at most once
+  ---
+  duration_ms: 11.858077
+  type: 'test'
+  ...
+# Subtest: audit failure rolls back change and command; receipts immutable
+ok 14 - audit failure rolls back change and command; receipts immutable
+  ---
+  duration_ms: 22.952911
+  type: 'test'
+  ...
+# Subtest: invalid packages, unexpected fields and malformed pagination rejected
+ok 15 - invalid packages, unexpected fields and malformed pagination rejected
+  ---
+  duration_ms: 2.058985
+  type: 'test'
+  ...
+# (node:4607) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: missing context, spoofed headers, wrong audience and wrong owner denied before DB access
+ok 16 - missing context, spoofed headers, wrong audience and wrong owner denied before DB access
+  ---
+  duration_ms: 88.980781
+  type: 'test'
+  ...
+# Subtest: disabled or misconfigured Worker denies even legitimate context
+ok 17 - disabled or misconfigured Worker denies even legitimate context
+  ---
+  duration_ms: 2.391924
+  type: 'test'
+  ...
+# Subtest: cross-origin and missing CSRF header denied; GET has no mutation
+ok 18 - cross-origin and missing CSRF header denied; GET has no mutation
+  ---
+  duration_ms: 10.616897
+  type: 'test'
+  ...
+# Subtest: body bounds, malformed JSON and wrong content type refused
+ok 19 - body bounds, malformed JSON and wrong content type refused
+  ---
+  duration_ms: 24.552237
+  type: 'test'
+  ...
+# Subtest: authenticated customer lifecycle, activation grant and audit readback
+ok 20 - authenticated customer lifecycle, activation grant and audit readback
+  ---
+  duration_ms: 56.426685
+  type: 'test'
+  ...
+# Subtest: unknown input, duplicate query parameters, public routes and key absence fail closed
+ok 21 - unknown input, duplicate query parameters, public routes and key absence fail closed
+  ---
+  duration_ms: 20.700194
+  type: 'test'
+  ...
+# Subtest: dashboard assets require owner access and restrictive CSP; browser script parses
+ok 22 - dashboard assets require owner access and restrictive CSP; browser script parses
+  ---
+  duration_ms: 7.893637
+  type: 'test'
+  ...
+# Subtest: summary reads actual database counts, disjoint states and no fixture values
+ok 23 - summary reads actual database counts, disjoint states and no fixture values
+  ---
+  duration_ms: 47.791006
+  type: 'test'
+  ...
+# Subtest: owner command receipt readback after response loss; no labels or secrets
+ok 24 - owner command receipt readback after response loss; no labels or secrets
+  ---
+  duration_ms: 3.847725
+  type: 'test'
+  ...
+# Subtest: TGPostOne display names retain explicit non-production labels
+ok 25 - TGPostOne display names retain explicit non-production labels
+  ---
+  duration_ms: 10.635866
+  type: 'test'
+  ...
+# Subtest: admin document branding only; existing same-origin asset paths retained
+ok 26 - admin document branding only; existing same-origin asset paths retained
+  ---
+  duration_ms: 0.238027
+  type: 'test'
+  ...
+# (node:4644) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 100 synthetic tenants, 3000 allocated entitlement capacity, 200 signed renewals and scoped downgrade
+ok 27 - 100 synthetic tenants, 3000 allocated entitlement capacity, 200 signed renewals and scoped downgrade
+  ---
+  duration_ms: 2353.597724
+  type: 'test'
+  ...
+# (node:4660) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: single-table probes work against SQLite, check all nine and never return customer fields
+ok 28 - single-table probes work against SQLite, check all nine and never return customer fields
+  ---
+  duration_ms: 11.191698
+  type: 'test'
+  ...
+# Subtest: empty-state review fails closed on missing, malformed, duplicate, nonempty or rejected results
+ok 29 - empty-state review fails closed on missing, malformed, duplicate, nonempty or rejected results
+  ---
+  duration_ms: 1.005556
+  type: 'test'
+  ...
+# (node:4666) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: real enrollment then signed renewal; no cache or admin route
+ok 30 - real enrollment then signed renewal; no cache or admin route
+  ---
+  duration_ms: 114.564751
+  type: 'test'
+  ...
+# Subtest: replayed enrollment and renewal cannot add receipts
+ok 31 - replayed enrollment and renewal cannot add receipts
+  ---
+  duration_ms: 59.377587
+  type: 'test'
+  ...
+# Subtest: disabled, missing secret, limiter failure and rate denial have no enrollment side effect
+ok 32 - disabled, missing secret, limiter failure and rate denial have no enrollment side effect
+  ---
+  duration_ms: 31.848499
+  type: 'test'
+  ...
+# Subtest: method, origin, body bounds and malformed proof rejected
+ok 33 - method, origin, body bounds and malformed proof rejected
+  ---
+  duration_ms: 56.016104
+  type: 'test'
+  ...
+# Subtest: revocation and customer suspend deny fresh signed renewal
+ok 34 - revocation and customer suspend deny fresh signed renewal
+  ---
+  duration_ms: 66.834849
+  type: 'test'
+  ...
+# Subtest: lost activation response recovered only for existing matching device key; read-only
+ok 35 - lost activation response recovered only for existing matching device key; read-only
+  ---
+  duration_ms: 76.996389
+  type: 'test'
+  ...
+# Subtest: recovery rejects changed UUID, wrong key, stale/domain-mismatched proofs and suspended/revoked devices
+ok 36 - recovery rejects changed UUID, wrong key, stale/domain-mismatched proofs and suspended/revoked devices
+  ---
+  duration_ms: 86.309547
+  type: 'test'
+  ...
+# ADMIN_ACTIVATION_VERSION_UPLOADED 11111111-1111-4111-8111-111111111111
+# CUSTOMER_ACTIVATION_VERSION_UPLOADED 22222222-2222-4222-8222-222222222222
+# ADMIN_ACTIVATION_VERSION_UPLOADED 11111111-1111-4111-8111-111111111111
+# ADMIN_ACTIVATION_VERSION_UPLOADED 11111111-1111-4111-8111-111111111111
+# CUSTOMER_ACTIVATION_VERSION_UPLOADED 22222222-2222-4222-8222-222222222222
+# ADMIN_ACTIVATION_VERSION_UPLOADED 11111111-1111-4111-8111-111111111111
+# CUSTOMER_ACTIVATION_VERSION_UPLOADED 22222222-2222-4222-8222-222222222222
+# Subtest: enables both exact reviewed candidates customer-first; no service binding or proof routes
+ok 37 - enables both exact reviewed candidates customer-first; no service binding or proof routes
+  ---
+  duration_ms: 111.712459
+  type: 'test'
+  ...
+# Subtest: drift and wrong upload bindings stop before deployment
+ok 38 - drift and wrong upload bindings stop before deployment
+  ---
+  duration_ms: 44.643388
+  type: 'test'
+  ...
+# Subtest: admin deployment rejection leaves already activated Customer and does not retry
+ok 39 - admin deployment rejection leaves already activated Customer and does not retry
+  ---
+  duration_ms: 5.251709
+  type: 'test'
+  ...
+# Subtest: unsafe public Access response stops before any upload; bad Customer smoke prevents Admin deployment
+ok 40 - unsafe public Access response stops before any upload; bad Customer smoke prevents Admin deployment
+  ---
+  duration_ms: 20.754968
+  type: 'test'
+  ...
+# ADMIN_PROOF_UPLOADED 11111111-1111-4111-8111-111111111111
+# ADMIN_PROOF_UPLOADED 11111111-1111-4111-8111-111111111111
+# ADMIN_PROOF_UPLOADED 11111111-1111-4111-8111-111111111111
+# ADMIN_PROOF_UPLOADED 11111111-1111-4111-8111-111111111111
+# Subtest: only Admin proof transport changes; Customer active version and data unchanged
+ok 41 - only Admin proof transport changes; Customer active version and data unchanged
+  ---
+  duration_ms: 108.221578
+  type: 'test'
+  ...
+# Subtest: drift and wrong upload bindings stop before deployment
+ok 42 - drift and wrong upload bindings stop before deployment
+  ---
+  duration_ms: 36.185943
+  type: 'test'
+  ...
+# Subtest: admin deployment rejection leaves customer unchanged
+ok 43 - admin deployment rejection leaves customer unchanged
+  ---
+  duration_ms: 8.968318
+  type: 'test'
+  ...
+# ADMIN_DEPLOYMENT_READBACK_OK
+# CUSTOMER_DEPLOYMENT_READBACK_OK
+# ADMIN_DEPLOYMENT_READBACK_OK
+# ADMIN_DEPLOYMENT_READBACK_OK
+# CUSTOMER_DEPLOYMENT_READBACK_OK
+# ADMIN_ALREADY_DEPLOYED_SKIP_WRITE
+# CUSTOMER_DEPLOYMENT_READBACK_OK
+# ADMIN_ALREADY_DEPLOYED_SKIP_WRITE
+# CUSTOMER_ALREADY_DEPLOYED_SKIP_WRITE
+# Subtest: deploys only the two reviewed disabled version IDs with no data writes
+ok 44 - deploys only the two reviewed disabled version IDs with no data writes
+  ---
+  duration_ms: 56.399544
+  type: 'test'
+  ...
+# Subtest: version drift or unsafe candidate stops before either deployment
+ok 45 - version drift or unsafe candidate stops before either deployment
+  ---
+  duration_ms: 19.810913
+  type: 'test'
+  ...
+# Subtest: partial failure stops without automatic rollback or forced retry
+ok 46 - partial failure stops without automatic rollback or forced retry
+  ---
+  duration_ms: 11.567596
+  type: 'test'
+  ...
+# Subtest: successful create acknowledgement without versions is followed by actual active readback
+ok 47 - successful create acknowledgement without versions is followed by actual active readback
+  ---
+  duration_ms: 11.408172
+  type: 'test'
+  ...
+# Subtest: resume after admin already deployed only writes customer; both deployed is read-only
+ok 48 - resume after admin already deployed only writes customer; both deployed is read-only
+  ---
+  duration_ms: 31.016222
+  type: 'test'
+  ...
+# Subtest: unexpected version or reversed deployment order stops without deployment writes
+ok 49 - unexpected version or reversed deployment order stops without deployment writes
+  ---
+  duration_ms: 12.459017
+  type: 'test'
+  ...
+# Subtest: acknowledged but unconfirmed deployment stops without duplicate POST or customer deploy
+ok 50 - acknowledged but unconfirmed deployment stops without duplicate POST or customer deploy
+  ---
+  duration_ms: 4025.477139
+  type: 'test'
+  ...
+# Subtest: plan isolates admin and customer, preserves DB identity and disables all release gates
+ok 51 - plan isolates admin and customer, preserves DB identity and disables all release gates
+  ---
+  duration_ms: 46.794944
+  type: 'test'
+  ...
+# Subtest: plan rejects production names, invalid owner, namespace and secret or enabling overrides
+ok 52 - plan rejects production names, invalid owner, namespace and secret or enabling overrides
+  ---
+  duration_ms: 8.441568
+  type: 'test'
+  ...
+# Subtest: permanent profile uses the approved hosts and distinct Worker names without enabling anything
+ok 53 - permanent profile uses the approved hosts and distinct Worker names without enabling anything
+  ---
+  duration_ms: 23.946018
+  type: 'test'
+  ...
+# Subtest: synthetic valid metadata only, no network or secret input
+ok 54 - synthetic valid metadata only, no network or secret input
+  ---
+  duration_ms: 17.891427
+  type: 'test'
+  ...
+# Subtest: placeholder origins, shared origin, HTTP, preview, paths and empty D1 rejected
+ok 55 - placeholder origins, shared origin, HTTP, preview, paths and empty D1 rejected
+  ---
+  duration_ms: 7.717283
+  type: 'test'
+  ...
+# Subtest: private key, wrong curve, invalid audience and placeholder signing ID rejected
+ok 56 - private key, wrong curve, invalid audience and placeholder signing ID rejected
+  ---
+  duration_ms: 7.514138
+  type: 'test'
+  ...
+# Subtest: all three review files match one metadata input
+ok 57 - all three review files match one metadata input
+  ---
+  duration_ms: 59.817123
+  type: 'test'
+  ...
+# Subtest: reject changed D1, origin, release flags, public trust and injected settings
+ok 58 - reject changed D1, origin, release flags, public trust and injected settings
+  ---
+  duration_ms: 118.15321
+  type: 'test'
+  ...
+# Subtest: reject missing, oversized and symlinked review files
+ok 59 - reject missing, oversized and symlinked review files
+  ---
+  duration_ms: 17.609914
+  type: 'test'
+  ...
+# (node:4748) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: actual SQLite issuance and WebCrypto signature, exact NAP1 claims
+ok 60 - actual SQLite issuance and WebCrypto signature, exact NAP1 claims
+  ---
+  duration_ms: 56.022669
+  type: 'test'
+  ...
+# Subtest: replay denied, new nonce advances revision and honors downgrade
+ok 61 - replay denied, new nonce advances revision and honors downgrade
+  ---
+  duration_ms: 28.971928
+  type: 'test'
+  ...
+# Subtest: concurrent duplicate requests have one issuance
+ok 62 - concurrent duplicate requests have one issuance
+  ---
+  duration_ms: 12.83464
+  type: 'test'
+  ...
+# Subtest: tampering, stale time, unknown tenant and extra claims fail closed
+ok 63 - tampering, stale time, unknown tenant and extra claims fail closed
+  ---
+  duration_ms: 40.229836
+  type: 'test'
+  ...
+# Subtest: revoked device, expired or suspended license/customer denied
+ok 64 - revoked device, expired or suspended license/customer denied
+  ---
+  duration_ms: 24.723764
+  type: 'test'
+  ...
+# Subtest: receipt immutable; wrong issuer key rejected before consumption
+ok 65 - receipt immutable; wrong issuer key rejected before consumption
+  ---
+  duration_ms: 17.237928
+  type: 'test'
+  ...
+# Subtest: first migration requires live pristine schema and recovery bookmark
+ok 66 - first migration requires live pristine schema and recovery bookmark
+  ---
+  duration_ms: 7.079148
+  type: 'test'
+  ...
+# Subtest: postflight checks all named objects, exact ledger and foreign keys
+ok 67 - postflight checks all named objects, exact ledger and foreign keys
+  ---
+  duration_ms: 46.261989
+  type: 'test'
+  ...
+# Subtest: preflight performs only fixed identity GET and read-only schema query
+ok 68 - preflight performs only fixed identity GET and read-only schema query
+  ---
+  duration_ms: 4.394044
+  type: 'test'
+  ...
+# Subtest: preflight denies wrong DB or unknown schema and malformed API result
+ok 69 - preflight denies wrong DB or unknown schema and malformed API result
+  ---
+  duration_ms: 1.179266
+  type: 'test'
+  ...
+# Subtest: preflight rejects invalid credentials and IDs without any network call
+ok 70 - preflight rejects invalid credentials and IDs without any network call
+  ---
+  duration_ms: 0.48741
+  type: 'test'
+  ...
+# Subtest: owner public trust fingerprint matches P-256; isolated candidate enrollment enabled, Telegram gates locked
+ok 71 - owner public trust fingerprint matches P-256; isolated candidate enrollment enabled, Telegram gates locked
+  ---
+  duration_ms: 4.146132
+  type: 'test'
+  ...
+# Subtest: runtime plan keeps disabled origins, permanent D1, required secrets and bounded rate limit
+ok 72 - runtime plan keeps disabled origins, permanent D1, required secrets and bounded rate limit
+  ---
+  duration_ms: 3.408366
+  type: 'test'
+  ...
+# Subtest: retired proof endpoints cannot be used; owner-only authentication remains enforced
+ok 73 - retired proof endpoints cannot be used; owner-only authentication remains enforced
+  ---
+  duration_ms: 41.181964
+  type: 'test'
+  ...
+# Subtest: owner-only proof generates a fixed domain-separated MAC; wrong HMAC, expiry and invalid signature fail closed
+ok 74 - owner-only proof generates a fixed domain-separated MAC; wrong HMAC, expiry and invalid signature fail closed
+  ---
+  duration_ms: 8.949198
+  type: 'test'
+  ...
+# Subtest: valid HMAC with wrong signer, missing binding or denied rate limit fails closed
+ok 75 - valid HMAC with wrong signer, missing binding or denied rate limit fails closed
+  ---
+  duration_ms: 7.60834
+  type: 'test'
+  ...
+# Subtest: successful end-to-end cryptographic handshake with ephemeral matching fixture signer
+ok 76 - successful end-to-end cryptographic handshake with ephemeral matching fixture signer
+  ---
+  duration_ms: 8.24286
+  type: 'test'
+  ...
+# Subtest: owner receives bounded diagnostic codes, arbitrary remote error text is never reflected
+ok 77 - owner receives bounded diagnostic codes, arbitrary remote error text is never reflected
+  ---
+  duration_ms: 5.233672
+  type: 'test'
+  ...
+# Subtest: historical proof helper still rejects unauthenticated proof and produces only bounded diagnostic codes
+ok 78 - historical proof helper still rejects unauthenticated proof and produces only bounded diagnostic codes
+  ---
+  duration_ms: 1.589371
+  type: 'test'
+  ...
+# Subtest: retired internal transport cannot trigger outbound fetch even with owner credentials
+ok 79 - retired internal transport cannot trigger outbound fetch even with owner credentials
+  ---
+  duration_ms: 0.901671
+  type: 'test'
+  ...
+# Subtest: runtime preflight checks exact domains, disabled state, D1 and empty key/data state without writes
+ok 80 - runtime preflight checks exact domains, disabled state, D1 and empty key/data state without writes
+  ---
+  duration_ms: 35.105898
+  type: 'test'
+  ...
+# Subtest: runtime preflight stops for existing credentials/data, unexpected domain, preview or DB binding
+ok 81 - runtime preflight stops for existing credentials/data, unexpected domain, preview or DB binding
+  ---
+  duration_ms: 3.114768
+  type: 'test'
+  ...
+# Subtest: domain ownership, custom preview flags and unexpected extra routes fail closed with safe stage
+ok 82 - domain ownership, custom preview flags and unexpected extra routes fail closed with safe stage
+  ---
+  duration_ms: 9.954766
+  type: 'test'
+  ...
+# Subtest: incomplete account domain lists stop; transport error details never leak
+ok 83 - incomplete account domain lists stop; transport error details never leak
+  ---
+  duration_ms: 0.835883
+  type: 'test'
+  ...
+# Subtest: commercial table failure reports only the numbered stage and stops immediately
+ok 84 - commercial table failure reports only the numbered stage and stops immediately
+  ---
+  duration_ms: 10.808254
+  type: 'test'
+  ...
+# Subtest: post-provisioning review accepts exact secret metadata only, never reads values
+ok 85 - post-provisioning review accepts exact secret metadata only, never reads values
+  ---
+  duration_ms: 4.896646
+  type: 'test'
+  ...
+# (node:4814) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: generated plan to admin grant, activation, recovery, signed renewal and revoke
+ok 86 - generated plan to admin grant, activation, recovery, signed renewal and revoke
+  ---
+  duration_ms: 94.188443
+  type: 'test'
+  ...
+# Subtest: version upload only inherits existing secrets and validates disabled binding readback
+ok 87 - version upload only inherits existing secrets and validates disabled binding readback
+  ---
+  duration_ms: 1.81093
+  type: 'test'
+  ...
+# Subtest: guarded upload creates two versions only, no deployment endpoint writes
+ok 88 - guarded upload creates two versions only, no deployment endpoint writes
+  ---
+  duration_ms: 69.206755
+  type: 'test'
+  ...
+# Subtest: namespace collision, unapplied latest and bad uploaded readback stop safely
+ok 89 - namespace collision, unapplied latest and bad uploaded readback stop safely
+  ---
+  duration_ms: 13.315488
+  type: 'test'
+  ...
+# Subtest: bootstrap uses permanent D1 and fail-closed handlers without secrets or routes
+ok 90 - bootstrap uses permanent D1 and fail-closed handlers without secrets or routes
+  ---
+  duration_ms: 81.847669
+  type: 'test'
+  ...
+# Subtest: first deployment stops on existing name, incomplete list or malformed response
+ok 91 - first deployment stops on existing name, incomplete list or malformed response
+  ---
+  duration_ms: 1.077024
+  type: 'test'
+  ...
+# Subtest: disabled gate
+ok 92 - disabled gate
+  ---
+  duration_ms: 61.252998
+  type: 'test'
+  ...
+# Subtest: unauthenticated owner denied
+ok 93 - unauthenticated owner denied
+  ---
+  duration_ms: 0.934363
+  type: 'test'
+  ...
+# Subtest: wrong origin denied
+ok 94 - wrong origin denied
+  ---
+  duration_ms: 0.431558
+  type: 'test'
+  ...
+# Subtest: CSRF denied
+ok 95 - CSRF denied
+  ---
+  duration_ms: 23.590616
+  type: 'test'
+  ...
+# Subtest: unknown route denied
+ok 96 - unknown route denied
+  ---
+  duration_ms: 1.343498
+  type: 'test'
+  ...
+# Subtest: duplicate query rejected
+ok 97 - duplicate query rejected
+  ---
+  duration_ms: 3.319213
+  type: 'test'
+  ...
+# Subtest: bounded project list
+ok 98 - bounded project list
+  ---
+  duration_ms: 4.983697
+  type: 'test'
+  ...
+# Subtest: cross-project mutation denied
+ok 99 - cross-project mutation denied
+  ---
+  duration_ms: 3.656282
+  type: 'test'
+  ...
+# Subtest: activation enable gate pending
+ok 100 - activation enable gate pending
+  ---
+  duration_ms: 10.208269
+  type: 'test'
+  ...
+# Subtest: oversized body denied
+ok 101 - oversized body denied
+  ---
+  duration_ms: 1.385371
+  type: 'test'
+  ...
+# Subtest: valid structure
+ok 102 - valid structure
+  ---
+  duration_ms: 2.350479
+  type: 'test'
+  ...
+# Subtest: wrong project
+ok 103 - wrong project
+  ---
+  duration_ms: 0.337079
+  type: 'test'
+  ...
+# Subtest: missing approval
+ok 104 - missing approval
+  ---
+  duration_ms: 4.647589
+  type: 'test'
+  ...
+# Subtest: secret field
+ok 105 - secret field
+  ---
+  duration_ms: 0.130923
+  type: 'test'
+  ...
+# Subtest: HTTP
+ok 106 - HTTP
+  ---
+  duration_ms: 0.217572
+  type: 'test'
+  ...
+# Subtest: path
+ok 107 - path
+  ---
+  duration_ms: 0.088631
+  type: 'test'
+  ...
+# Subtest: equal endpoints
+ok 108 - equal endpoints
+  ---
+  duration_ms: 0.117043
+  type: 'test'
+  ...
+# Subtest: unpinned commit
+ok 109 - unpinned commit
+  ---
+  duration_ms: 0.07497
+  type: 'test'
+  ...
+# Subtest: bad public key shape
+ok 110 - bad public key shape
+  ---
+  duration_ms: 0.257391
+  type: 'test'
+  ...
+# Subtest: invalid key id
+ok 111 - invalid key id
+  ---
+  duration_ms: 0.327435
+  type: 'test'
+  ...
+# Subtest: bad repository
+ok 112 - bad repository
+  ---
+  duration_ms: 0.136181
+  type: 'test'
+  ...
+# Subtest: control character
+ok 113 - control character
+  ---
+  duration_ms: 0.074491
+  type: 'test'
+  ...
+# Subtest: valid signed proof
+ok 114 - valid signed proof
+  ---
+  duration_ms: 11.211173
+  type: 'test'
+  ...
+# Subtest: cross project tamper
+ok 115 - cross project tamper
+  ---
+  duration_ms: 7.179356
+  type: 'test'
+  ...
+# Subtest: purpose separation
+ok 116 - purpose separation
+  ---
+  duration_ms: 2.224122
+  type: 'test'
+  ...
+# Subtest: stale proof
+ok 117 - stale proof
+  ---
+  duration_ms: 14.255039
+  type: 'test'
+  ...
+# Subtest: unexpected fields
+ok 118 - unexpected fields
+  ---
+  duration_ms: 1.595361
+  type: 'test'
+  ...
+# Subtest: grant key nonextractable
+ok 119 - grant key nonextractable
+  ---
+  duration_ms: 5.193177
+  type: 'test'
+  ...
+# Subtest: shared customer limiter wins and uses existing customer namespace
+ok 120 - shared customer limiter wins and uses existing customer namespace
+  ---
+  duration_ms: 23.753958
+  type: 'test'
+  ...
+# Subtest: shared denial never falls back
+ok 121 - shared denial never falls back
+  ---
+  duration_ms: 0.696221
+  type: 'test'
+  ...
+# Subtest: existing project limiter works only when shared binding absent
+ok 122 - existing project limiter works only when shared binding absent
+  ---
+  duration_ms: 0.74343
+  type: 'test'
+  ...
+# Subtest: missing limiter fails closed
+ok 123 - missing limiter fails closed
+  ---
+  duration_ms: 0.765823
+  type: 'test'
+  ...
+# Subtest: shared limiter failure fails closed without fallback
+ok 124 - shared limiter failure fails closed without fallback
+  ---
+  duration_ms: 1.085537
+  type: 'test'
+  ...
+# Subtest: invalid client IP denied before limiter
+ok 125 - invalid client IP denied before limiter
+  ---
+  duration_ms: 0.481423
+  type: 'test'
+  ...
+# (node:4900) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: actual 0001–0008 migrations: two projects, real grant/activation/recovery, signed renew, replay and isolation
+ok 126 - actual 0001–0008 migrations: two projects, real grant/activation/recovery, signed renew, replay and isolation
+  ---
+  duration_ms: 339.742147
+  type: 'test'
+  ...
+# Subtest: actual slot and license lifecycle: package cap, downgrade, cleanup, suspend/resume, project disable, revoke and device replacement
+ok 127 - actual slot and license lifecycle: package cap, downgrade, cleanup, suspend/resume, project disable, revoke and device replacement
+  ---
+  duration_ms: 267.295036
+  type: 'test'
+  ...
+# Subtest: legacy co-deployment isolation, owner receipt scope and dashboard security
+ok 128 - legacy co-deployment isolation, owner receipt scope and dashboard security
+  ---
+  duration_ms: 100.561653
+  type: 'test'
+  ...
+# Subtest: online slot check returns live feature mask and revision, never stale lease policy
+ok 129 - online slot check returns live feature mask and revision, never stale lease policy
+  ---
+  duration_ms: 101.426963
+  type: 'test'
+  ...
+# Subtest: V13.9 actual identity binding: duplicate, mismatch, replay, project isolation, release and revocation
+ok 130 - V13.9 actual identity binding: duplicate, mismatch, replay, project isolation, release and revocation
+  ---
+  duration_ms: 289.713149
+  type: 'test'
+  ...
+# (node:4902) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: actual 0001–0008 migrations: two projects, real grant/activation/recovery, signed renew, replay and isolation
+ok 131 - actual 0001–0008 migrations: two projects, real grant/activation/recovery, signed renew, replay and isolation
+  ---
+  duration_ms: 295.925183
+  type: 'test'
+  ...
+# Subtest: actual slot and license lifecycle: package cap, downgrade, cleanup, suspend/resume, project disable, revoke and device replacement
+ok 132 - actual slot and license lifecycle: package cap, downgrade, cleanup, suspend/resume, project disable, revoke and device replacement
+  ---
+  duration_ms: 299.593581
+  type: 'test'
+  ...
+# Subtest: legacy co-deployment isolation, owner receipt scope and dashboard security
+ok 133 - legacy co-deployment isolation, owner receipt scope and dashboard security
+  ---
+  duration_ms: 81.019978
+  type: 'test'
+  ...
+# Subtest: online slot check returns live feature mask and revision, never stale lease policy
+ok 134 - online slot check returns live feature mask and revision, never stale lease policy
+  ---
+  duration_ms: 38.477571
+  type: 'test'
+  ...
+# Subtest: V13.9 actual identity binding: duplicate, mismatch, replay, project isolation, release and revocation
+ok 135 - V13.9 actual identity binding: duplicate, mismatch, replay, project isolation, release and revocation
+  ---
+  duration_ms: 115.509967
+  type: 'test'
+  ...
+# Subtest: V13.9.4 combined primary entries default closed and preserve old routes
+ok 136 - V13.9.4 combined primary entries default closed and preserve old routes
+  ---
+  duration_ms: 57.951425
+  type: 'test'
+  ...
+# Subtest: V13.9.4 offline backup recovery rehearsal: populated legacy rows survive 0005–0009, restore to separate SQLite
+ok 137 - V13.9.4 offline backup recovery rehearsal: populated legacy rows survive 0005–0009, restore to separate SQLite
+  ---
+  duration_ms: 37.811436
+  type: 'test'
+  ...
+1..137
+# tests 137
+# suites 0
+# pass 137
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5737.147599
+Dashboard JS syntax checked (not browser acceptance)
+
+=== LEDGER ===
+PASS atomic journal starts in flight
+PASS pending blocks duplicate attempt
+PASS pending never expires
+PASS sent receipt exact identity
+PASS wrong account denied
+PASS unknown attempt denied
+PASS zero message cannot confirm
+PASS one time schedule bounds
+PASS schedule receipt is not immediate send
+PASS scheduled receipt kept past due date
+PASS same schedule target time denied
+PASS terminal seven day boundary
+PASS clock rollback fails closed for new attempt
+PASS uncertain review requires confirmation
+PASS history bound denies rather than evicts
+PASS binary round trip
+PASS truncated or trailing bytes denied
+PASS cross identity binary denied
+PASS duplicate attempt IDs denied
+PASS schedule collision partial snapshot denied
+PASS schedule edit requires provider readback
+PASS schedule cancellation stays historical and frees time
+PASS foreign or changed schedule denied
+PASS terminal retention starts at completion, not creation
+PASS manual review retention starts at review and preserves uncertainty
+PASS staged media pins old receipt across history and new attempt
+PASS clock rollback cannot shorten completion anchor
+27/27 PASS (JVM pure rules; not Android or Telegram runtime)
+
+=== MEDIA ===
+PASS media feature mapping and schedule feature
+PASS media entitlement denies text-only license
+PASS media caption and schedule limits
+PASS photo MIME and file bounds
+PASS video MIME and file bounds
+PASS selection tied to current slot and content URI
+PASS staging path only canonical UUID filename
+PASS unknown and uncertain media preserved
+PASS only terminal known receipt cleanup
+PASS single staged file bound
+PASS strict local time
+PASS daily review is local calendar time
+PASS weekly review skips other days
+PASS review window and dedup
+PASS no missed occurrence catchup or late reminder
+PASS bounded plan duration
+PASS DST nonexistent local time skipped
+PASS only canonical staged names pin receipts
+18/18 PASS (pure JVM; no device or provider I/O)
+
+=== AUTH ===
+PASS: pure Kotlin auth model, 10 scenarios (not Android or native login)
+
+=== EDGE ===
+
+> native-autoposter-edge@10.2.0-ui-review-dev test
+> tsc && node --test test/*.test.mjs
+
+TAP version 13
+# (node:5234) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: enrollment is single-use; refresh rotates; logout revokes
+ok 1 - enrollment is single-use; refresh rotates; logout revokes
+  ---
+  duration_ms: 60.12122
+  type: 'test'
+  ...
+# Subtest: idempotent draft, group opt-in, live and commercial fail closed
+ok 2 - idempotent draft, group opt-in, live and commercial fail closed
+  ---
+  duration_ms: 25.360092
+  type: 'test'
+  ...
+# Subtest: lease fencing, claims, mock outcomes never sent
+ok 3 - lease fencing, claims, mock outcomes never sent
+  ---
+  duration_ms: 26.165747
+  type: 'test'
+  ...
+# Subtest: scheduler materializes one occurrence, skips missed runs
+ok 4 - scheduler materializes one occurrence, skips missed runs
+  ---
+  duration_ms: 14.084111
+  type: 'test'
+  ...
+# Subtest: crash while sending becomes uncertain, never requeued
+ok 5 - crash while sending becomes uncertain, never requeued
+  ---
+  duration_ms: 19.297258
+  type: 'test'
+  ...
+# Subtest: reused refresh revokes replacement token family
+ok 6 - reused refresh revokes replacement token family
+  ---
+  duration_ms: 15.37002
+  type: 'test'
+  ...
+# Subtest: owner emergency stop cancels pending and quarantines in-flight
+ok 7 - owner emergency stop cancels pending and quarantines in-flight
+  ---
+  duration_ms: 16.477559
+  type: 'test'
+  ...
+# Subtest: optimistic draft and template editing; used drafts locked
+ok 8 - optimistic draft and template editing; used drafts locked
+  ---
+  duration_ms: 20.966302
+  type: 'test'
+  ...
+# Subtest: media reservation, checksum, state transitions and protected deletion with fake bucket
+ok 9 - media reservation, checksum, state transitions and protected deletion with fake bucket
+  ---
+  duration_ms: 19.677172
+  type: 'test'
+  ...
+# Subtest: demo multi-account sync preserves numeric identity, opt-in and removal tombstone
+ok 10 - demo multi-account sync preserves numeric identity, opt-in and removal tombstone
+  ---
+  duration_ms: 27.471135
+  type: 'test'
+  ...
+# Subtest: media attachment manifest, ready validation and immutable referenced media
+ok 11 - media attachment manifest, ready validation and immutable referenced media
+  ---
+  duration_ms: 19.962317
+  type: 'test'
+  ...
+# Subtest: once/daily/weekly schedule rules, one-shot materializes once and job cancellation
+ok 12 - once/daily/weekly schedule rules, one-shot materializes once and job cancellation
+  ---
+  duration_ms: 18.332561
+  type: 'test'
+  ...
+# Subtest: schedule edit atomically invalidates queued old version and rejects stale versions
+ok 13 - schedule edit atomically invalidates queued old version and rejects stale versions
+  ---
+  duration_ms: 16.712739
+  type: 'test'
+  ...
+# Subtest: group keyset pagination and native POST state mutation
+ok 14 - group keyset pagination and native POST state mutation
+  ---
+  duration_ms: 15.311424
+  type: 'test'
+  ...
+# Subtest: connection readiness is authenticated and never reports live authorization
+ok 15 - connection readiness is authenticated and never reports live authorization
+  ---
+  duration_ms: 13.456662
+  type: 'test'
+  ...
+# Subtest: permission loss disables target, blocks pending work and requires fresh opt-in
+ok 16 - permission loss disables target, blocks pending work and requires fresh opt-in
+  ---
+  duration_ms: 20.003098
+  type: 'test'
+  ...
+# Subtest: revocation atomically disables targets, pauses schedules, cancels pending jobs, marks in-flight uncertain
+ok 17 - revocation atomically disables targets, pauses schedules, cancels pending jobs, marks in-flight uncertain
+  ---
+  duration_ms: 21.392526
+  type: 'test'
+  ...
+# Subtest: revoked account schedules cannot resume from stale device
+ok 18 - revoked account schedules cannot resume from stale device
+  ---
+  duration_ms: 17.914919
+  type: 'test'
+  ...
+# Subtest: lease takeover recovers pending work immediately and quarantines old sending attempts
+ok 19 - lease takeover recovers pending work immediately and quarantines old sending attempts
+  ---
+  duration_ms: 18.591887
+  type: 'test'
+  ...
+# Subtest: result acknowledgement idempotent, conflicting result or expired lease rejected
+ok 20 - result acknowledgement idempotent, conflicting result or expired lease rejected
+  ---
+  duration_ms: 17.650676
+  type: 'test'
+  ...
+# Subtest: expired sending lease rejects late outcome before recovery
+ok 21 - expired sending lease rejects late outcome before recovery
+  ---
+  duration_ms: 17.886968
+  type: 'test'
+  ...
+# Subtest: scheduler diagnostics record missed, disabled and malformed occurrences independently
+ok 22 - scheduler diagnostics record missed, disabled and malformed occurrences independently
+  ---
+  duration_ms: 17.896161
+  type: 'test'
+  ...
+# Subtest: scheduler queued receipt and health counts are truthful and cron remains gated
+ok 23 - scheduler queued receipt and health counts are truthful and cron remains gated
+  ---
+  duration_ms: 20.386548
+  type: 'test'
+  ...
+# Subtest: cron backlog is bounded to 20 schedules per invocation and drains without duplicates
+ok 24 - cron backlog is bounded to 20 schedules per invocation and drains without duplicates
+  ---
+  duration_ms: 21.209794
+  type: 'test'
+  ...
+# Subtest: owner issues expiring hashed single-use pairing code
+ok 25 - owner issues expiring hashed single-use pairing code
+  ---
+  duration_ms: 15.14114
+  type: 'test'
+  ...
+# Subtest: payment review is owner-only and irreversible, duplicates never approved twice
+ok 26 - payment review is owner-only and irreversible, duplicates never approved twice
+  ---
+  duration_ms: 12.237247
+  type: 'test'
+  ...
+# Subtest: signed entitlement validates signature, deployment, expiry and anti-replay; no delivery
+ok 27 - signed entitlement validates signature, deployment, expiry and anti-replay; no delivery
+  ---
+  duration_ms: 25.237649
+  type: 'test'
+  ...
+# Subtest: wrong deployment binding fails closed for read, pairing, owner and scheduled work
+ok 28 - wrong deployment binding fails closed for read, pairing, owner and scheduled work
+  ---
+  duration_ms: 13.01849
+  type: 'test'
+  ...
+# Subtest: identical owner and worker secrets cannot be used for internal or owner calls
+ok 29 - identical owner and worker secrets cannot be used for internal or owner calls
+  ---
+  duration_ms: 10.521742
+  type: 'test'
+  ...
+# Subtest: owner device management omits hashes, revokes both access and refresh, and audits once
+ok 30 - owner device management omits hashes, revokes both access and refresh, and audits once
+  ---
+  duration_ms: 14.82482
+  type: 'test'
+  ...
+# Subtest: emergency stop pauses schedules and mock resume never automatically reactivates old work
+ok 31 - emergency stop pauses schedules and mock resume never automatically reactivates old work
+  ---
+  duration_ms: 13.573131
+  type: 'test'
+  ...
+# Subtest: permission loss during in-flight simulated job marks outcome uncertain
+ok 32 - permission loss during in-flight simulated job marks outcome uncertain
+  ---
+  duration_ms: 17.594616
+  type: 'test'
+  ...
+# Subtest: standalone Python worker drives real HTTPS requests against local TypeScript API; never claims live send
+ok 33 - standalone Python worker drives real HTTPS requests against local TypeScript API; never claims live send
+  ---
+  duration_ms: 1297.11522
+  type: 'test'
+  ...
+# Subtest: authentication throttle bounded and reset next minute; invalid tokens not accepted
+ok 34 - authentication throttle bounded and reset next minute; invalid tokens not accepted
+  ---
+  duration_ms: 34.09091
+  type: 'test'
+  ...
+# Subtest: JSON content type and malformed UTF-8 rejected
+ok 35 - JSON content type and malformed UTF-8 rejected
+  ---
+  duration_ms: 16.179665
+  type: 'test'
+  ...
+# Subtest: correct checksum cannot disguise non-image payload
+ok 36 - correct checksum cannot disguise non-image payload
+  ---
+  duration_ms: 9.514234
+  type: 'test'
+  ...
+# Subtest: public health never claims production or live readiness
+ok 37 - public health never claims production or live readiness
+  ---
+  duration_ms: 9.804325
+  type: 'test'
+  ...
+# Subtest: bot pilot is opt-in, identity pinned, mode isolated and records only authorized real receipts
+ok 38 - bot pilot is opt-in, identity pinned, mode isolated and records only authorized real receipts
+  ---
+  duration_ms: 29.413001
+  type: 'test'
+  ...
+# Subtest: pilot permission loss blocks delivery; fresh opt-in required; local revocation terminal
+ok 39 - pilot permission loss blocks delivery; fresh opt-in required; local revocation terminal
+  ---
+  duration_ms: 24.711807
+  type: 'test'
+  ...
+# Subtest: pilot cron and provider cooldown are persistent; default and dual mode refuse execution
+ok 40 - pilot cron and provider cooldown are persistent; default and dual mode refuse execution
+  ---
+  duration_ms: 33.315364
+  type: 'test'
+  ...
+# Subtest: live pilot rejects media before queuing or scheduling; demo cannot claim pilot jobs
+ok 41 - live pilot rejects media before queuing or scheduling; demo cannot claim pilot jobs
+  ---
+  duration_ms: 18.403175
+  type: 'test'
+  ...
+# Subtest: owner must explicitly activate only the matching configured pilot after pause
+ok 42 - owner must explicitly activate only the matching configured pilot after pause
+  ---
+  duration_ms: 13.855156
+  type: 'test'
+  ...
+# Subtest: pilot receipt disables target atomically and exposes receipt only to enrolled client
+ok 43 - pilot receipt disables target atomically and exposes receipt only to enrolled client
+  ---
+  duration_ms: 22.050215
+  type: 'test'
+  ...
+# Subtest: real pilot receipt message ID visible through activity endpoints
+ok 44 - real pilot receipt message ID visible through activity endpoints
+  ---
+  duration_ms: 27.589561
+  type: 'test'
+  ...
+# Subtest: media pilot: scoped attachment access, ordered receipts, replay and cron
+ok 45 - media pilot: scoped attachment access, ordered receipts, replay and cron
+  ---
+  duration_ms: 29.71775
+  type: 'test'
+  ...
+# Subtest: media pilot refuses unready, unsupported or excessive files; mode changes recheck authorization
+ok 46 - media pilot refuses unready, unsupported or excessive files; mode changes recheck authorization
+  ---
+  duration_ms: 24.006998
+  type: 'test'
+  ...
+# Subtest: owner session monitor is opt-in, fenced, read-only and expires
+ok 47 - owner session monitor is opt-in, fenced, read-only and expires
+  ---
+  duration_ms: 17.796142
+  type: 'test'
+  ...
+# Subtest: owner channel mode is isolated, explicitly enabled, fenced and text-only
+ok 48 - owner channel mode is isolated, explicitly enabled, fenced and text-only
+  ---
+  duration_ms: 32.073671
+  type: 'test'
+  ...
+# Subtest: owner mode refuses mixed config and stale channel permission
+ok 49 - owner mode refuses mixed config and stale channel permission
+  ---
+  duration_ms: 15.863456
+  type: 'test'
+  ...
+# Subtest: owner resume requires owner confirmation and discards prior pending work
+ok 50 - owner resume requires owner confirmation and discards prior pending work
+  ---
+  duration_ms: 18.06999
+  type: 'test'
+  ...
+# Subtest: owner media mode explicit opt-in, scheduling, job-scoped download, complete receipts
+ok 51 - owner media mode explicit opt-in, scheduling, job-scoped download, complete receipts
+  ---
+  duration_ms: 29.358785
+  type: 'test'
+  ...
+# Subtest: owner media permissions and flags are rechecked before irreversible send
+ok 52 - owner media permissions and flags are rechecked before irreversible send
+  ---
+  duration_ms: 28.442801
+  type: 'test'
+  ...
+# Subtest: customer workspace writes require current license; payment and safety operations remain accessible
+ok 53 - customer workspace writes require current license; payment and safety operations remain accessible
+  ---
+  duration_ms: 24.222609
+  type: 'test'
+  ...
+# Subtest: cached entitlement expiry mismatch fails closed
+ok 54 - cached entitlement expiry mismatch fails closed
+  ---
+  duration_ms: 19.247373
+  type: 'test'
+  ...
+# Subtest: bot sync cannot mutate permission after worker lease changes between heartbeat and batch
+ok 55 - bot sync cannot mutate permission after worker lease changes between heartbeat and batch
+  ---
+  duration_ms: 16.522406
+  type: 'test'
+  ...
+# Subtest: bot sync rejects credential fields and requires new opt-in after stale permission
+ok 56 - bot sync rejects credential fields and requires new opt-in after stale permission
+  ---
+  duration_ms: 18.477276
+  type: 'test'
+  ...
+# Subtest: bot resume clears old opt-ins, pending jobs, schedules and fence
+ok 57 - bot resume clears old opt-ins, pending jobs, schedules and fence
+  ---
+  duration_ms: 24.138483
+  type: 'test'
+  ...
+# Subtest: readiness is authenticated, distinguishes mode, permission, cooldown and stale state, never certifies live
+ok 58 - readiness is authenticated, distinguishes mode, permission, cooldown and stale state, never certifies live
+  ---
+  duration_ms: 18.094928
+  type: 'test'
+  ...
+# Subtest: exact job detail is authenticated, independent of list limit, excludes attempt tokens and payload
+ok 59 - exact job detail is authenticated, independent of list limit, excludes attempt tokens and payload
+  ---
+  duration_ms: 20.136702
+  type: 'test'
+  ...
+# Subtest: personal sync reports conflict instead of success after lease is invalidated mid-request
+ok 60 - personal sync reports conflict instead of success after lease is invalidated mid-request
+  ---
+  duration_ms: 11.773165
+  type: 'test'
+  ...
+# Subtest: future channel verification is not accepted as fresh
+ok 61 - future channel verification is not accepted as fresh
+  ---
+  duration_ms: 14.157906
+  type: 'test'
+  ...
+# Subtest: revoked account history is authenticated, paginated, and preserves local audit semantics
+ok 62 - revoked account history is authenticated, paginated, and preserves local audit semantics
+  ---
+  duration_ms: 20.120853
+  type: 'test'
+  ...
+# Subtest: device logout removes all current token hashes and remains revoked
+ok 63 - device logout removes all current token hashes and remains revoked
+  ---
+  duration_ms: 10.849391
+  type: 'test'
+  ...
+# Subtest: refresh replay clears successor credential material
+ok 64 - refresh replay clears successor credential material
+  ---
+  duration_ms: 13.667936
+  type: 'test'
+  ...
+# Subtest: owner device revocation clears current hashes and retains audit record
+ok 65 - owner device revocation clears current hashes and retains audit record
+  ---
+  duration_ms: 12.946173
+  type: 'test'
+  ...
+# Subtest: Android POST editing aliases preserve optimistic locking and template delete version
+ok 66 - Android POST editing aliases preserve optimistic locking and template delete version
+  ---
+  duration_ms: 20.218388
+  type: 'test'
+  ...
+# Subtest: Android edit aliases do not bypass customer entitlement or device auth
+ok 67 - Android edit aliases do not bypass customer entitlement or device auth
+  ---
+  duration_ms: 16.518641
+  type: 'test'
+  ...
+# Subtest: dashboard separates mock receipt from real failed count without changing stored job state
+ok 68 - dashboard separates mock receipt from real failed count without changing stored job state
+  ---
+  duration_ms: 20.140352
+  type: 'test'
+  ...
+1..68
+# tests 68
+# suites 0
+# pass 68
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2721.929139
+
+=== PYTHON ===
+.............../mnt/data/v147work/TGPostOne-V14.6-offline/scripts/cloud_backup.py:89: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5f85e0>
+  db.execute(sql)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/mnt/data/v147work/TGPostOne-V14.6-offline/scripts/cloud_backup.py:89: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5f88b0>
+  db.execute(sql)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/mnt/data/v147work/TGPostOne-V14.6-offline/scripts/cloud_backup.py:89: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5f8b80>
+  db.execute(sql)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/mnt/data/v147work/TGPostOne-V14.6-offline/scripts/cloud_backup.py:89: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5f8c70>
+  db.execute(sql)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+........../usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5f8d60>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5f9030>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5f89a0>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5f8a90>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5f8f40>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5f8c70>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5f88b0>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5f8e50>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5f8b80>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5f85e0>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5f9c60>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5f9a80>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5f9d50>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fa020>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5f9f30>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fa110>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fa3e0>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fa4d0>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fa6b0>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fa5c0>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fa890>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fa7a0>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fa200>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5faa70>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fab60>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fae30>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fb010>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fb100>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fb3d0>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fac50>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fb1f0>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fb2e0>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fb4c0>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fb5b0>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fb790>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fb6a0>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fb880>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+............/usr/lib/python3.13/pathlib/_local.py:128: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a550040>
+  path = os.fspath(arg)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/pathlib/_local.py:128: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a550d60>
+  path = os.fspath(arg)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/pathlib/_local.py:128: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5504f0>
+  path = os.fspath(arg)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/pathlib/_local.py:128: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a550400>
+  path = os.fspath(arg)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+........................................./usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5fa110>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5504f0>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a550130>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a550310>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a550400>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a550d60>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a550040>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a550b80>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a550a90>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a550f40>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a551120>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a551300>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5515d0>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5516c0>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5517b0>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5518a0>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a551990>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a551030>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a551a80>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a550e50>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5514e0>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90b3314e0>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a551b70>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a551d50>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5513f0>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a551c60>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a551210>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a551f30>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a552020>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/linecache.py:184: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a552110>
+  def lazycache(filename, module_globals):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+INFO <Server sockets=(<asyncio.TransportSocket fd=3, family=2, type=1, proto=6, laddr=('127.0.0.1', 40439)>,)> is serving
+............................................................./usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5518a0>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/usr/lib/python3.13/unittest/mock.py:2247: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fc90a5517b0>
+  def __init__(self, name, parent):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+..............
+----------------------------------------------------------------------
+Ran 153 tests in 8.307s
+
+OK
+ELF 16 KiB ABI checks passed; separate zipalign and device load still required.
+
+=== STATIC ===
+*.py checked 48 errors 0
+
+*.xml checked 12 errors 0
+
+*.json checked 24 errors 0
+
+*.sh checked 9 errors 0
+
+Declared Android plugin/dependency inventory (not resolved or scanned):
+id("com.android.application") version "8.8.2" apply false
+id("org.jetbrains.kotlin.android") version "2.1.10" apply false
+id("org.jetbrains.kotlin.plugin.compose") version "2.1.10" apply false
+plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
+testImplementation("junit:junit:4.13.2")
+implementation("androidx.annotation:annotation:1.9.1")
+androidTestImplementation("androidx.test:runner:1.6.2")
+androidTestImplementation("androidx.test.ext:junit:1.2.1")
+implementation(platform("androidx.compose:compose-bom:2025.02.00"))
+implementation("androidx.activity:activity-compose:1.10.1")
+implementation("androidx.compose.material3:material3")
+implementation("androidx.compose.foundation:foundation")
+implementation("androidx.compose.ui:ui")
+implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
+Declared Python requirements:
+worker-engine/requirements.txt 
+# Mock runtime uses only Python standard library.
+# Optional vault development tests use cryptography; no live connector included.
+cryptography==51.0.1
+
+worker-engine/requirements-personal.txt 
+-r requirements.txt
+telethon==1.45.0
+
+Node lockfile entries: 1
+Android SDK: not available
+Gradle: None
+Generated TDLib: False

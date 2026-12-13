@@ -103,6 +103,24 @@ internal class ProjectLicenseClient(context:Context,private val project:String,p
             }finally{n.fill(0)}
         }catch(e:Exception){lease=null;throw e}
     }
+    /** Server list includes all devices; only expose local slots to the UI. */
+    fun slotSnapshot():ProjectSlotSnapshot=synchronized(lock){
+        try{
+            val expected=checkNotNull(currentLease())
+            val out=slotAction("list","-")
+            check(currentLease()===expected)
+            check(exact(out,"project","device","limit","used","available","slots"))
+            val rows=out.getJSONArray("slots")
+            check(rows.length()<=30)
+            val items=(0 until rows.length()).map{index->
+                val row=rows.getJSONObject(index)
+                check(exact(row,"slot_id","device_id","state"))
+                ProjectSlotRow(row.getString("slot_id"),row.getString("device_id"),row.getString("state"))
+            }
+            ProjectSlotSnapshot.validate(expected.binding.device.toString(),expected.limit,
+                out.get("limit") as Int,out.get("used") as Int,out.get("available") as Int,items)
+        }catch(e:Exception){invalidate();throw e}
+    }
     /** Local eligibility only; owner must still verify cleanup before final release. */
     fun requestSlotRetirement(slot:UUID,logoutObserved:Boolean):Boolean=synchronized(lock){
         try{
@@ -163,6 +181,12 @@ internal class ProjectLicenseClient(context:Context,private val project:String,p
             check(foregroundGate.valid(epoch)&&currentLease()===current&&current.validAt(SystemClock.elapsedRealtime()))
             true
         }catch(_:Exception){lease=null;false}
+    }
+    /** Entitlement check for a local, non-sending review reminder. */
+    fun authorizeReview(slot:UUID,providerId:Long,weekly:Boolean):Boolean=synchronized(lock){
+        if(!checkNativeIdentity(slot,providerId))return@synchronized false
+        val current=currentLease()?:return@synchronized false
+        FeaturePolicy.allows(current.featureMask,if(weekly)PostingFeature.WEEKLY else PostingFeature.DAILY)
     }
     fun invalidate()=synchronized(lock){lease=null;leaseEpoch=null}
     companion object{private val lock=Any()}

@@ -1,0 +1,40 @@
+{
+  "baseline": "TGPostOne-V14.7-Offline-Full-Source.zip",
+  "baseline_sha256": "a17728c10a88af0d1262a0eac182fb0c58dd3d6a9d2622932507cd530d7490b2",
+  "baseline_files": 582,
+  "missing": [],
+  "changed": [
+    {
+      "path": "android/app/src/main/java/com/nativeautoposter/pro/nativeengine/ProjectMediaRules.kt",
+      "before": "1d14a200976e73e82142f68d7887329d9c9f4c1ddf124c49d557658eba69c4c8",
+      "after": "9947083d58ce511b4dd209819806d5e90d75f720c63fc081505f9be856fb5515"
+    },
+    {
+      "path": "android/app/src/main/java/com/nativeautoposter/pro/nativeengine/ProjectPostStore.kt",
+      "before": "662b312ff3a836af02f92fe21df2dd1244f21f1634851de56482615997cb5d88",
+      "after": "de25f2cc33a02ff80d4d0de5fd248e70e252224c384b7433ec2effee552900f5"
+    },
+    {
+      "path": "android/app/src/native/java/com/nativeautoposter/pro/nativeengine/ProjectNativeLoginPanel.kt",
+      "before": "df7dcb771fde17851136cdeb53ac6175efad3bf7f5304950216f2b1af4cfa6c4",
+      "after": "76c966feca9ef7facb1b88a1479019cdfd5b8971adb9d0aa6666317cb5be34b8"
+    },
+    {
+      "path": "android/app/src/nativeAndroidTest/java/com/nativeautoposter/pro/nativeengine/ProjectPostStoreTest.kt",
+      "before": "0127709f2234c7abb336b66d4fcb5c17ac1b8b8d57198084214dacb6337f9e7d",
+      "after": "e05ac0f25ce44ec661d4caf62964f0a5d24ba868295151ba54c69db8ad658fda"
+    },
+    {
+      "path": "tests/android/ProjectMediaReviewHost.kt",
+      "before": "d5b7022d8f58dad0304303812a3011287ec389abb5c2dc6ca77ce8512ab482fb",
+      "after": "e89db5550500649e76dae2ba20de7de37e473e2cb715d2b9114b3065bcc4fb63"
+    }
+  ],
+  "static_counts": {
+    ".xml": 12,
+    ".json": 25,
+    ".py": 48,
+    ".sh": 9
+  },
+  "static_errors": []
+}

@@ -1,0 +1,22 @@
+TGPostOne V14.7 — Offline hardening checkpoint; not a production release
+Permanent purpose: One Master Admin, One Central License Server, One Permanent License Database, One Reusable Source Code, Multiple Independent Projects.
+Baseline: TGPostOne-V14.6-Offline-Full-Source.zip (578 files).
+No GitHub write, Actions, APK build, live registration, cloud deployment, migration, secret or signing change in this batch.
+
+Implemented:
+- V2 post ledger records actual completion/review time (monotonic with respect to previous recorded wall time), preserving existing binary format and account identity.
+- Clean known terminal staged media before ledger retention; pin matching receipt for any remaining canonical media filename, including unsuccessful cleanup and reviewed uncertain media. Unknown files are not automatically deleted. No new retry or send paths.
+- Schedule edit has a separate time input; history states distinguish accepted schedule from confirmed send and uncertain delivery, in BN/EN.
+- Added three real Android instrumentation test cases for AtomicFile/media retention; authored but NOT run (SDK missing).
+- Re-executed local test suites; static declaration inventory and syntax checks. No external vulnerability database queried.
+
+Executed test results (counts are test/scenario executions, not proof of independent feature acceptance): 137 Node license + 48 staged SQLite + 27 ledger JVM + 18 media/review JVM + 10 auth JVM + 68 Edge API + 153 Python = 461 passed, no failing tests reported. Five new pure JVM cases versus V14.6; broader suites also executed. Python emits ResourceWarning for unclosed test SQLite connections, not a test failure; investigate in next QA. Tests use local fixtures/mock adapters where designed and do not prove Cloudflare or Telegram behavior. See actual logs. Static syntax: 48 Python, 12 XML, 24 JSON, 9 shell files parsed, no reported errors. This is not a resolved dependency vulnerability scan.
+
+Release blockers / next gates:
+1. Android SDK 35, Gradle 8.10.2 and generated pinned TDLib are absent in this local environment. No full Android/Kotlin/Compose/TDLib compile, lint, 4/16 KiB emulator run, native instrumentation or physical device measurements. Verify actual generated TdApi compatibility; use existing verified ABI artifacts only after provenance/integrity check. Full source integration is not certified.
+2. Reviewed uncertain/unknown staged media is preserved, blocks further media staging; explicit safe recovery after provider closure still needs design and runtime verification. No automatic retry. Schedule edit/cancel unconfirmed after provider changes requires readback/reconciliation; server schedules can outlive license revocation.
+3. Only creator-owned ordinary groups/channels, one explicit destination, one session at a time. No unsolicited recurring advertising or provider bypass. Daily/weekly local review notification only, not unattended recurring posting. Background review reboot, notification permissions, expiry, cancellation, battery and storage behavior require device tests. No full premium UI visual/UX acceptance yet.
+4. Declared dependencies inventoried, no current OSV/pip vulnerability scan or resolved Maven inventory. Run authorized vulnerability/security review before release, including any findings and test warnings. No blanket clean security claim.
+5. Existing build gates remain private acceptance-only; versionCode 39 for V2, original application ID com.nativeautoposter.pro.customer, signing configuration unchanged. Check installed version and permanent signing fingerprint before upgrade; do not reset old data. Legacy migration and project switching remain protected, not accepted on device. Verify private workflow source pin, no secrets or activation key in public logs/artifacts.
+6. First actual project registration (real separate operational origin, approved hosting, business label), owner-approved V2 grant, signed lease and account lifecycle not done; no live OTP/2FA, real send, media or physical acceptance in this batch. Do not replace permanent D1 or rerun one-time deployment.
+7. Before any GitHub write, review full source changes and complete remaining local source blockers where possible; only then consolidate reviewed changes in one branch. Do not publish APK or deploy until native compile/CI, resolved dependency audit, real license/runtime and physical device gates pass. V15.0 remains target.

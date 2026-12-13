@@ -49,32 +49,43 @@ internal object ProjectCandidateMode {
     var phase by remember { mutableStateOf<EnrollmentPhase?>(null) }
     var lease by remember { mutableStateOf<ProjectLease?>(null) }
     var slots by remember { mutableStateOf<List<Pair<String,String>>>(emptyList()) }
-    var used by remember { mutableIntStateOf(0) }
+    var slotView by remember { mutableStateOf<ProjectSlotView?>(null) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
     var code by remember(ProjectCandidateMode.foreground){mutableStateOf("")}
     var pendingSlot by remember { mutableStateOf<String?>(null) }
     var lastNetwork by remember { mutableLongStateOf(0L) }
     val foreground=ProjectCandidateMode.foreground
+    fun clearSlots(){slotView=null;slots=emptyList()}
     suspend fun readSlots(c:ProjectLicenseClient){
-        val response=withContext(Dispatchers.IO){c.slotAction("list","-")}
-        val a=response.getJSONArray("slots")
-        val count=response.getInt("used")
-        check(count in 0..30&&a.length()==count)
-        slots=(0 until a.length()).map{val row=a.getJSONObject(it);row.getString("slot_id") to row.getString("state")}
-        used=count
+        val epoch=checkNotNull(ProjectCandidateMode.captureForeground())
+        val view=withContext(Dispatchers.IO){
+            val current=checkNotNull(c.currentLease())
+            val snapshot=c.slotSnapshot()
+            check(c.currentLease()===current)
+            ProjectSlotView(snapshot,epoch,current.revision)
+        }
+        check(ProjectCandidateMode.validForeground(epoch))
+        slotView=view
+        slots=view.snapshot.local.map{it.id to it.state}
         pendingSlot=null
     }
     fun action(run:suspend (ProjectLicenseClient)->Unit){
         val c=client?:return
         if(busy||!foreground||!projectNativeIdle())return
+        val epoch=ProjectCandidateMode.captureForeground()?:return
         val now=android.os.SystemClock.elapsedRealtime()
         if(lastNetwork>0&&now-lastNetwork<3000)return
         lastNetwork=now;busy=true;notice=""
         scope.launch{
-            try{run(c);phase=withContext(Dispatchers.IO){c.enrollmentPhase()};lease=if(ProjectCandidateMode.foreground)withContext(Dispatchers.IO){c.currentLease()}else null}
+            try{
+                run(c);phase=withContext(Dispatchers.IO){c.enrollmentPhase()}
+                val next=withContext(Dispatchers.IO){c.currentLease()}
+                lease=next.takeIf{ProjectCandidateMode.validForeground(epoch)}
+                if(lease==null)clearSlots()
+            }
             catch(e:CancellationException){throw e}
-            catch(_:Exception){withContext(Dispatchers.IO){c.invalidate()};lease=null;slots=emptyList();notice="FAILED";phase=runCatching{withContext(Dispatchers.IO){c.enrollmentPhase()}}.getOrNull()}
+            catch(_:Exception){withContext(Dispatchers.IO){c.invalidate()};lease=null;clearSlots();notice="FAILED";phase=runCatching{withContext(Dispatchers.IO){c.enrollmentPhase()}}.getOrNull()}
             finally{busy=false}
         }
     }
@@ -84,20 +95,24 @@ internal object ProjectCandidateMode {
         catch(_:Exception){notice="CONFIG"}
     }
     LaunchedEffect(foreground,client){
-        if(!foreground){lease=null;slots=emptyList();client?.let{withContext(Dispatchers.IO){it.invalidate()}}}
+        if(!foreground){lease=null;clearSlots();client?.let{withContext(Dispatchers.IO){it.invalidate()}}}
         else while(true){
             delay(1000)
             val c=client?:continue
             if(!busy&&phase==EnrollmentPhase.BOUND&&projectNativeIdle()){
                 lease=withContext(Dispatchers.IO){c.currentLease()}
-                if(lease==null&&android.os.SystemClock.elapsedRealtime()-lastNetwork>=60_000L)
+                val current=lease
+                val epoch=ProjectCandidateMode.captureForeground()
+                val valid=epoch!=null&&current!=null&&slotView?.validFor(epoch,current.revision,current.limit)==true
+                if(!valid)clearSlots()
+                if(!valid&&android.os.SystemClock.elapsedRealtime()-lastNetwork>=60_000L)
                     action{check(withContext(Dispatchers.IO){it.refresh()});readSlots(it)}
             }
         }
     }
     Text(tr("প্রজেক্ট লাইসেন্স","Project license"),style=MaterialTheme.typography.headlineSmall)
     Text(BuildConfig.TGP_PROJECT_ID)
-    Text(tr("লাইসেন্স ও স্লট পরীক্ষা। অনুমোদিত private build-এ শুধু Telegram লগইন পরীক্ষা। পোস্টিং বন্ধ।","License and slot acceptance. Private approved build may test login only. Posting remains locked."))
+    Text(tr("লাইসেন্স ও স্লট যাচাই। অনুমোদিত private build-এ সক্রিয় ফিচার ব্যবহার করুন।","License and slot verification. Only explicitly enabled private-build features are available."))
     if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
     if(notice=="CONFIG")Text(tr("প্রজেক্ট কনফিগ বা পুরোনো ডেটা যাচাই প্রয়োজন। ডেটা মুছবেন না।","Project configuration or legacy data needs review. Do not clear data."))
     if(notice=="FAILED")Text(tr("অনুরোধ ব্যর্থ বা অনিশ্চিত। পুনরায় যাচাই করুন।","Request failed or unconfirmed. Verify again."))
@@ -110,9 +125,19 @@ internal object ProjectCandidateMode {
         EnrollmentPhase.BOUND->{
             Button(enabled=!busy&&foreground&&projectNativeIdle(),onClick={action{check(withContext(Dispatchers.IO){it.refresh()});readSlots(it)}}){Text(tr("অনলাইনে যাচাই","Verify online"))}
             val l=lease
-            if(l!=null&&foreground){
-                Text(tr("প্যাকেজ / ব্যবহৃত স্লট: ","Package / used slots: ")+l.limit+" / "+used)
-                Button(enabled=!busy&&projectNativeIdle()&&pendingSlot==null&&used<l.limit,onClick={val id=UUID.randomUUID().toString();pendingSlot=id;action{withContext(Dispatchers.IO){it.slotAction("allocate",id)};readSlots(it)}}){Text(tr("স্লট বরাদ্দ","Reserve slot"))}
+            val epoch=ProjectCandidateMode.captureForeground()
+            val view=slotView?.takeIf{l!=null&&epoch!=null&&it.validFor(epoch,l.revision,l.limit)}
+            if(l!=null&&foreground&&view!=null){
+                Card(Modifier.fillMaxWidth()){
+                    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                        Text(tr("অ্যাকাউন্ট প্যাকেজ","Account package"),style=MaterialTheme.typography.titleMedium)
+                        Text("${view.snapshot.used} / ${l.limit}",style=MaterialTheme.typography.headlineMedium)
+                        LinearProgressIndicator(progress={ (view.snapshot.used.toFloat()/l.limit).coerceIn(0f,1f) },modifier=Modifier.fillMaxWidth())
+                        Text(tr("অবশিষ্ট স্লট: ","Available slots: ")+view.snapshot.available)
+                        Text(tr("এই ডিভাইসের স্লট: ","Slots on this device: ")+slots.size,style=MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Button(enabled=!busy&&projectNativeIdle()&&pendingSlot==null&&view.canAllocate(),onClick={action{val id=UUID.randomUUID().toString();pendingSlot=id;withContext(Dispatchers.IO){it.slotAction("allocate",id)};readSlots(it)}}){Text(tr("স্লট বরাদ্দ","Reserve slot"))}
                 for((id,state) in slots){
                     Text(id+" · "+state,style=MaterialTheme.typography.bodySmall)
                     OutlinedButton(enabled=!busy&&projectNativeIdle()&&state=="available",onClick={action{withContext(Dispatchers.IO){it.slotAction("check",id)};readSlots(it)}}){Text(tr("অনুমতি যাচাই","Check permission"))}
@@ -121,7 +146,7 @@ internal object ProjectCandidateMode {
                     OutlinedButton(enabled=!busy&&projectNativeIdle()&&state!="release-pending",onClick={action{check(withContext(Dispatchers.IO){it.requestSlotRetirement(UUID.fromString(id),logoutObserved)});readSlots(it)}}){Text(tr("স্লট মুক্তির অনুরোধ","Request release"))}
                 }
             }
-            client?.let { ProjectNativeLoginPanel(bn,it,slots.filter{row->row.second=="available"}.map{row->row.first},foreground&&!busy&&l!=null) }
+            client?.let { ProjectNativeLoginPanel(bn,it,slots.filter{row->row.second=="available"}.map{row->row.first},foreground&&!busy&&l!=null&&view!=null) }
         }
         null->Unit
     }

@@ -20,9 +20,12 @@ internal object OwnerMediaStage {
         for(suffix in listOf(".image",".mp4")) File(root,attempt.toString()+suffix).delete()
     }
     fun prepare(context:Context,slot:UUID,attempt:UUID,source:OwnerMediaInput,caption:String,checkActive:()->Unit={}):Pair<File,TdApi.InputMessageContent> {
+        return prepareIn(context,File(context.noBackupFilesDir,"owner-post-media-v1/$slot"),attempt,source,caption,checkActive)
+    }
+    /** Caller supplies a private project-scoped directory, never a URI-derived path. */
+    fun prepareIn(context:Context,root:File,attempt:UUID,source:OwnerMediaInput,caption:String,checkActive:()->Unit={}):Pair<File,TdApi.InputMessageContent> {
         checkActive()
         require(source.uri.scheme=="content" && caption.length<=OwnerMediaRules.CAPTION_MAX && !caption.contains('\u0000'))
-        val root=File(context.noBackupFilesDir,"owner-post-media-v1/$slot")
         check(root.isDirectory || root.mkdirs())
         val limit=OwnerMediaRules.maxBytes(source.kind)
         val file=File(root,attempt.toString()+if(source.kind==OwnerMediaKind.PHOTO)".image" else ".mp4")

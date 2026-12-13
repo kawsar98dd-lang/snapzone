@@ -1,0 +1,23 @@
+{
+  "baseline_files": 570,
+  "removed": [],
+  "modified": [
+    "android/app/src/main/AndroidManifest.xml",
+    "android/app/src/main/java/com/nativeautoposter/pro/nativeengine/NativeEntry.kt",
+    "android/app/src/main/java/com/nativeautoposter/pro/nativeengine/NativeVault.kt",
+    "android/app/src/main/java/com/nativeautoposter/pro/nativeengine/ProjectActivationPanel.kt",
+    "android/app/src/main/java/com/nativeautoposter/pro/nativeengine/ProjectLicenseClient.kt",
+    "android/app/src/native/java/com/nativeautoposter/pro/nativeengine/OwnerMediaInput.kt",
+    "android/app/src/native/java/com/nativeautoposter/pro/nativeengine/ProjectNativeLoginPanel.kt"
+  ],
+  "added_code_and_test_files": [
+    "android/app/src/main/java/com/nativeautoposter/pro/nativeengine/ProjectMediaRules.kt",
+    "android/app/src/main/java/com/nativeautoposter/pro/nativeengine/ProjectReviewJobService.kt",
+    "android/app/src/main/java/com/nativeautoposter/pro/nativeengine/ProjectReviewRules.kt",
+    "scripts/test-v146-offline-media-review.sh",
+    "tests/android/ProjectMediaReviewHost.kt"
+  ],
+  "unchanged_protected_paths": 157,
+  "baseline_sha256": "ca4f866c426dbc2de1f182d06f5f90e8b578dc8c02de65ddc599cec5fb7a761d",
+  "note": "Delta recorded before adding V14.6 documentation and test logs."
+}

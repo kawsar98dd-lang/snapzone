@@ -1,0 +1,37 @@
+{
+  "baseline_sha256": "009a884a550164e0f00a330c9bdb46fce25a57d33d5533f53fd292fbc30a6229",
+  "baseline_files": 578,
+  "removed": [],
+  "changed": {
+    "android/app/src/main/java/com/nativeautoposter/pro/nativeengine/ProjectMediaRules.kt": {
+      "before": "2b83bc9d5da61c3f7b65dc7b1cdf32307229aedf3be87c358c0232e686fb3f13",
+      "after": "1d14a200976e73e82142f68d7887329d9c9f4c1ddf124c49d557658eba69c4c8"
+    },
+    "android/app/src/main/java/com/nativeautoposter/pro/nativeengine/ProjectPostLedger.kt": {
+      "before": "b03c10a74a72c0b90050e4946a2f1781769b0d4dfaeef33c429675cff1de1dda",
+      "after": "f229ed8ab7688dabe44fc17e605ae0f18bf74dfe8dc673f8a884f2c627295534"
+    },
+    "android/app/src/main/java/com/nativeautoposter/pro/nativeengine/ProjectPostStore.kt": {
+      "before": "3b47a979e638399e41f32552be0669ba564bff80fc6dfbdea9eef7428a338164",
+      "after": "662b312ff3a836af02f92fe21df2dd1244f21f1634851de56482615997cb5d88"
+    },
+    "android/app/src/native/java/com/nativeautoposter/pro/nativeengine/ProjectNativeLoginPanel.kt": {
+      "before": "3481a4cb2290c14b150275561d3c729db986dd5d8073318f2766f21f1db976c8",
+      "after": "df7dcb771fde17851136cdeb53ac6175efad3bf7f5304950216f2b1af4cfa6c4"
+    },
+    "tests/android/ProjectMediaReviewHost.kt": {
+      "before": "6032bd44f099890fadad1ea991296a9b25185c9dac7cf5de1c925b8e46f8e27e",
+      "after": "d5b7022d8f58dad0304303812a3011287ec389abb5c2dc6ca77ce8512ab482fb"
+    },
+    "tests/android/ProjectPostLedgerHost.kt": {
+      "before": "b619627bb25b61a8979e0a483afc01570b5554ab54b5ee9a8c35bef55b64ae4b",
+      "after": "c158a769265c2aa2646a4d59dd952ae5ac8b669cd7d2e11e85375d8698759a7b"
+    }
+  },
+  "added_before_manifest": [
+    "android/app/src/nativeAndroidTest/java/com/nativeautoposter/pro/nativeengine/ProjectPostStoreTest.kt",
+    "docs/v14.7-offline/README.md",
+    "docs/v14.7-offline/verification.txt"
+  ],
+  "note": "Manifest excludes itself."
+}

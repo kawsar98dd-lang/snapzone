@@ -1,0 +1,21 @@
+{
+  "baseline_sha256": "2dc184a0929c9ec02d2dcdd7640de8de44fd23a25c364e729654b42d3a534905",
+  "baseline_files": 562,
+  "removed": [],
+  "changed": [
+    "android/app/build.gradle.kts",
+    "android/app/src/main/java/com/nativeautoposter/pro/nativeengine/NativeVault.kt",
+    "android/app/src/main/java/com/nativeautoposter/pro/nativeengine/ProjectActivationPanel.kt",
+    "android/app/src/native/java/com/nativeautoposter/pro/nativeengine/ProjectNativeLoginPanel.kt"
+  ],
+  "added_before_manifest": [
+    "android/app/src/main/java/com/nativeautoposter/pro/nativeengine/ProjectPostLedger.kt",
+    "android/app/src/main/java/com/nativeautoposter/pro/nativeengine/ProjectPostStore.kt",
+    "docs/v14.5-offline/README.md",
+    "docs/v14.5-offline/ledger-test.txt",
+    "docs/v14.5-offline/license-regression.txt",
+    "scripts/test-v145-offline-ledger.sh",
+    "tests/android/ProjectPostLedgerHost.kt"
+  ],
+  "notes": "No GitHub/Cloudflare changes; source archive only."
+}

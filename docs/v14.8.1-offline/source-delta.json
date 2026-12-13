@@ -1,0 +1,21 @@
+{
+  "baseline_sha256": "91a129e899159babaf5afce720752f654cef52af3e079027e1e08928a8da2036",
+  "changed": [
+    {
+      "path": "android/app/src/main/java/com/nativeautoposter/pro/nativeengine/ProjectPostLedger.kt",
+      "old_sha256": "f229ed8ab7688dabe44fc17e605ae0f18bf74dfe8dc673f8a884f2c627295534",
+      "new_sha256": "88eea0dc4cf53bc63d373f7d1c020f7deed20b4e7848aec9d29c0b413dc5ef63"
+    },
+    {
+      "path": "android/app/src/native/java/com/nativeautoposter/pro/nativeengine/ProjectNativeLoginPanel.kt",
+      "old_sha256": "76c966feca9ef7facb1b88a1479019cdfd5b8971adb9d0aa6666317cb5be34b8",
+      "new_sha256": "2c27ca9ff7007cb23a93a3cd8e6c7cd6e33f66fc1a75f2637a33496752123c22"
+    },
+    {
+      "path": "tests/android/ProjectPostLedgerHost.kt",
+      "old_sha256": "c158a769265c2aa2646a4d59dd952ae5ac8b669cd7d2e11e85375d8698759a7b",
+      "new_sha256": "f169c08e0ea6e67e59eee04e721d0820469bbd298b1f45540971f4875142aa09"
+    }
+  ],
+  "deleted": []
+}

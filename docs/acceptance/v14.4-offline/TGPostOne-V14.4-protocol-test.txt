@@ -1,0 +1,38 @@
+=== ProtocolCheck ===
+PASS valid signature
+PASS project isolation
+PASS nonce binding
+PASS RTT limit
+PASS lease duration
+PASS package limit
+PASS audience
+PASS device binding
+PASS monotonic expiry
+PASS signature tamper
+PASS code format
+PASS signed slot contract
+=== IdentityCheck ===
+PASS canonical identity bytes
+PASS action separation
+PASS identity separation
+PASS project separation
+PASS reject zero
+PASS reject missing
+PASS reject bad slot
+PASS reject identity on old purpose
+=== LogoutCheck ===
+PASS complete logout
+PASS ordinary close
+PASS ambiguous acknowledgement
+PASS no provider transition
+PASS invalidated
+PASS provider error
+=== OwnershipCheck ===
+PASS initial idle
+PASS exclusive acquisition
+PASS closing invalidates admission
+PASS ambiguous close quarantine
+PASS confirmed closure
+PASS stale closure cannot release new owner
+PASS precreation failure release
+PASS 10000 sequential transitions

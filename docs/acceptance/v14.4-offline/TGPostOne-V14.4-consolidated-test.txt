@@ -1,0 +1,941 @@
+test_device_revocation (__main__.ProjectTests.test_device_revocation) ... ok
+test_downgrade (__main__.ProjectTests.test_downgrade) ... ok
+test_expiry (__main__.ProjectTests.test_expiry) ... ok
+test_independent_packages (__main__.ProjectTests.test_independent_packages) ... ok
+test_legacy_grant_unchanged (__main__.ProjectTests.test_legacy_grant_unchanged) ... ok
+test_membership_immutable (__main__.ProjectTests.test_membership_immutable) ... ok
+test_missing_project_atomic (__main__.ProjectTests.test_missing_project_atomic) ... ok
+test_project_disable (__main__.ProjectTests.test_project_disable) ... ok
+test_revoke (__main__.ProjectTests.test_revoke) ... ok
+test_scoped_v1_grant_denied (__main__.ProjectTests.test_scoped_v1_grant_denied) ... ok
+test_scoped_v1_lease_denied (__main__.ProjectTests.test_scoped_v1_lease_denied) ... ok
+test_wrong_device (__main__.ProjectTests.test_wrong_device) ... ok
+test_wrong_project (__main__.ProjectTests.test_wrong_project) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.061s
+
+OK
+test_expiry_limit (__main__.T.test_expiry_limit) ... ok
+test_other_project (__main__.T.test_other_project) ... ok
+test_receipt_immutable (__main__.T.test_receipt_immutable) ... ok
+test_redeem_after_expiry (__main__.T.test_redeem_after_expiry) ... ok
+test_stale (__main__.T.test_stale) ... ok
+test_status (__main__.T.test_status) ... ok
+test_tracking (__main__.T.test_tracking) ... ok
+test_tracking_immutable (__main__.T.test_tracking_immutable) ... ok
+test_tracking_no_delete (__main__.T.test_tracking_no_delete) ... ok
+test_wrong_project (__main__.T.test_wrong_project) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.008s
+
+OK
+test_duplicate_open_grant (__main__.Tests.test_duplicate_open_grant) ... ok
+test_expired (__main__.Tests.test_expired) ... ok
+test_grant_tracking_atomic (__main__.Tests.test_grant_tracking_atomic) ... ok
+test_nonce_replay_cross_purpose (__main__.Tests.test_nonce_replay_cross_purpose) ... ok
+test_package_mismatch (__main__.Tests.test_package_mismatch) ... ok
+test_project_revision (__main__.Tests.test_project_revision) ... ok
+test_redemption_and_replay (__main__.Tests.test_redemption_and_replay) ... ok
+test_registration_audit (__main__.Tests.test_registration_audit) ... ok
+test_revoked_device (__main__.Tests.test_revoked_device) ... ok
+test_revoked_grant (__main__.Tests.test_revoked_grant) ... ok
+test_wrong_project_grant (__main__.Tests.test_wrong_project_grant) ... ok
+test_wrong_project_proof (__main__.Tests.test_wrong_project_proof) ... ok
+test_wrong_project_redeem (__main__.Tests.test_wrong_project_redeem) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.031s
+
+OK
+test_allocate_and_check (__main__.Tests.test_allocate_and_check) ... ok
+test_concurrent_cap (__main__.Tests.test_concurrent_cap) ... ok
+test_disabled_license (__main__.Tests.test_disabled_license) ... ok
+test_expiry (__main__.Tests.test_expiry) ... ok
+test_nonce_replay (__main__.Tests.test_nonce_replay) ... ok
+test_pending_blocks_but_counts (__main__.Tests.test_pending_blocks_but_counts) ... ok
+test_release_and_no_reuse (__main__.Tests.test_release_and_no_reuse) ... ok
+test_retention (__main__.Tests.test_retention) ... ok
+test_revoked_device (__main__.Tests.test_revoked_device) ... ok
+test_wrong_device (__main__.Tests.test_wrong_device) ... ok
+test_wrong_project (__main__.Tests.test_wrong_project) ... ok
+test_wrong_release_project (__main__.Tests.test_wrong_release_project) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.632s
+
+OK
+TAP version 13
+# (node:765) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: grant, proof, atomic enrollment, audit and signed renewal
+ok 1 - grant, proof, atomic enrollment, audit and signed renewal
+  ---
+  duration_ms: 24.951977
+  type: 'test'
+  ...
+# Subtest: concurrent redemption permits only one device and one consumed code
+ok 2 - concurrent redemption permits only one device and one consumed code
+  ---
+  duration_ms: 8.077079
+  type: 'test'
+  ...
+# Subtest: tampered proof, wrong code and stale request leave grant unused
+ok 3 - tampered proof, wrong code and stale request leave grant unused
+  ---
+  duration_ms: 10.670903
+  type: 'test'
+  ...
+# Subtest: expiry and package revision invalidate outstanding grants
+ok 4 - expiry and package revision invalidate outstanding grants
+  ---
+  duration_ms: 11.023402
+  type: 'test'
+  ...
+# Subtest: old unused code cannot enroll after device revocation
+ok 5 - old unused code cannot enroll after device revocation
+  ---
+  duration_ms: 9.371325
+  type: 'test'
+  ...
+# Subtest: trigger failure rolls back enrollment, receipt and code consumption
+ok 6 - trigger failure rolls back enrollment, receipt and code consumption
+  ---
+  duration_ms: 7.14043
+  type: 'test'
+  ...
+# Subtest: inactive customer cannot receive or redeem a grant
+ok 7 - inactive customer cannot receive or redeem a grant
+  ---
+  duration_ms: 5.728725
+  type: 'test'
+  ...
+# (node:766) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: create customer and license atomically; bounded listing
+ok 8 - create customer and license atomically; bounded listing
+  ---
+  duration_ms: 8.721813
+  type: 'test'
+  ...
+# Subtest: package changes, renewal and stale revisions
+ok 9 - package changes, renewal and stale revisions
+  ---
+  duration_ms: 6.797786
+  type: 'test'
+  ...
+# Subtest: suspend and resume invalidate outstanding grant revision
+ok 10 - suspend and resume invalidate outstanding grant revision
+  ---
+  duration_ms: 16.212071
+  type: 'test'
+  ...
+# Subtest: device revoke scoped and license revoke irreversible
+ok 11 - device revoke scoped and license revoke irreversible
+  ---
+  duration_ms: 5.563702
+  type: 'test'
+  ...
+# Subtest: duplicate command or cross-tenant license refused
+ok 12 - duplicate command or cross-tenant license refused
+  ---
+  duration_ms: 4.459057
+  type: 'test'
+  ...
+# Subtest: parallel changes with same revision commit at most once
+ok 13 - parallel changes with same revision commit at most once
+  ---
+  duration_ms: 3.306537
+  type: 'test'
+  ...
+# Subtest: audit failure rolls back change and command; receipts immutable
+ok 14 - audit failure rolls back change and command; receipts immutable
+  ---
+  duration_ms: 3.367981
+  type: 'test'
+  ...
+# Subtest: invalid packages, unexpected fields and malformed pagination rejected
+ok 15 - invalid packages, unexpected fields and malformed pagination rejected
+  ---
+  duration_ms: 2.234651
+  type: 'test'
+  ...
+# (node:767) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: missing context, spoofed headers, wrong audience and wrong owner denied before DB access
+ok 16 - missing context, spoofed headers, wrong audience and wrong owner denied before DB access
+  ---
+  duration_ms: 32.104314
+  type: 'test'
+  ...
+# Subtest: disabled or misconfigured Worker denies even legitimate context
+ok 17 - disabled or misconfigured Worker denies even legitimate context
+  ---
+  duration_ms: 2.18178
+  type: 'test'
+  ...
+# Subtest: cross-origin and missing CSRF header denied; GET has no mutation
+ok 18 - cross-origin and missing CSRF header denied; GET has no mutation
+  ---
+  duration_ms: 3.945332
+  type: 'test'
+  ...
+# Subtest: body bounds, malformed JSON and wrong content type refused
+ok 19 - body bounds, malformed JSON and wrong content type refused
+  ---
+  duration_ms: 6.686321
+  type: 'test'
+  ...
+# Subtest: authenticated customer lifecycle, activation grant and audit readback
+ok 20 - authenticated customer lifecycle, activation grant and audit readback
+  ---
+  duration_ms: 21.814799
+  type: 'test'
+  ...
+# Subtest: unknown input, duplicate query parameters, public routes and key absence fail closed
+ok 21 - unknown input, duplicate query parameters, public routes and key absence fail closed
+  ---
+  duration_ms: 5.435186
+  type: 'test'
+  ...
+# Subtest: dashboard assets require owner access and restrictive CSP; browser script parses
+ok 22 - dashboard assets require owner access and restrictive CSP; browser script parses
+  ---
+  duration_ms: 4.82864
+  type: 'test'
+  ...
+# Subtest: summary reads actual database counts, disjoint states and no fixture values
+ok 23 - summary reads actual database counts, disjoint states and no fixture values
+  ---
+  duration_ms: 6.483617
+  type: 'test'
+  ...
+# Subtest: owner command receipt readback after response loss; no labels or secrets
+ok 24 - owner command receipt readback after response loss; no labels or secrets
+  ---
+  duration_ms: 3.040722
+  type: 'test'
+  ...
+# Subtest: TGPostOne display names retain explicit non-production labels
+ok 25 - TGPostOne display names retain explicit non-production labels
+  ---
+  duration_ms: 2.439143
+  type: 'test'
+  ...
+# Subtest: admin document branding only; existing same-origin asset paths retained
+ok 26 - admin document branding only; existing same-origin asset paths retained
+  ---
+  duration_ms: 0.128295
+  type: 'test'
+  ...
+# (node:804) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 100 synthetic tenants, 3000 allocated entitlement capacity, 200 signed renewals and scoped downgrade
+ok 27 - 100 synthetic tenants, 3000 allocated entitlement capacity, 200 signed renewals and scoped downgrade
+  ---
+  duration_ms: 682.160165
+  type: 'test'
+  ...
+# (node:816) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: single-table probes work against SQLite, check all nine and never return customer fields
+ok 28 - single-table probes work against SQLite, check all nine and never return customer fields
+  ---
+  duration_ms: 4.057083
+  type: 'test'
+  ...
+# Subtest: empty-state review fails closed on missing, malformed, duplicate, nonempty or rejected results
+ok 29 - empty-state review fails closed on missing, malformed, duplicate, nonempty or rejected results
+  ---
+  duration_ms: 1.012205
+  type: 'test'
+  ...
+# (node:826) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: real enrollment then signed renewal; no cache or admin route
+ok 30 - real enrollment then signed renewal; no cache or admin route
+  ---
+  duration_ms: 49.525045
+  type: 'test'
+  ...
+# Subtest: replayed enrollment and renewal cannot add receipts
+ok 31 - replayed enrollment and renewal cannot add receipts
+  ---
+  duration_ms: 22.553426
+  type: 'test'
+  ...
+# Subtest: disabled, missing secret, limiter failure and rate denial have no enrollment side effect
+ok 32 - disabled, missing secret, limiter failure and rate denial have no enrollment side effect
+  ---
+  duration_ms: 12.654586
+  type: 'test'
+  ...
+# Subtest: method, origin, body bounds and malformed proof rejected
+ok 33 - method, origin, body bounds and malformed proof rejected
+  ---
+  duration_ms: 9.710102
+  type: 'test'
+  ...
+# Subtest: revocation and customer suspend deny fresh signed renewal
+ok 34 - revocation and customer suspend deny fresh signed renewal
+  ---
+  duration_ms: 11.904011
+  type: 'test'
+  ...
+# Subtest: lost activation response recovered only for existing matching device key; read-only
+ok 35 - lost activation response recovered only for existing matching device key; read-only
+  ---
+  duration_ms: 15.331051
+  type: 'test'
+  ...
+# Subtest: recovery rejects changed UUID, wrong key, stale/domain-mismatched proofs and suspended/revoked devices
+ok 36 - recovery rejects changed UUID, wrong key, stale/domain-mismatched proofs and suspended/revoked devices
+  ---
+  duration_ms: 21.474269
+  type: 'test'
+  ...
+# ADMIN_ACTIVATION_VERSION_UPLOADED 11111111-1111-4111-8111-111111111111
+# CUSTOMER_ACTIVATION_VERSION_UPLOADED 22222222-2222-4222-8222-222222222222
+# ADMIN_ACTIVATION_VERSION_UPLOADED 11111111-1111-4111-8111-111111111111
+# ADMIN_ACTIVATION_VERSION_UPLOADED 11111111-1111-4111-8111-111111111111
+# CUSTOMER_ACTIVATION_VERSION_UPLOADED 22222222-2222-4222-8222-222222222222
+# ADMIN_ACTIVATION_VERSION_UPLOADED 11111111-1111-4111-8111-111111111111
+# CUSTOMER_ACTIVATION_VERSION_UPLOADED 22222222-2222-4222-8222-222222222222
+# Subtest: enables both exact reviewed candidates customer-first; no service binding or proof routes
+ok 37 - enables both exact reviewed candidates customer-first; no service binding or proof routes
+  ---
+  duration_ms: 31.913347
+  type: 'test'
+  ...
+# Subtest: drift and wrong upload bindings stop before deployment
+ok 38 - drift and wrong upload bindings stop before deployment
+  ---
+  duration_ms: 7.917295
+  type: 'test'
+  ...
+# Subtest: admin deployment rejection leaves already activated Customer and does not retry
+ok 39 - admin deployment rejection leaves already activated Customer and does not retry
+  ---
+  duration_ms: 9.754019
+  type: 'test'
+  ...
+# Subtest: unsafe public Access response stops before any upload; bad Customer smoke prevents Admin deployment
+ok 40 - unsafe public Access response stops before any upload; bad Customer smoke prevents Admin deployment
+  ---
+  duration_ms: 6.541264
+  type: 'test'
+  ...
+# ADMIN_PROOF_UPLOADED 11111111-1111-4111-8111-111111111111
+# ADMIN_PROOF_UPLOADED 11111111-1111-4111-8111-111111111111
+# ADMIN_PROOF_UPLOADED 11111111-1111-4111-8111-111111111111
+# ADMIN_PROOF_UPLOADED 11111111-1111-4111-8111-111111111111
+# Subtest: only Admin proof transport changes; Customer active version and data unchanged
+ok 41 - only Admin proof transport changes; Customer active version and data unchanged
+  ---
+  duration_ms: 31.311664
+  type: 'test'
+  ...
+# Subtest: drift and wrong upload bindings stop before deployment
+ok 42 - drift and wrong upload bindings stop before deployment
+  ---
+  duration_ms: 8.993448
+  type: 'test'
+  ...
+# Subtest: admin deployment rejection leaves customer unchanged
+ok 43 - admin deployment rejection leaves customer unchanged
+  ---
+  duration_ms: 3.899963
+  type: 'test'
+  ...
+# ADMIN_DEPLOYMENT_READBACK_OK
+# CUSTOMER_DEPLOYMENT_READBACK_OK
+# ADMIN_DEPLOYMENT_READBACK_OK
+# ADMIN_DEPLOYMENT_READBACK_OK
+# CUSTOMER_DEPLOYMENT_READBACK_OK
+# ADMIN_ALREADY_DEPLOYED_SKIP_WRITE
+# CUSTOMER_DEPLOYMENT_READBACK_OK
+# ADMIN_ALREADY_DEPLOYED_SKIP_WRITE
+# CUSTOMER_ALREADY_DEPLOYED_SKIP_WRITE
+# Subtest: deploys only the two reviewed disabled version IDs with no data writes
+ok 44 - deploys only the two reviewed disabled version IDs with no data writes
+  ---
+  duration_ms: 9.413198
+  type: 'test'
+  ...
+# Subtest: version drift or unsafe candidate stops before either deployment
+ok 45 - version drift or unsafe candidate stops before either deployment
+  ---
+  duration_ms: 4.426036
+  type: 'test'
+  ...
+# Subtest: partial failure stops without automatic rollback or forced retry
+ok 46 - partial failure stops without automatic rollback or forced retry
+  ---
+  duration_ms: 2.985988
+  type: 'test'
+  ...
+# Subtest: successful create acknowledgement without versions is followed by actual active readback
+ok 47 - successful create acknowledgement without versions is followed by actual active readback
+  ---
+  duration_ms: 4.042571
+  type: 'test'
+  ...
+# Subtest: resume after admin already deployed only writes customer; both deployed is read-only
+ok 48 - resume after admin already deployed only writes customer; both deployed is read-only
+  ---
+  duration_ms: 6.55824
+  type: 'test'
+  ...
+# Subtest: unexpected version or reversed deployment order stops without deployment writes
+ok 49 - unexpected version or reversed deployment order stops without deployment writes
+  ---
+  duration_ms: 2.81697
+  type: 'test'
+  ...
+# Subtest: acknowledged but unconfirmed deployment stops without duplicate POST or customer deploy
+ok 50 - acknowledged but unconfirmed deployment stops without duplicate POST or customer deploy
+  ---
+  duration_ms: 4006.940193
+  type: 'test'
+  ...
+# Subtest: plan isolates admin and customer, preserves DB identity and disables all release gates
+ok 51 - plan isolates admin and customer, preserves DB identity and disables all release gates
+  ---
+  duration_ms: 18.146509
+  type: 'test'
+  ...
+# Subtest: plan rejects production names, invalid owner, namespace and secret or enabling overrides
+ok 52 - plan rejects production names, invalid owner, namespace and secret or enabling overrides
+  ---
+  duration_ms: 5.540557
+  type: 'test'
+  ...
+# Subtest: permanent profile uses the approved hosts and distinct Worker names without enabling anything
+ok 53 - permanent profile uses the approved hosts and distinct Worker names without enabling anything
+  ---
+  duration_ms: 5.113004
+  type: 'test'
+  ...
+# Subtest: synthetic valid metadata only, no network or secret input
+ok 54 - synthetic valid metadata only, no network or secret input
+  ---
+  duration_ms: 10.108179
+  type: 'test'
+  ...
+# Subtest: placeholder origins, shared origin, HTTP, preview, paths and empty D1 rejected
+ok 55 - placeholder origins, shared origin, HTTP, preview, paths and empty D1 rejected
+  ---
+  duration_ms: 4.295356
+  type: 'test'
+  ...
+# Subtest: private key, wrong curve, invalid audience and placeholder signing ID rejected
+ok 56 - private key, wrong curve, invalid audience and placeholder signing ID rejected
+  ---
+  duration_ms: 5.223904
+  type: 'test'
+  ...
+# Subtest: all three review files match one metadata input
+ok 57 - all three review files match one metadata input
+  ---
+  duration_ms: 12.547442
+  type: 'test'
+  ...
+# Subtest: reject changed D1, origin, release flags, public trust and injected settings
+ok 58 - reject changed D1, origin, release flags, public trust and injected settings
+  ---
+  duration_ms: 14.230094
+  type: 'test'
+  ...
+# Subtest: reject missing, oversized and symlinked review files
+ok 59 - reject missing, oversized and symlinked review files
+  ---
+  duration_ms: 4.697705
+  type: 'test'
+  ...
+# (node:908) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: actual SQLite issuance and WebCrypto signature, exact NAP1 claims
+ok 60 - actual SQLite issuance and WebCrypto signature, exact NAP1 claims
+  ---
+  duration_ms: 21.167467
+  type: 'test'
+  ...
+# Subtest: replay denied, new nonce advances revision and honors downgrade
+ok 61 - replay denied, new nonce advances revision and honors downgrade
+  ---
+  duration_ms: 17.210144
+  type: 'test'
+  ...
+# Subtest: concurrent duplicate requests have one issuance
+ok 62 - concurrent duplicate requests have one issuance
+  ---
+  duration_ms: 6.050065
+  type: 'test'
+  ...
+# Subtest: tampering, stale time, unknown tenant and extra claims fail closed
+ok 63 - tampering, stale time, unknown tenant and extra claims fail closed
+  ---
+  duration_ms: 6.55912
+  type: 'test'
+  ...
+# Subtest: revoked device, expired or suspended license/customer denied
+ok 64 - revoked device, expired or suspended license/customer denied
+  ---
+  duration_ms: 12.905159
+  type: 'test'
+  ...
+# Subtest: receipt immutable; wrong issuer key rejected before consumption
+ok 65 - receipt immutable; wrong issuer key rejected before consumption
+  ---
+  duration_ms: 6.397237
+  type: 'test'
+  ...
+# Subtest: first migration requires live pristine schema and recovery bookmark
+ok 66 - first migration requires live pristine schema and recovery bookmark
+  ---
+  duration_ms: 5.814542
+  type: 'test'
+  ...
+# Subtest: postflight checks all named objects, exact ledger and foreign keys
+ok 67 - postflight checks all named objects, exact ledger and foreign keys
+  ---
+  duration_ms: 3.741599
+  type: 'test'
+  ...
+# Subtest: preflight performs only fixed identity GET and read-only schema query
+ok 68 - preflight performs only fixed identity GET and read-only schema query
+  ---
+  duration_ms: 2.51037
+  type: 'test'
+  ...
+# Subtest: preflight denies wrong DB or unknown schema and malformed API result
+ok 69 - preflight denies wrong DB or unknown schema and malformed API result
+  ---
+  duration_ms: 0.831008
+  type: 'test'
+  ...
+# Subtest: preflight rejects invalid credentials and IDs without any network call
+ok 70 - preflight rejects invalid credentials and IDs without any network call
+  ---
+  duration_ms: 0.431258
+  type: 'test'
+  ...
+# Subtest: owner public trust fingerprint matches P-256; isolated candidate enrollment enabled, Telegram gates locked
+ok 71 - owner public trust fingerprint matches P-256; isolated candidate enrollment enabled, Telegram gates locked
+  ---
+  duration_ms: 4.856082
+  type: 'test'
+  ...
+# Subtest: runtime plan keeps disabled origins, permanent D1, required secrets and bounded rate limit
+ok 72 - runtime plan keeps disabled origins, permanent D1, required secrets and bounded rate limit
+  ---
+  duration_ms: 3.868149
+  type: 'test'
+  ...
+# Subtest: retired proof endpoints cannot be used; owner-only authentication remains enforced
+ok 73 - retired proof endpoints cannot be used; owner-only authentication remains enforced
+  ---
+  duration_ms: 29.937367
+  type: 'test'
+  ...
+# Subtest: owner-only proof generates a fixed domain-separated MAC; wrong HMAC, expiry and invalid signature fail closed
+ok 74 - owner-only proof generates a fixed domain-separated MAC; wrong HMAC, expiry and invalid signature fail closed
+  ---
+  duration_ms: 13.347204
+  type: 'test'
+  ...
+# Subtest: valid HMAC with wrong signer, missing binding or denied rate limit fails closed
+ok 75 - valid HMAC with wrong signer, missing binding or denied rate limit fails closed
+  ---
+  duration_ms: 7.98466
+  type: 'test'
+  ...
+# Subtest: successful end-to-end cryptographic handshake with ephemeral matching fixture signer
+ok 76 - successful end-to-end cryptographic handshake with ephemeral matching fixture signer
+  ---
+  duration_ms: 4.832617
+  type: 'test'
+  ...
+# Subtest: owner receives bounded diagnostic codes, arbitrary remote error text is never reflected
+ok 77 - owner receives bounded diagnostic codes, arbitrary remote error text is never reflected
+  ---
+  duration_ms: 5.721252
+  type: 'test'
+  ...
+# Subtest: historical proof helper still rejects unauthenticated proof and produces only bounded diagnostic codes
+ok 78 - historical proof helper still rejects unauthenticated proof and produces only bounded diagnostic codes
+  ---
+  duration_ms: 1.743258
+  type: 'test'
+  ...
+# Subtest: retired internal transport cannot trigger outbound fetch even with owner credentials
+ok 79 - retired internal transport cannot trigger outbound fetch even with owner credentials
+  ---
+  duration_ms: 0.953102
+  type: 'test'
+  ...
+# Subtest: runtime preflight checks exact domains, disabled state, D1 and empty key/data state without writes
+ok 80 - runtime preflight checks exact domains, disabled state, D1 and empty key/data state without writes
+  ---
+  duration_ms: 7.776157
+  type: 'test'
+  ...
+# Subtest: runtime preflight stops for existing credentials/data, unexpected domain, preview or DB binding
+ok 81 - runtime preflight stops for existing credentials/data, unexpected domain, preview or DB binding
+  ---
+  duration_ms: 2.866635
+  type: 'test'
+  ...
+# Subtest: domain ownership, custom preview flags and unexpected extra routes fail closed with safe stage
+ok 82 - domain ownership, custom preview flags and unexpected extra routes fail closed with safe stage
+  ---
+  duration_ms: 1.600273
+  type: 'test'
+  ...
+# Subtest: incomplete account domain lists stop; transport error details never leak
+ok 83 - incomplete account domain lists stop; transport error details never leak
+  ---
+  duration_ms: 0.902586
+  type: 'test'
+  ...
+# Subtest: commercial table failure reports only the numbered stage and stops immediately
+ok 84 - commercial table failure reports only the numbered stage and stops immediately
+  ---
+  duration_ms: 2.245361
+  type: 'test'
+  ...
+# Subtest: post-provisioning review accepts exact secret metadata only, never reads values
+ok 85 - post-provisioning review accepts exact secret metadata only, never reads values
+  ---
+  duration_ms: 3.607928
+  type: 'test'
+  ...
+# (node:974) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: generated plan to admin grant, activation, recovery, signed renewal and revoke
+ok 86 - generated plan to admin grant, activation, recovery, signed renewal and revoke
+  ---
+  duration_ms: 58.16131
+  type: 'test'
+  ...
+# Subtest: version upload only inherits existing secrets and validates disabled binding readback
+ok 87 - version upload only inherits existing secrets and validates disabled binding readback
+  ---
+  duration_ms: 1.6579
+  type: 'test'
+  ...
+# Subtest: guarded upload creates two versions only, no deployment endpoint writes
+ok 88 - guarded upload creates two versions only, no deployment endpoint writes
+  ---
+  duration_ms: 18.106451
+  type: 'test'
+  ...
+# Subtest: namespace collision, unapplied latest and bad uploaded readback stop safely
+ok 89 - namespace collision, unapplied latest and bad uploaded readback stop safely
+  ---
+  duration_ms: 3.542841
+  type: 'test'
+  ...
+# Subtest: bootstrap uses permanent D1 and fail-closed handlers without secrets or routes
+ok 90 - bootstrap uses permanent D1 and fail-closed handlers without secrets or routes
+  ---
+  duration_ms: 25.907585
+  type: 'test'
+  ...
+# Subtest: first deployment stops on existing name, incomplete list or malformed response
+ok 91 - first deployment stops on existing name, incomplete list or malformed response
+  ---
+  duration_ms: 0.936246
+  type: 'test'
+  ...
+# Subtest: disabled gate
+ok 92 - disabled gate
+  ---
+  duration_ms: 20.897491
+  type: 'test'
+  ...
+# Subtest: unauthenticated owner denied
+ok 93 - unauthenticated owner denied
+  ---
+  duration_ms: 0.583406
+  type: 'test'
+  ...
+# Subtest: wrong origin denied
+ok 94 - wrong origin denied
+  ---
+  duration_ms: 0.482935
+  type: 'test'
+  ...
+# Subtest: CSRF denied
+ok 95 - CSRF denied
+  ---
+  duration_ms: 1.662657
+  type: 'test'
+  ...
+# Subtest: unknown route denied
+ok 96 - unknown route denied
+  ---
+  duration_ms: 1.120182
+  type: 'test'
+  ...
+# Subtest: duplicate query rejected
+ok 97 - duplicate query rejected
+  ---
+  duration_ms: 0.869917
+  type: 'test'
+  ...
+# Subtest: bounded project list
+ok 98 - bounded project list
+  ---
+  duration_ms: 1.051189
+  type: 'test'
+  ...
+# Subtest: cross-project mutation denied
+ok 99 - cross-project mutation denied
+  ---
+  duration_ms: 2.559894
+  type: 'test'
+  ...
+# Subtest: activation enable gate pending
+ok 100 - activation enable gate pending
+  ---
+  duration_ms: 1.039952
+  type: 'test'
+  ...
+# Subtest: oversized body denied
+ok 101 - oversized body denied
+  ---
+  duration_ms: 1.036897
+  type: 'test'
+  ...
+# Subtest: valid structure
+ok 102 - valid structure
+  ---
+  duration_ms: 2.726554
+  type: 'test'
+  ...
+# Subtest: wrong project
+ok 103 - wrong project
+  ---
+  duration_ms: 0.427161
+  type: 'test'
+  ...
+# Subtest: missing approval
+ok 104 - missing approval
+  ---
+  duration_ms: 0.175002
+  type: 'test'
+  ...
+# Subtest: secret field
+ok 105 - secret field
+  ---
+  duration_ms: 0.08703
+  type: 'test'
+  ...
+# Subtest: HTTP
+ok 106 - HTTP
+  ---
+  duration_ms: 0.150105
+  type: 'test'
+  ...
+# Subtest: path
+ok 107 - path
+  ---
+  duration_ms: 0.083996
+  type: 'test'
+  ...
+# Subtest: equal endpoints
+ok 108 - equal endpoints
+  ---
+  duration_ms: 0.111448
+  type: 'test'
+  ...
+# Subtest: unpinned commit
+ok 109 - unpinned commit
+  ---
+  duration_ms: 0.074842
+  type: 'test'
+  ...
+# Subtest: bad public key shape
+ok 110 - bad public key shape
+  ---
+  duration_ms: 0.29947
+  type: 'test'
+  ...
+# Subtest: invalid key id
+ok 111 - invalid key id
+  ---
+  duration_ms: 0.405298
+  type: 'test'
+  ...
+# Subtest: bad repository
+ok 112 - bad repository
+  ---
+  duration_ms: 0.265359
+  type: 'test'
+  ...
+# Subtest: control character
+ok 113 - control character
+  ---
+  duration_ms: 0.073971
+  type: 'test'
+  ...
+# Subtest: valid signed proof
+ok 114 - valid signed proof
+  ---
+  duration_ms: 14.98966
+  type: 'test'
+  ...
+# Subtest: cross project tamper
+ok 115 - cross project tamper
+  ---
+  duration_ms: 2.260224
+  type: 'test'
+  ...
+# Subtest: purpose separation
+ok 116 - purpose separation
+  ---
+  duration_ms: 1.782777
+  type: 'test'
+  ...
+# Subtest: stale proof
+ok 117 - stale proof
+  ---
+  duration_ms: 1.427884
+  type: 'test'
+  ...
+# Subtest: unexpected fields
+ok 118 - unexpected fields
+  ---
+  duration_ms: 1.661836
+  type: 'test'
+  ...
+# Subtest: grant key nonextractable
+ok 119 - grant key nonextractable
+  ---
+  duration_ms: 0.802094
+  type: 'test'
+  ...
+# Subtest: shared customer limiter wins and uses existing customer namespace
+ok 120 - shared customer limiter wins and uses existing customer namespace
+  ---
+  duration_ms: 19.46463
+  type: 'test'
+  ...
+# Subtest: shared denial never falls back
+ok 121 - shared denial never falls back
+  ---
+  duration_ms: 0.51983
+  type: 'test'
+  ...
+# Subtest: existing project limiter works only when shared binding absent
+ok 122 - existing project limiter works only when shared binding absent
+  ---
+  duration_ms: 0.431778
+  type: 'test'
+  ...
+# Subtest: missing limiter fails closed
+ok 123 - missing limiter fails closed
+  ---
+  duration_ms: 0.270376
+  type: 'test'
+  ...
+# Subtest: shared limiter failure fails closed without fallback
+ok 124 - shared limiter failure fails closed without fallback
+  ---
+  duration_ms: 0.469755
+  type: 'test'
+  ...
+# Subtest: invalid client IP denied before limiter
+ok 125 - invalid client IP denied before limiter
+  ---
+  duration_ms: 0.43951
+  type: 'test'
+  ...
+# (node:1051) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: actual 0001–0008 migrations: two projects, real grant/activation/recovery, signed renew, replay and isolation
+ok 126 - actual 0001–0008 migrations: two projects, real grant/activation/recovery, signed renew, replay and isolation
+  ---
+  duration_ms: 83.177566
+  type: 'test'
+  ...
+# Subtest: actual slot and license lifecycle: package cap, downgrade, cleanup, suspend/resume, project disable, revoke and device replacement
+ok 127 - actual slot and license lifecycle: package cap, downgrade, cleanup, suspend/resume, project disable, revoke and device replacement
+  ---
+  duration_ms: 118.587762
+  type: 'test'
+  ...
+# Subtest: legacy co-deployment isolation, owner receipt scope and dashboard security
+ok 128 - legacy co-deployment isolation, owner receipt scope and dashboard security
+  ---
+  duration_ms: 43.696278
+  type: 'test'
+  ...
+# Subtest: online slot check returns live feature mask and revision, never stale lease policy
+ok 129 - online slot check returns live feature mask and revision, never stale lease policy
+  ---
+  duration_ms: 34.994221
+  type: 'test'
+  ...
+# Subtest: V13.9 actual identity binding: duplicate, mismatch, replay, project isolation, release and revocation
+ok 130 - V13.9 actual identity binding: duplicate, mismatch, replay, project isolation, release and revocation
+  ---
+  duration_ms: 90.334595
+  type: 'test'
+  ...
+# (node:1062) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: actual 0001–0008 migrations: two projects, real grant/activation/recovery, signed renew, replay and isolation
+ok 131 - actual 0001–0008 migrations: two projects, real grant/activation/recovery, signed renew, replay and isolation
+  ---
+  duration_ms: 107.585781
+  type: 'test'
+  ...
+# Subtest: actual slot and license lifecycle: package cap, downgrade, cleanup, suspend/resume, project disable, revoke and device replacement
+ok 132 - actual slot and license lifecycle: package cap, downgrade, cleanup, suspend/resume, project disable, revoke and device replacement
+  ---
+  duration_ms: 121.266534
+  type: 'test'
+  ...
+# Subtest: legacy co-deployment isolation, owner receipt scope and dashboard security
+ok 133 - legacy co-deployment isolation, owner receipt scope and dashboard security
+  ---
+  duration_ms: 52.216142
+  type: 'test'
+  ...
+# Subtest: online slot check returns live feature mask and revision, never stale lease policy
+ok 134 - online slot check returns live feature mask and revision, never stale lease policy
+  ---
+  duration_ms: 32.664772
+  type: 'test'
+  ...
+# Subtest: V13.9 actual identity binding: duplicate, mismatch, replay, project isolation, release and revocation
+ok 135 - V13.9 actual identity binding: duplicate, mismatch, replay, project isolation, release and revocation
+  ---
+  duration_ms: 92.526901
+  type: 'test'
+  ...
+# Subtest: V13.9.4 combined primary entries default closed and preserve old routes
+ok 136 - V13.9.4 combined primary entries default closed and preserve old routes
+  ---
+  duration_ms: 24.455554
+  type: 'test'
+  ...
+# Subtest: V13.9.4 offline backup recovery rehearsal: populated legacy rows survive 0005–0009, restore to separate SQLite
+ok 137 - V13.9.4 offline backup recovery rehearsal: populated legacy rows survive 0005–0009, restore to separate SQLite
+  ---
+  duration_ms: 23.61401
+  type: 'test'
+  ...
+1..137
+# tests 137
+# suites 0
+# pass 137
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4511.484682
+Dashboard JS syntax checked (not browser acceptance)

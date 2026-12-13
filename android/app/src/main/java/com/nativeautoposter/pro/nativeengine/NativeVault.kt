@@ -14,7 +14,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Separate from the legacy workspace. An invalid key never wipes data or creates a replacement key. */
-internal class NativeVault(context: Context, scope: AccountScope? = null, project: String? = null) {
+internal class NativeVault(context: Context, scope: AccountScope? = null, private val project: String? = null) {
     init { require(project==null||(scope!=null&&ProjectLicenseProtocol.validProject(project))) }
     private val namespace=scope?.let{if(project==null)it.namespace() else "$project/${it.namespace()}"}
     private val root = File(context.noBackupFilesDir, if (scope == null) "native-telegram-v1" else if(project==null) "native-telegram-v2/" + namespace else "native-telegram-project-v2/" + namespace)
@@ -58,6 +58,15 @@ internal class NativeVault(context: Context, scope: AccountScope? = null, projec
                 .setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setRandomizedEncryptionRequired(true).build())
         }.generateKey()
+    }
+    /** Only available after the project-scoped Telegram identity has been bound. */
+    fun projectPostStore(account:Long):ProjectPostStore = synchronized(lock){
+        check(namespace!=null&&project!=null&&boundId()==account)
+        ProjectPostStore(root,account)
+    }
+    fun projectMediaDirectory(account:Long):File = synchronized(lock){
+        check(namespace!=null&&project!=null&&boundId()==account)
+        File(root,"project-post-stage-v1")
     }
     /** Absence must be positively established. An empty directory, dangling link,
      * unreadable path or orphan Keystore key is NOT an unused vault. Read only. */

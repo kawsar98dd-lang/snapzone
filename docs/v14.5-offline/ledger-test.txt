@@ -1,0 +1,24 @@
+PASS atomic journal starts in flight
+PASS pending blocks duplicate attempt
+PASS pending never expires
+PASS sent receipt exact identity
+PASS wrong account denied
+PASS unknown attempt denied
+PASS zero message cannot confirm
+PASS one time schedule bounds
+PASS schedule receipt is not immediate send
+PASS scheduled receipt kept past due date
+PASS same schedule target time denied
+PASS terminal seven day boundary
+PASS clock rollback fails closed for new attempt
+PASS uncertain review requires confirmation
+PASS history bound denies rather than evicts
+PASS binary round trip
+PASS truncated or trailing bytes denied
+PASS cross identity binary denied
+PASS duplicate attempt IDs denied
+PASS schedule collision partial snapshot denied
+PASS schedule edit requires provider readback
+PASS schedule cancellation stays historical and frees time
+PASS foreign or changed schedule denied
+23/23 PASS (JVM pure rules; not Android or Telegram runtime)

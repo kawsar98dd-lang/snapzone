@@ -1,0 +1,25 @@
+PASS package 5
+PASS package 10
+PASS package 15
+PASS package 20
+PASS package 30
+PASS global usage, local management
+PASS all slots remote
+PASS downgrade over capacity
+PASS duplicate slots rejected
+PASS unknown state rejected
+PASS malformed device rejected
+PASS malformed slot rejected
+PASS count mismatch rejected
+PASS available mismatch rejected
+PASS lease package mismatch rejected
+PASS unsupported package rejected
+PASS over thirty rejected
+PASS pending release preserved
+PASS view current entitlement
+PASS view rejects old foreground
+PASS view rejects changed revision
+PASS view rejects changed package
+PASS view rejects background token
+PASS view capacity is global
+24 checks passed; pure Kotlin only, no Android or live server test.
