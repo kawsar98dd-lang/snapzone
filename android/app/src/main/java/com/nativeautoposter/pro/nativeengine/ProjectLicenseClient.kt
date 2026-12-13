@@ -131,6 +131,14 @@ internal class ProjectLicenseClient(context:Context,private val project:String,p
             v.bind(providerId);check(foregroundGate.valid(epoch)&&currentLease()===l);true
         }catch(_:Exception){lease=null;false}
     }
+    /** Recheck bound provider identity without granting any posting feature. */
+    fun checkNativeIdentity(slot:UUID,providerId:Long):Boolean=synchronized(lock){
+        try{
+            val epoch=checkNotNull(foregroundGate.capture());check(refresh()&&foregroundGate.valid(epoch))
+            val l=checkNotNull(currentLease());val v=NativeVault(appContext,AccountScope(l.binding.customer,l.binding.license,slot),project)
+            check(v.boundId()==providerId&&identityAction("check",slot,providerId));check(foregroundGate.valid(epoch)&&currentLease()===l);true
+        }catch(_:Exception){lease=null;false}
+    }
     /** IO-thread authorization primitive for future native integration.
      * Fresh signed lease + current slot revision/mask; no cached-only grant.
      * Must be called immediately before action; cannot cancel already accepted work. */

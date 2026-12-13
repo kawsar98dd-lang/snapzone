@@ -19,7 +19,9 @@ import java.util.UUID
 internal object ProjectCandidateMode {
     private val foregroundGate=ProjectForegroundGate()
     var foreground by mutableStateOf(false);private set
-    fun foregroundChanged(value:Boolean){foregroundGate.setForeground(value);foreground=value}
+    fun foregroundChanged(value:Boolean){foregroundGate.setForeground(value);foreground=value;if(!value)projectNativeStop()}
+    fun captureForeground():Long?=foregroundGate.capture()
+    fun validForeground(epoch:Long)=foregroundGate.valid(epoch)
     private fun marker(c:Context)=File(c.noBackupFilesDir,"tgp2-project-pin")
     fun selected(c:Context)=BuildConfig.PROJECT_LICENSE_V2||marker(c).exists()||File(c.noBackupFilesDir,"tgp2-project-pin.bak").exists()
     @Synchronized fun create(c:Context):ProjectLicenseClient{
@@ -65,7 +67,7 @@ internal object ProjectCandidateMode {
     }
     fun action(run:suspend (ProjectLicenseClient)->Unit){
         val c=client?:return
-        if(busy||!foreground)return
+        if(busy||!foreground||!projectNativeIdle())return
         val now=android.os.SystemClock.elapsedRealtime()
         if(lastNetwork>0&&now-lastNetwork<3000)return
         lastNetwork=now;busy=true;notice=""
@@ -86,7 +88,7 @@ internal object ProjectCandidateMode {
         else while(true){
             delay(1000)
             val c=client?:continue
-            if(!busy&&phase==EnrollmentPhase.BOUND){
+            if(!busy&&phase==EnrollmentPhase.BOUND&&projectNativeIdle()){
                 lease=withContext(Dispatchers.IO){c.currentLease()}
                 if(lease==null&&android.os.SystemClock.elapsedRealtime()-lastNetwork>=60_000L)
                     action{check(withContext(Dispatchers.IO){it.refresh()});readSlots(it)}
@@ -95,7 +97,7 @@ internal object ProjectCandidateMode {
     }
     Text(tr("প্রজেক্ট লাইসেন্স","Project license"),style=MaterialTheme.typography.headlineSmall)
     Text(BuildConfig.TGP_PROJECT_ID)
-    Text(tr("লাইসেন্স ও স্লট পরীক্ষা। Telegram লগইন ও পোস্টিং বন্ধ।","License and slot acceptance only. Telegram login and posting remain locked."))
+    Text(tr("লাইসেন্স ও স্লট পরীক্ষা। অনুমোদিত private build-এ শুধু Telegram লগইন পরীক্ষা। পোস্টিং বন্ধ।","License and slot acceptance. Private approved build may test login only. Posting remains locked."))
     if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
     if(notice=="CONFIG")Text(tr("প্রজেক্ট কনফিগ বা পুরোনো ডেটা যাচাই প্রয়োজন। ডেটা মুছবেন না।","Project configuration or legacy data needs review. Do not clear data."))
     if(notice=="FAILED")Text(tr("অনুরোধ ব্যর্থ বা অনিশ্চিত। পুনরায় যাচাই করুন।","Request failed or unconfirmed. Verify again."))
@@ -106,17 +108,18 @@ internal object ProjectCandidateMode {
         }
         EnrollmentPhase.PENDING->Button(enabled=!busy&&foreground,onClick={action{withContext(Dispatchers.IO){it.recover()};check(withContext(Dispatchers.IO){it.refresh()});readSlots(it)}}){Text(tr("সংযোগ উদ্ধার","Recover binding"))}
         EnrollmentPhase.BOUND->{
-            Button(enabled=!busy&&foreground,onClick={action{check(withContext(Dispatchers.IO){it.refresh()});readSlots(it)}}){Text(tr("অনলাইনে যাচাই","Verify online"))}
+            Button(enabled=!busy&&foreground&&projectNativeIdle(),onClick={action{check(withContext(Dispatchers.IO){it.refresh()});readSlots(it)}}){Text(tr("অনলাইনে যাচাই","Verify online"))}
             val l=lease
             if(l!=null&&foreground){
                 Text(tr("প্যাকেজ / ব্যবহৃত স্লট: ","Package / used slots: ")+l.limit+" / "+used)
-                Button(enabled=!busy&&pendingSlot==null&&used<l.limit,onClick={val id=UUID.randomUUID().toString();pendingSlot=id;action{withContext(Dispatchers.IO){it.slotAction("allocate",id)};readSlots(it)}}){Text(tr("স্লট বরাদ্দ","Reserve slot"))}
+                Button(enabled=!busy&&projectNativeIdle()&&pendingSlot==null&&used<l.limit,onClick={val id=UUID.randomUUID().toString();pendingSlot=id;action{withContext(Dispatchers.IO){it.slotAction("allocate",id)};readSlots(it)}}){Text(tr("স্লট বরাদ্দ","Reserve slot"))}
                 for((id,state) in slots){
                     Text(id+" · "+state,style=MaterialTheme.typography.bodySmall)
-                    OutlinedButton(enabled=!busy&&state=="available",onClick={action{withContext(Dispatchers.IO){it.slotAction("check",id)};readSlots(it)}}){Text(tr("অনুমতি যাচাই","Check permission"))}
-                    OutlinedButton(enabled=!busy&&state!="release-pending",onClick={action{withContext(Dispatchers.IO){it.slotAction("release-request",id)};readSlots(it)}}){Text(tr("স্লট মুক্তির অনুরোধ","Request release"))}
+                    OutlinedButton(enabled=!busy&&projectNativeIdle()&&state=="available",onClick={action{withContext(Dispatchers.IO){it.slotAction("check",id)};readSlots(it)}}){Text(tr("অনুমতি যাচাই","Check permission"))}
+                    OutlinedButton(enabled=!busy&&projectNativeIdle()&&state!="release-pending",onClick={action{withContext(Dispatchers.IO){it.slotAction("release-request",id)};readSlots(it)}}){Text(tr("স্লট মুক্তির অনুরোধ","Request release"))}
                 }
             }
+            client?.let { ProjectNativeLoginPanel(bn,it,slots.filter{row->row.second=="available"}.map{row->row.first},foreground&&!busy&&l!=null) }
         }
         null->Unit
     }

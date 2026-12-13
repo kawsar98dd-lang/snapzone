@@ -94,6 +94,8 @@ if (privateLoginAcceptance) {
 val projectConfigNames = listOf("tgpProjectId","tgpLicenseOrigin","tgpLicenseKid","tgpLicenseSpki","tgpOperationalOrigin")
 val projectConfig = projectConfigNames.associateWith { providers.gradleProperty(it).orNull }
 val projectLicenseConfigured = projectConfig.values.any { it != null }
+val projectNativeAcceptance = providers.gradleProperty("tgpNativeLoginAcceptance").orNull == "true"
+check(!projectNativeAcceptance || (projectLicenseConfigured && privateLoginAcceptance && nativeTdlib && privateBuildHostAllowed && !ownerLivePilot && !privateGroupAcceptance && !privateGroupMediaAcceptance && !privateOwnedContentAcceptance && !privateTextAcceptance && !privateOnceAcceptance)) { "V2 native acceptance requires approved private login-only build" }
 fun projectPublicValue(name: String): String = projectConfig[name] ?: ""
 fun projectHttpsOrigin(value: String): Boolean = runCatching {
     val u = URI(value)
@@ -107,7 +109,7 @@ if (projectLicenseConfigured) {
     check(projectPublicValue("tgpLicenseSpki").matches(Regex("[A-Za-z0-9_-]{122}")))
     check(projectHttpsOrigin(projectPublicValue("tgpLicenseOrigin")) && projectHttpsOrigin(projectPublicValue("tgpOperationalOrigin")))
     check(projectPublicValue("tgpLicenseOrigin") != projectPublicValue("tgpOperationalOrigin"))
-    check(!privateLoginAcceptance && !ownerLivePilot) { "V2 license-only candidate: native admission is not approved" }
+    check((!privateLoginAcceptance || projectNativeAcceptance) && !ownerLivePilot) { "V2 native admission requires explicit private acceptance" }
 }
 
 val tdlibRoot = layout.projectDirectory.dir("generated/tdlib")
@@ -140,7 +142,7 @@ android {
     namespace = "com.nativeautoposter.pro"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
-    defaultConfig { applicationId = "com.nativeautoposter.pro"; minSdk = 26; targetSdk = 35; versionCode = if(projectLicenseConfigured) 39 else if(privateOwnedContentAcceptance) 38 else if(privateGroupAcceptance) 36 else 34; versionName = if(privateOwnedContentAcceptance) "12.0.3" else if(privateGroupAcceptance) "12.0.1" else "11.2.3"; buildConfigField("boolean", "OWNER_LIVE_PILOT", "false"); buildConfigField("boolean", "COMMERCIAL_CANDIDATE", "false"); buildConfigField("boolean", "PROJECT_LICENSE_V2", "false"); buildConfigField("String", "TGP_PROJECT_ID", "\"\""); buildConfigField("String", "TGP_LICENSE_ORIGIN", "\"\""); buildConfigField("String", "TGP_LICENSE_KID", "\"\""); buildConfigField("String", "TGP_LICENSE_SPKI", "\"\""); buildConfigField("String", "TGP_OPERATIONAL_ORIGIN", "\"\""); buildConfigField("boolean", "CUSTOMER_PRIVATE_LOGIN", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_GROUP_SINGLE_TEXT", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_GROUP_SINGLE_MEDIA", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_OWNED_CONTENT", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_OWNED_TEXT", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_OWNED_ONCE", "false"); buildConfigField("long", "CUSTOMER_PRIVATE_OWNED_TEXT_CHAT", "0L"); buildConfigField("int", "CUSTOMER_TELEGRAM_API_ID", "0"); buildConfigField("String", "CUSTOMER_TELEGRAM_API_HASH", "\"\""); testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
+    defaultConfig { applicationId = "com.nativeautoposter.pro"; minSdk = 26; targetSdk = 35; versionCode = if(projectLicenseConfigured) 39 else if(privateOwnedContentAcceptance) 38 else if(privateGroupAcceptance) 36 else 34; versionName = if(privateOwnedContentAcceptance) "12.0.3" else if(privateGroupAcceptance) "12.0.1" else "11.2.3"; buildConfigField("boolean", "OWNER_LIVE_PILOT", "false"); buildConfigField("boolean", "COMMERCIAL_CANDIDATE", "false"); buildConfigField("boolean", "PROJECT_LICENSE_V2", "false"); buildConfigField("boolean", "PROJECT_NATIVE_ACCEPTANCE", "false"); buildConfigField("String", "TGP_PROJECT_ID", "\"\""); buildConfigField("String", "TGP_LICENSE_ORIGIN", "\"\""); buildConfigField("String", "TGP_LICENSE_KID", "\"\""); buildConfigField("String", "TGP_LICENSE_SPKI", "\"\""); buildConfigField("String", "TGP_OPERATIONAL_ORIGIN", "\"\""); buildConfigField("boolean", "CUSTOMER_PRIVATE_LOGIN", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_GROUP_SINGLE_TEXT", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_GROUP_SINGLE_MEDIA", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_OWNED_CONTENT", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_OWNED_TEXT", "false"); buildConfigField("boolean", "CUSTOMER_PRIVATE_OWNED_ONCE", "false"); buildConfigField("long", "CUSTOMER_PRIVATE_OWNED_TEXT_CHAT", "0L"); buildConfigField("int", "CUSTOMER_TELEGRAM_API_ID", "0"); buildConfigField("String", "CUSTOMER_TELEGRAM_API_HASH", "\"\""); testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     lint { abortOnError = true; textReport = true; xmlReport = true }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -176,6 +178,7 @@ android {
             signingConfig = null
             buildConfigField("boolean", "COMMERCIAL_CANDIDATE", "true")
             buildConfigField("boolean", "PROJECT_LICENSE_V2", projectLicenseConfigured.toString())
+            buildConfigField("boolean", "PROJECT_NATIVE_ACCEPTANCE", projectNativeAcceptance.toString())
             if(projectLicenseConfigured){versionNameSuffix="-v2-license-acceptance"}
             listOf("TGP_PROJECT_ID" to "tgpProjectId","TGP_LICENSE_ORIGIN" to "tgpLicenseOrigin","TGP_LICENSE_KID" to "tgpLicenseKid","TGP_LICENSE_SPKI" to "tgpLicenseSpki","TGP_OPERATIONAL_ORIGIN" to "tgpOperationalOrigin").forEach { (field, prop) ->
                 buildConfigField("String", field, "\"" + projectPublicValue(prop) + "\"")
