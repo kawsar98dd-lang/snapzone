@@ -19,6 +19,7 @@ try:
         page.on("pageerror",lambda e:errors.append(str(e)))
         page.on("dialog",lambda d:d.accept())
         page.goto(base)
+        page.on("response",lambda r: print("HTTP_FAILURE",r.status, r.url.split("?")[0]) if r.status>=400 else None)
         expect(page.locator("#project")).to_be_enabled()
         expect(page.locator("[data-metric=projects] strong")).to_have_text("0")
         def idle(): expect(page.locator("#project")).to_be_enabled()

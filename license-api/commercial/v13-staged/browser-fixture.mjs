@@ -11,10 +11,13 @@ for(const [dir,pattern,n] of [['../migrations/',/^000[1-4]_.*\.sql$/,4],['./',/^
  if(names.length!==n)throw Error('missing migration');
  for(const name of names)sql.exec(readFileSync(new URL(name,base),'utf8'));
 }
-const db={prepare(q){return{bind(...args){const stmt=()=>sql.prepare(q),params=()=>bindD1TestArgs(q,args);return{
- async first(){return stmt().get(...params())??null},async all(){return {results:stmt().all(...params())}},
- async run(){return {meta:{changes:Number(stmt().run(...params()).changes)}}}
-}}}}};
+const db={prepare(q){
+ function bound(args){const stmt=()=>sql.prepare(q),params=()=>bindD1TestArgs(q,args);return{
+  async first(){return stmt().get(...params())??null},async all(){return {results:stmt().all(...params())}},
+  async run(){return {meta:{changes:Number(stmt().run(...params()).changes)}}}
+ }}
+ return {...bound([]),bind(...args){return bound(args)}};
+}};
 const aud='a'.repeat(64),email='fixture@example.test';
 const env={COMMERCIAL_DB:db,ADMIN_ENABLED:'true',ADMIN_ORIGIN:owner,ADMIN_AUD:aud,ADMIN_EMAIL:email,PROJECT_ADMIN_ENABLED:'true',PROJECT_LEGACY_ISOLATION:'true',PROJECT_ACTIVATION_READY:'true',PROJECT_GRANT_HMAC_HEX:'b'.repeat(64)};
 const ctx={access:{aud,getIdentity:async()=>({email})}};
