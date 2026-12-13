@@ -1,3 +1,4 @@
+import {slotCommand} from './project-slot-core.mjs';
 import {importGrantKey,importSigner,redeemGrant,renewLease,recoverBinding} from './project-license-core.mjs';
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
 const reply=(status,obj)=>new Response(JSON.stringify(obj),{status,headers});
@@ -11,13 +12,14 @@ export default {async fetch(req,env){
  const u=new URL(req.url);
  if(env.PROJECT_LICENSE_ENABLED!=='true'||env.PROJECT_ACTIVATION_READY!=='true'||!env.COMMERCIAL_DB||typeof env.PROJECT_RATE_LIMIT?.limit!=='function')return reply(503,{error:'UNAVAILABLE'});
  try{const o=new URL(env.PROJECT_LICENSE_ORIGIN);if(o.protocol!=='https:'||o.origin!==env.PROJECT_LICENSE_ORIGIN||u.origin!==o.origin)return reply(403,{error:'DENIED'});}catch{return reply(503,{error:'UNAVAILABLE'});}
- if(req.method!=='POST'||u.search||!['/v2/activate','/v2/renew','/v2/recover'].includes(u.pathname))return reply(404,{error:'NOT_FOUND'});
+ if(req.method!=='POST'||u.search||!['/v2/activate','/v2/renew','/v2/recover','/v2/slots/allocate','/v2/slots/check','/v2/slots/release-request','/v2/slots/list'].includes(u.pathname))return reply(404,{error:'NOT_FOUND'});
  if(req.headers.has('Origin')||req.headers.has('Cookie'))return reply(403,{error:'DENIED'});
  // Only direct Cloudflare requests; do not expose via untrusted forwarding Worker.
  const ip=req.headers.get('CF-Connecting-IP');if(!ip||ip.length>64||!/^[0-9a-fA-F:.]+$/.test(ip))return reply(403,{error:'DENIED'});
  try{if((await env.PROJECT_RATE_LIMIT.limit({key:'tgp2:'+ip}))?.success!==true)return reply(429,{error:'RATE_LIMIT'});}catch{return reply(503,{error:'UNAVAILABLE'});}
  let q;try{q=await body(req);}catch{return reply(400,{error:'INVALID_BODY'});}
  try{
+  if(u.pathname.startsWith('/v2/slots/'))return reply(200,await slotCommand(env.COMMERCIAL_DB,u.pathname.slice('/v2/slots/'.length),q));
   if(u.pathname==='/v2/activate'){const key=await importGrantKey(env.PROJECT_GRANT_HMAC_HEX);await importSigner(env.PROJECT_LEASE_SIGNER_PKCS8_B64URL);return reply(201,{binding:await redeemGrant(env.COMMERCIAL_DB,key,q)});}
   if(u.pathname==='/v2/recover')return reply(200,{binding:await recoverBinding(env.COMMERCIAL_DB,q)});
   const signer=await importSigner(env.PROJECT_LEASE_SIGNER_PKCS8_B64URL);
