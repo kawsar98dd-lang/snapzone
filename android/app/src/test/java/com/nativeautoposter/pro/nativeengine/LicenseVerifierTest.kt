@@ -51,7 +51,13 @@ class LicenseVerifierTest {
         val parts=raw.split('.').toMutableList()
         parts[2]=b64(payload(limit=30).toByteArray())
         assertNull(verify(parts.joinToString(".")))
-        assertNull(verify(raw.dropLast(2)+"AA"))
+        val signatureBytes=Base64.getUrlDecoder().decode(raw.substringAfterLast('.'))
+        val changed=signatureBytes.copyOf()
+        changed[0]=(changed[0].toInt() xor 1).toByte()
+        assertFalse(signatureBytes.contentEquals(changed))
+        val altered=raw.substringBeforeLast('.')+"."+b64(changed)
+        assertNotEquals(raw,altered)
+        assertNull(verify(altered))
         assertNull(verify(raw.replace("test-key","untrusted")))
     }
     @Test fun wrongTenantLicenseDeviceFingerprintRejected() {

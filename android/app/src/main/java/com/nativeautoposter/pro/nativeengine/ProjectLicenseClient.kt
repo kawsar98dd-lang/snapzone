@@ -90,10 +90,27 @@ internal class ProjectLicenseClient(context:Context,private val project:String,p
                 val q=request(r,"slot-"+action,n,slot=slot);val sent=SystemClock.elapsedRealtime();val out=post("/v2/slots/"+action,q,200)
                 check(SystemClock.elapsedRealtime()-sent<=30_000L&&l.validAt(SystemClock.elapsedRealtime()))
                 check(out.getString("project")==project&&out.getString("device")==b.device.toString())
-                if(action!="list")check(exact(out,"project","device","slot","action","confirmed")&&out.getString("slot")==slot&&out.getString("action")==action&&out.getBoolean("confirmed"))
+                if(action=="check"){
+                    check(exact(out,"project","device","slot","action","confirmed","revision","featureMask"))
+                    check(out.getString("slot")==slot&&out.getString("action")==action&&out.getBoolean("confirmed"))
+                    check(out.getLong("revision")==l.revision&&out.getInt("featureMask")==l.featureMask)
+                }else if(action!="list")check(exact(out,"project","device","slot","action","confirmed")&&out.getString("slot")==slot&&out.getString("action")==action&&out.getBoolean("confirmed"))
                 out
             }finally{n.fill(0)}
         }catch(e:Exception){lease=null;throw e}
+    }
+    /** IO-thread authorization primitive for future native integration.
+     * Fresh signed lease + current slot revision/mask; no cached-only grant.
+     * Must be called immediately before action; cannot cancel already accepted work. */
+    fun authorizeOperation(slot:UUID,operation:CommercialOperation):Boolean=synchronized(lock){
+        try{
+            check(refresh())
+            val current=checkNotNull(currentLease())
+            check(CommercialOperationRules.allows(current.featureMask,operation))
+            slotAction("check",slot.toString())
+            check(currentLease()===current&&current.validAt(SystemClock.elapsedRealtime()))
+            true
+        }catch(_:Exception){lease=null;false}
     }
     fun invalidate()=synchronized(lock){lease=null}
     companion object{private val lock=Any()}

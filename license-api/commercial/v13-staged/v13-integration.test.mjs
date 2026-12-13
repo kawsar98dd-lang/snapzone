@@ -130,3 +130,14 @@ test('legacy co-deployment isolation, owner receipt scope and dashboard security
  const sig=encode64(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},d.kp.privateKey,payload));
  await f.expect(await f.client('/v1/recover',{device:d.device,nonce:n,timestamp:ts,spki:encode64(d.spki),signature:sig},legacyWorker),403);
 });
+
+test('online slot check returns live feature mask and revision, never stale lease policy',async t=>{
+ const f=await setup(t),a=await f.project('one'),d=await f.device();
+ await f.enroll('one',a,d);
+ const id=uid(),slot=(action)=>d.proof('slot-'+action,'one',{slot:id}).then(q=>f.client('/v2/slots/'+action,q));
+ await f.expect(await slot('allocate'),200);
+ const before=await f.expect(await slot('check'),200);assert.equal(before.featureMask,31);
+ await f.expect(await f.cmd('one',a,'package',{accountLimit:5,featureMask:1}),200);
+ const after=await f.expect(await slot('check'),200);assert.equal(after.featureMask,1);assert.equal(after.revision,before.revision+1);
+ await f.expect(await slot('release-request'),200);await f.expect(await slot('check'),403);
+});

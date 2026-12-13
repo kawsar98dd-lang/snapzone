@@ -9,6 +9,13 @@ export async function slotCommand(db,action,input,nowClock=clock){
  if(!Number.isSafeInteger(now)||now<=0||Math.abs(now-q.timestamp)>60)throw deny();
  const r=await db.prepare("INSERT INTO commercial_v2_slot_commands(project_id,customer_id,license_id,device_id,fingerprint,nonce,action,slot_id,created_at) SELECT q.project_id,q.customer_id,q.license_id,d.device_id,d.key_fingerprint,?,?,?,? FROM commercial_project_customer_summary q JOIN commercial_devices d ON d.customer_id=q.customer_id AND d.license_id=q.license_id WHERE q.project_id=? AND d.device_id=? AND d.key_fingerprint=? AND d.revoked_at IS NULL AND q.license_state='active' RETURNING project_id,customer_id,license_id,device_id,action,slot_id").bind(q.nonce,action,q.slot,now,q.project,q.device,q.fingerprint).first();
  if(r?.project_id!==q.project||r.device_id!==q.device||r.action!==action||r.slot_id!==q.slot||!id(r.customer_id)||!id(r.license_id))throw deny();
+ // For online authorization, re-read live entitlement after the atomic slot check.
+ // A concurrent change before this read denies or returns the newer revision.
+ if(action==='check'){
+  const live=await db.prepare("SELECT revision,feature_mask FROM commercial_v2_usable_slots WHERE project_id=? AND customer_id=? AND license_id=? AND device_id=? AND slot_id=?").bind(q.project,r.customer_id,r.license_id,q.device,q.slot).first();
+  if(!Number.isSafeInteger(live?.revision)||live.revision<1||!Number.isInteger(live.feature_mask)||live.feature_mask<0||live.feature_mask>31)throw deny();
+  return {project:q.project,device:q.device,slot:q.slot,action,confirmed:true,revision:live.revision,featureMask:live.feature_mask};
+ }
  if(action!=='list')return {project:q.project,device:q.device,slot:q.slot,action,confirmed:true};
  const summary=await db.prepare("SELECT account_limit,used_slots FROM commercial_project_customer_summary WHERE project_id=? AND customer_id=? AND license_id=? AND license_state='active'").bind(q.project,r.customer_id,r.license_id).first();
  if(!summary||![5,10,15,20,30].includes(summary.account_limit)||!Number.isSafeInteger(summary.used_slots)||summary.used_slots<0||summary.used_slots>30)throw deny();
