@@ -8,6 +8,11 @@ internal object CommercialContentRules {
         return if(PostingFeature.MEDIA in operation.features)text.length<=1024&&!text.contains('\u0000')
         else OwnerPostRules.validText(text)
     }
+    /** Clear an unchanged draft only after a new exact durable receipt. */
+    fun confirmedDelivery(account:Long,chat:Long,at:Int,prior:java.util.UUID?,receipt:OwnerPostRecord?):Boolean =
+        account>0&&chat!=0L&&at>=0&&receipt!=null&&receipt.accountId==account&&receipt.chatId==chat&&
+            receipt.attempt!=prior&&receipt.messageId!=0L&&receipt.scheduledAt==at&&
+            receipt.state==(if(at==0)OwnerPostState.SENT else OwnerPostState.SCHEDULED)
     fun permits(p:LiveDestinationPermission,account:Long,chat:Long,operation:CommercialOperation):Boolean =
         account>0&&chat!=0L&&p.accountId==account&&p.chatId==chat&&p.ownedChannel&&
             p.assessment.state==DestinationPermissionState.AVAILABLE&&when(operation){

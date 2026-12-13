@@ -79,6 +79,30 @@ class CommercialContentRulesTest {
         }
         assertFalse(GroupSinglePostRules.confirmedDelivery(22,-10,older,receipt.copy(state=OwnerPostState.SCHEDULED,scheduledAt=1800000300)))
     }
+    @Test fun ownedDraftClearsOnlyForExactNewDeliveryOrSchedule(){
+        val id=java.util.UUID.randomUUID()
+        val sent=OwnerPostRecord(id,22,-10,OwnerPostState.SENT,99)
+        val at=1800000300
+        val scheduled=sent.copy(state=OwnerPostState.SCHEDULED,scheduledAt=at)
+        assertTrue(CommercialContentRules.confirmedDelivery(22,-10,0,null,sent))
+        assertTrue(CommercialContentRules.confirmedDelivery(22,-10,at,null,scheduled))
+        assertFalse(CommercialContentRules.confirmedDelivery(22,-10,0,id,sent))
+        assertFalse(CommercialContentRules.confirmedDelivery(23,-10,0,null,sent))
+        assertFalse(CommercialContentRules.confirmedDelivery(22,-11,0,null,sent))
+        assertFalse(CommercialContentRules.confirmedDelivery(22,-10,0,null,scheduled))
+        assertFalse(CommercialContentRules.confirmedDelivery(22,-10,at+1,null,scheduled))
+        assertFalse(CommercialContentRules.confirmedDelivery(22,-10,at,null,sent))
+        assertFalse(CommercialContentRules.confirmedDelivery(22,-10,0,null,sent.copy(state=OwnerPostState.FAILED,messageId=0)))
+        assertFalse(CommercialContentRules.confirmedDelivery(22,-10,0,null,null))
+    }
+    @Test fun ownedOnceCannotUseGroupPermission(){
+        val p=LiveDestinationPermission(-10,22,DestinationAssessment(DestinationPermissionState.AVAILABLE,ContentPermissions(true,true,true)),true)
+        for(op in listOf(CommercialOperation.ONCE_TEXT,CommercialOperation.ONCE_PHOTO,CommercialOperation.ONCE_VIDEO)){
+            assertTrue(CommercialContentRules.permits(p,22,-10,op))
+            assertFalse(CommercialContentRules.permits(p.copy(ownedChannel=false),22,-10,op))
+            assertFalse(GroupSinglePostRules.permits(p.copy(ownedChannel=false),22,-10,true,op,true))
+        }
+    }
     @Test fun captionAndScheduleBounds(){
         val now=1800000000L
         assertTrue(CommercialContentRules.valid("",CommercialOperation.PHOTO,0,now))

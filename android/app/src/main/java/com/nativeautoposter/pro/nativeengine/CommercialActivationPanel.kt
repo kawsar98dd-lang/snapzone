@@ -36,10 +36,10 @@ internal object CommercialCandidateConfig {
     private const val GROUP_SINGLE_TEXT_ENABLED=false
     fun groupSingleTextEnabled(context:Context)=(GROUP_SINGLE_TEXT_ENABLED||BuildConfig.CUSTOMER_PRIVATE_GROUP_SINGLE_TEXT)&&appConfig(context)!=null
     fun groupSingleMediaEnabled(context:Context)=groupSingleTextEnabled(context)&&BuildConfig.CUSTOMER_PRIVATE_GROUP_SINGLE_MEDIA
-    fun ownedScheduleControlEnabled(context:Context)=OWNED_SCHEDULE_CONTROL_ENABLED&&appConfig(context)!=null
-    fun ownedForwardEnabled(context:Context)=OWNED_FORWARD_ENABLED&&appConfig(context)!=null
-    fun ownedMediaEnabled(context:Context)=OWNED_MEDIA_ENABLED&&appConfig(context)!=null
-    fun ownedTextEnabled(context:Context)=OWNED_TEXT_ENABLED&&appConfig(context)!=null
+    fun ownedScheduleControlEnabled(context:Context)=(OWNED_SCHEDULE_CONTROL_ENABLED||BuildConfig.CUSTOMER_PRIVATE_OWNED_CONTENT)&&appConfig(context)!=null
+    fun ownedForwardEnabled(context:Context)=(OWNED_FORWARD_ENABLED||BuildConfig.CUSTOMER_PRIVATE_OWNED_CONTENT)&&appConfig(context)!=null
+    fun ownedMediaEnabled(context:Context)=(OWNED_MEDIA_ENABLED||BuildConfig.CUSTOMER_PRIVATE_OWNED_CONTENT)&&appConfig(context)!=null
+    fun ownedTextEnabled(context:Context)=(OWNED_TEXT_ENABLED||BuildConfig.CUSTOMER_PRIVATE_OWNED_CONTENT)&&appConfig(context)!=null
     /** Private owner acceptance only: immediate/explicit once text, never media,
      * forwarding, groups or unattended recurring dispatch. */
     fun privateOwnedTextAllowed(context:Context,chatId:Long,at:Int):Boolean =

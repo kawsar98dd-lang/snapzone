@@ -414,7 +414,7 @@ private class CommercialNativeSession(
             if(media!=null&&!CommercialCandidateConfig.groupSingleMediaEnabled(context))return false
         }else if(groupConsent)return false
         if(forward!=null){
-            if(media!=null||text.isNotEmpty()||!CommercialCandidateConfig.ownedForwardEnabled(context)||
+            if(at!=0||media!=null||text.isNotEmpty()||!CommercialCandidateConfig.ownedForwardEnabled(context)||
                 forward !in forwardRows||forwardSource!=forward.sourceChat)return false
         }else if(!group&&!(if(media==null)CommercialCandidateConfig.ownedTextEnabled(context)||
             CommercialCandidateConfig.privateOwnedTextAllowed(context,chatId,at)
@@ -935,6 +935,8 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     }
 }
 
+private data class OwnerDraftAdmission(val account:Long,val chat:Long,val at:Int,val text:String,val media:OwnerMediaInput?,val prior:java.util.UUID?)
+
 @Composable private fun CommercialOwnedChannelPanel(session:CommercialNativeSession,bn:Boolean,enabled:Boolean,media:OwnerMediaInput?,clearMedia:()->Unit,onMedia:(OwnerMediaInput)->Unit){
     val context=LocalContext.current
     val tr:(String,String)->String={b,e->if(bn)b else e}
@@ -949,11 +951,8 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     var receiptsExpanded by remember(session){mutableStateOf(false)}
     var forwardMode by remember(session){mutableStateOf(false)}
     var forwardChoice by remember(session,session.forwardRows){mutableStateOf<ForwardChoice?>(null)}
-    var forwardOnce by remember(session){mutableStateOf(false)}
-    var forwardDate by remember(session){mutableStateOf("")}
-    val forwardAt=if(!forwardOnce)0 else OwnerSchedulePlanner.parseOnce(forwardDate,java.time.ZoneId.systemDefault())
-        ?.takeIf{OwnerPostRules.validSchedule(it,System.currentTimeMillis()/1000L)}?.toInt()
-    var forwardConfirm by remember(session,forwardChoice,session.destination,enabled,session.operationBusy,forwardOnce,forwardDate,forwardAt,forwardMode){mutableStateOf(false)}
+    val forwardAt=0
+    var forwardConfirm by remember(session,forwardChoice,session.destination,enabled,session.operationBusy,forwardMode){mutableStateOf(false)}
     val available=enabled&&!session.operationBusy&&session.pickerTarget==null
     val permission=session.destination
     val selectedTitle=permission?.let{p->session.channelRows.firstOrNull{it.id==p.chatId}?.title}
@@ -965,6 +964,17 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         CommercialCandidateConfig.privateOwnedTextAllowed(context,permission.chatId,parsed)
     val releaseEnabled=if(media==null)CommercialCandidateConfig.ownedTextEnabled(context)||privateText else CommercialCandidateConfig.ownedMediaEnabled(context)
     val record=session.lastRecord
+    var ownedAdmission by remember(session){mutableStateOf<OwnerDraftAdmission?>(null)}
+    LaunchedEffect(session.operationBusy,record,ownedAdmission){
+        val pending=ownedAdmission?:return@LaunchedEffect
+        if(!session.operationBusy){
+            if(permission?.chatId==pending.chat&&text==pending.text&&media==pending.media&&parsed==pending.at&&
+                CommercialContentRules.confirmedDelivery(pending.account,pending.chat,pending.at,pending.prior,record)){
+                text="";clearMedia()
+            }
+            ownedAdmission=null
+        }
+    }
     // Invalidate confirmation if any displayed input, permission, or foreground gate changes.
     var confirmation by remember(session,permission,selectedTitle,parsed,text,media,available,releaseEnabled,record){mutableStateOf(false)}
     HorizontalDivider()
@@ -984,7 +994,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     if(session.channelRows.isNotEmpty())Text(tr("দৃশ্যমান ফল: ","Visible results: ")+visibleRows.size,style=MaterialTheme.typography.bodySmall)
     visibleRows.forEach{row->
         OutlinedButton(enabled=available,onClick={
-            if(lastSelectedTarget!=null&&lastSelectedTarget!=row.id)clearMedia()
+            if(lastSelectedTarget!=null&&lastSelectedTarget!=row.id){clearMedia();text="";once=false;date="";ownedAdmission=null}
             lastSelectedTarget=row.id
             if(row.kind!=LiveChatKind.GROUP||groupDraftChat!=row.id){
                 groupDraftChat=if(row.kind==LiveChatKind.GROUP)row.id else null
@@ -1102,19 +1112,15 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         Text(tr("মূল উৎস বজায় থাকবে। Telegram অনুমতি না দিলে ফরোয়ার্ড হবে না।","Original attribution is retained. Telegram must allow forwarding."),style=MaterialTheme.typography.bodySmall)
         if(!CommercialCandidateConfig.ownedForwardEnabled(context))Text(tr("ফরোয়ার্ড এখন পরীক্ষাধীন; প্রেরণ বন্ধ।","Forwarding is in acceptance; sending is locked."),style=MaterialTheme.typography.bodySmall)
         val picked=forwardChoice
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            FilterChip(selected=!forwardOnce,onClick={forwardOnce=false},enabled=available,label={Text(tr("এখন","Now"))})
-            FilterChip(selected=forwardOnce,onClick={forwardOnce=true},enabled=available,label={Text(tr("একবার","Once"))})
-        }
-        if(forwardOnce)CommercialOnceDateInput(bn,forwardDate,{forwardDate=it},available)
-        val canForward=picked!=null&&permission!=null&&forwardAt!=null&&CommercialForwardRules.valid(picked,permission.chatId,forwardAt,System.currentTimeMillis()/1000L)&&
+        Text(tr("একটি ফরোয়ার্ড এখনই পাঠানো যায়; ফরোয়ার্ড শিডিউল নয়।","One immediate forward; scheduled forwarding is not enabled."),style=MaterialTheme.typography.bodySmall)
+        val canForward=picked!=null&&permission!=null&&CommercialForwardRules.valid(picked,permission.chatId,forwardAt,System.currentTimeMillis()/1000L)&&
             CommercialCandidateConfig.ownedForwardEnabled(context)&&available&&OwnerPostRules.canStart(record)&&
             CommercialContentRules.permits(permission,permission.accountId,permission.chatId,CommercialForwardRules.operation(picked.kind,forwardAt))&&
             CustomerLicenseOwner.permitsOperation(session.scope,CommercialForwardRules.operation(picked.kind,forwardAt))
         Button(enabled=canForward,onClick={forwardConfirm=true},modifier=Modifier.fillMaxWidth()){
             Text(tr("ফরোয়ার্ড পর্যালোচনা","Review forward"))
         }
-        if(forwardConfirm&&canForward&&picked!=null&&permission!=null&&forwardAt!=null)AlertDialog(
+        if(forwardConfirm&&canForward&&picked!=null&&permission!=null)AlertDialog(
             onDismissRequest={forwardConfirm=false},
             title={Text(tr("একটি পোস্ট ফরোয়ার্ড করবেন?","Forward one post?"))},
             text={Text(tr("উৎস: ","Source: ")+session.forwardSourceTitle+" · "+picked.messageId+"\n"+tr("গন্তব্য: ","Destination: ")+(selectedTitle?:permission.chatId.toString())+" · "+permission.chatId+"\n"+(if(forwardAt==0)tr("এখন","Now")else OwnerSchedulePlanner.display(forwardAt.toLong(),java.time.ZoneId.systemDefault())))},
@@ -1153,7 +1159,8 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
                 confirmation=false
                 if(CommercialContentRules.valid(text,op,parsed,System.currentTimeMillis()/1000L)&&
                     CustomerLicenseOwner.permitsOperation(session.scope,op)){
-                    if(session.postContent(permission.chatId,text,parsed,media,true)){text="";clearMedia()}
+                    val prior=session.lastRecord?.attempt
+                    if(session.postContent(permission.chatId,text,parsed,media,true))ownedAdmission=OwnerDraftAdmission(permission.accountId,permission.chatId,parsed,text,media,prior)
                 }
             }){Text(tr("নিশ্চিত","Confirm"))}},
             dismissButton={TextButton(onClick={confirmation=false}){Text(tr("বাতিল","Cancel"))}}
