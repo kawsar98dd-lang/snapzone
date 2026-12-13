@@ -4,7 +4,7 @@ package com.nativeautoposter.pro.nativeengine
  * Caller must verify that the selected chat is a group and refresh provider facts. */
 internal object GroupSinglePostRules{
     fun permits(p:LiveDestinationPermission,account:Long,chat:Long,consent:Boolean,op:CommercialOperation,mediaEnabled:Boolean=false):Boolean =
-        consent&&account>0&&chat<0L&&p.accountId==account&&p.chatId==chat&&!p.ownedChannel&&
+        consent&&account>0&&chat<0L&&p.accountId==account&&p.chatId==chat&&!p.ownedChannel&&!p.forumOwner&&
         p.assessment.state==DestinationPermissionState.AVAILABLE&&when(op){
             CommercialOperation.TEXT->p.assessment.content.text
             // The actual content-specific provider permissions matter, not admin rank.

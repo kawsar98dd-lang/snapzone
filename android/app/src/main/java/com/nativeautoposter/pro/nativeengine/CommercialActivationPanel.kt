@@ -353,7 +353,7 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
         "STORAGE"->Text(tr("স্টোরেজ পড়া যায়নি; অ্যাপের ডেটা মুছবেন না।","Storage could not be read; do not clear app data."),color=MaterialTheme.colorScheme.error)
         "COOLDOWN"->Text(tr("আগের অনুরোধের পর অন্তত ৫ মিনিট অপেক্ষা করে পুনরায় চেষ্টা করুন।","Wait at least five minutes after the previous request before retrying."),color=MaterialTheme.colorScheme.error)
         "RESERVED"->Text(tr("খালি স্লট বরাদ্দ হয়েছে।","Empty slot allocated."))
-        "LOGGED_OUT_RELEASED"->Text(tr("লগআউট করা স্লট মুক্ত হয়েছে। পুরোনো স্থানীয় ফাইল রাখা হয়েছে।","Logged-out slot released. Existing local files were retained."))
+        "LOGGED_OUT_RELEASED"->Text(tr("লগআউট করা স্লট মুক্ত হয়েছে। অ্যাপের নিজস্ব রেকর্ড মোছা হয়নি।","Logged-out slot released. App-owned records were not deleted."))
         "LOGGED_OUT_DENIED"->Text(tr("স্লট মুক্ত করা যায়নি। পরিচয় ও অনিশ্চিত পোস্টের রেকর্ড যাচাই করুন।","Slot could not be released. Check identity and unresolved post records."),color=MaterialTheme.colorScheme.error)
         "UNUSED_RELEASED"->Text(tr("অব্যবহৃত স্লট মুক্ত হয়েছে।","Unused slot released."))
         "RELEASE_DENIED"->Text(tr("স্লটটি অব্যবহৃত বলে নিশ্চিত করা যায়নি। কোনো ডেটা মোছা হয়নি।","Could not prove the slot was unused. No data was deleted."),color=MaterialTheme.colorScheme.error)
@@ -376,7 +376,7 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
                     tr("নিজস্ব চ্যানেলের মধ্যে একটি ফরোয়ার্ড এখনই বা একবারের শিডিউলে জমা দেওয়া যায়।","One forward between owned channels can be submitted now or as a once schedule.")
                     else tr("নিজস্ব চ্যানেলের মধ্যে এখনই ফরোয়ার্ড করা যায়।","Immediate forwarding between owned channels is available."),style=MaterialTheme.typography.bodySmall)
             }
-            Text(tr("গ্রুপ শিডিউল ও ফোরাম টপিক পোস্টিং উপলব্ধ নয়।","Group scheduling and forum-topic posting are unavailable."),style=MaterialTheme.typography.bodySmall)
+            Text(tr("নিজস্ব ফোরামের যাচাইকৃত খোলা টপিকে একবারের টেক্সট পোস্ট করা যায়। গ্রুপ শিডিউল বন্ধ।","One reviewed text post is available in an open topic of an owned forum. Group scheduling is locked."),style=MaterialTheme.typography.bodySmall)
             Text(if(CommercialCandidateConfig.appConfig(context)!=null)
                 if(CommercialCandidateConfig.groupSingleTextEnabled(context))
                     if(CommercialCandidateConfig.groupSingleMediaEnabled(context))

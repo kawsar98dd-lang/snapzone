@@ -61,7 +61,11 @@ test('owner public trust fingerprint matches P-256; isolated candidate enrollmen
  assert.ok(native.includes('if(error==null)providerClosing() else {logoutTracker.invalidate();close()}'));
  assert.ok(native.includes('if(!groupConsent||forward!=null||at!=0||!CommercialCandidateConfig.groupSingleTextEnabled(context))return false'));
  assert.ok(native.includes('if(media!=null&&!CommercialCandidateConfig.groupSingleMediaEnabled(context))return false'));
- assert.ok(native.includes('groupManager=role==DestinationRole.OWNER||role==DestinationRole.ADMIN'));
+ assert.ok(native.includes('groupManager=role==DestinationRole.OWNER||role==DestinationRole.ADMIN,forumOwner=forum'));
+ assert.ok(native.includes('if(forum&&role!=DestinationRole.OWNER)return'));
+ assert.ok(native.includes('if(forumTopic!=null&&(!group||media!=null||forward!=null||at!=0||forumTopic !in forumTopics))return false'));
+ assert.ok(native.includes('topicMatches(msg,forumTopic?.topicId)'));
+ assert.ok(native.includes('verifyForumTopic(account,chatId,forumTopic)'));
  assert.ok(native.includes('GroupSinglePostRules.permits(p,identity,chatId,groupConsent,op,CommercialCandidateConfig.groupSingleMediaEnabled(context))'));
  for(const workflow of ['ci.yml','tgpostone-customer-build.yml']){
    const yaml=readFileSync(new URL('../../../.github/workflows/'+workflow,import.meta.url),'utf8');

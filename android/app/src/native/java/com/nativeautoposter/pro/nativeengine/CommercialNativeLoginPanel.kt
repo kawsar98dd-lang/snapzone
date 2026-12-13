@@ -41,6 +41,7 @@ private class CommercialNativeSession(
     private val journal=OwnerPostJournal(context,scope.slot)
     var channelRows by mutableStateOf<List<LiveChatRow>>(emptyList());private set
     var destination by mutableStateOf<LiveDestinationPermission?>(null);private set
+    var forumTopics by mutableStateOf<List<OwnedForumTopic>>(emptyList());private set
     var lastRecord by mutableStateOf<OwnerPostRecord?>(null);private set
     var history by mutableStateOf<List<OwnerPostRecord>>(emptyList());private set
     var scheduledSnapshot by mutableStateOf<OwnerScheduledSnapshot?>(null);private set
@@ -272,7 +273,7 @@ private class CommercialNativeSession(
     var operationNotice by mutableStateOf("");private set
     private var listedIds:Set<Long> = emptySet()
     private data class Receipt(val oldId:Long,val state:OwnerPostState,val id:Long)
-    private class Watch(val chat:Long,val at:Int){
+    private class Watch(val chat:Long,val at:Int,val topic:Int?){
         var temporary:Long?=null
         val early=LinkedHashMap<Long,Receipt>()
         val done=CompletableDeferred<Receipt>()
@@ -283,6 +284,8 @@ private class CommercialNativeSession(
         fun match(id:Long){temporary=id;early[id]?.let{done.complete(it)};early.clear()}
     }
     private var watch:Watch?=null
+    private fun topicMatches(m:TdApi.Message,expected:Int?):Boolean =
+        OwnedForumRules.matches(expected,(m.topicId as? TdApi.MessageTopicForum)?.forumTopicId)
     private fun scheduleMatches(m:TdApi.Message,at:Int):Boolean {
         val s=m.schedulingState
         return if(at==0)s==null else s is TdApi.MessageSchedulingStateSendAtDate&&s.sendDate==at&&s.repeatPeriod==0
@@ -313,14 +316,14 @@ private class CommercialNativeSession(
         return true
     }
     private fun invalidateReceiptView(){
-        operationNotice="UNCONFIRMED";destination=null;lastRecord=null;history=emptyList()
+        operationNotice="UNCONFIRMED";destination=null;lastRecord=null;history=emptyList();forumTopics=emptyList()
         scheduledSnapshot=null;duplicateDraft=null;calendarDraft=null;calendarLoaded=false
     }
     /** Explicit local chat search only. No public search, membership enumeration or join. */
     fun findChannels(query:String){
         if(!LiveChatRules.validSearch(query))return
         perform { account->
-            channelRows=emptyList();listedIds=emptySet();destination=null
+            channelRows=emptyList();listedIds=emptySet();destination=null;forumTopics=emptyList()
             scheduledSnapshot=null;scheduleOutcome=null;duplicateDraft=null
             val result=withTimeout(60_000L){
                 val list=provider(account,TdApi.SearchChats(query.trim(),null,LiveChatRules.LIMIT)) as? TdApi.Chats?:error("CHAT_LIST")
@@ -362,6 +365,7 @@ private class CommercialNativeSession(
         fun unknown()=LiveDestinationPermission(chatId,account,DestinationAssessment(DestinationPermissionState.UNKNOWN))
         val chat=provider(account,TdApi.GetChat(chatId)) as? TdApi.Chat?:return unknown()
         if(chat.id!=chatId)return unknown()
+        var forum=false
         val unsupported=when(val type=chat.type){
             is TdApi.ChatTypeBasicGroup->{
                 val group=provider(account,TdApi.GetBasicGroup(type.basicGroupId)) as? TdApi.BasicGroup?:return unknown()
@@ -371,7 +375,8 @@ private class CommercialNativeSession(
             is TdApi.ChatTypeSupergroup->{
                 val group=provider(account,TdApi.GetSupergroup(type.supergroupId)) as? TdApi.Supergroup?:return unknown()
                 if(group.id!=type.supergroupId||type.isChannel||group.isChannel)return unknown()
-                group.isForum||group.isDirectMessagesGroup||group.isBroadcastGroup||group.paidMessageStarCount!=0L||group.restrictionInfo!=null
+                forum=group.isForum
+                group.isDirectMessagesGroup||group.isBroadcastGroup||group.paidMessageStarCount!=0L||group.restrictionInfo!=null
             }
             else->return unknown()
         }
@@ -388,12 +393,34 @@ private class CommercialNativeSession(
             is TdApi.ChatMemberStatusLeft,is TdApi.ChatMemberStatusBanned->DestinationRole.NON_MEMBER
             else->DestinationRole.UNKNOWN
         }
+        if(forum&&role!=DestinationRole.OWNER)return LiveDestinationPermission(chatId,account,DestinationAssessment(DestinationPermissionState.UNSUPPORTED))
         val facts=DestinationFacts(LiveChatKind.GROUP,role,general=content(chat.permissions),personal=content((status as? TdApi.ChatMemberStatusRestricted)?.permissions))
-        return LiveDestinationPermission(chatId,account,DestinationPermissionRules.assess(facts),groupManager=role==DestinationRole.OWNER||role==DestinationRole.ADMIN)
+        return LiveDestinationPermission(chatId,account,DestinationPermissionRules.assess(facts),groupManager=role==DestinationRole.OWNER||role==DestinationRole.ADMIN,forumOwner=forum)
+    }
+    private fun forumChoice(account:Long,chat:Long,topic:TdApi.ForumTopic):OwnedForumTopic?{
+        val info=topic.info?:return null
+        if(info.chatId!=chat||info.isClosed||info.isHidden)return null
+        return OwnedForumTopic(account,chat,info.forumTopicId,LiveChatRules.title(info.name)).takeIf(OwnedForumRules::valid)
+    }
+    fun loadForumTopics(chat:Long){
+        perform { account->
+            forumTopics=emptyList()
+            check(destination?.chatId==chat&&destination?.forumOwner==true)
+            val fresh=inspectGroup(account,chat)
+            check(fresh.forumOwner&&fresh.groupManager&&fresh.assessment.content.text)
+            val topics=provider(account,TdApi.GetForumTopics(chat,"",0L,false,true,0,0L,0,OwnedForumRules.LIMIT)) as? TdApi.ForumTopics?:error("FORUM")
+            val rows=topics.topics.filterNotNull().mapNotNull{forumChoice(account,chat,it)}.distinctBy{it.topicId}.take(OwnedForumRules.LIMIT)
+            check(ready(account));forumTopics=rows
+        }
+    }
+    private suspend fun verifyForumTopic(account:Long,chat:Long,expected:OwnedForumTopic){
+        check(expected in forumTopics)
+        val topic=provider(account,TdApi.GetForumTopic(chat,expected.topicId)) as? TdApi.ForumTopic?:error("FORUM")
+        check(forumChoice(account,chat,topic)==expected)
     }
     fun inspectChannel(chatId:Long){
         perform { account->
-            destination=null;scheduledSnapshot=null;scheduleOutcome=null;duplicateDraft=null
+            destination=null;scheduledSnapshot=null;scheduleOutcome=null;duplicateDraft=null;forumTopics=emptyList()
             check(chatId in listedIds)
             val row=channelRows.firstOrNull{it.id==chatId}?:error("CHAT_LIST")
             val result=if(row.kind==LiveChatKind.GROUP)inspectGroup(account,chatId)else freshOwnership(account,chatId)
@@ -404,13 +431,14 @@ private class CommercialNativeSession(
     /** Single user-confirmed text or local media, no repeat, no automatic retry.
      * No dispatch before durable marker, fresh provider ownership and current lease.
      * Remains hard-locked until actual native and physical acceptance. */
-    fun postContent(chatId:Long,text:String,at:Int,media:OwnerMediaInput?,confirmed:Boolean,forward:ForwardChoice?=null,groupConsent:Boolean=false):Boolean{
+    fun postContent(chatId:Long,text:String,at:Int,media:OwnerMediaInput?,confirmed:Boolean,forward:ForwardChoice?=null,groupConsent:Boolean=false,forumTopic:OwnedForumTopic?=null):Boolean{
         if(!confirmed)return false
         val group=channelRows.firstOrNull{it.id==chatId}?.kind==LiveChatKind.GROUP
         if(group){
             if(!groupConsent||forward!=null||at!=0||!CommercialCandidateConfig.groupSingleTextEnabled(context))return false
             if(media!=null&&!CommercialCandidateConfig.groupSingleMediaEnabled(context))return false
         }else if(groupConsent)return false
+        if(forumTopic!=null&&(!group||media!=null||forward!=null||at!=0||forumTopic !in forumTopics))return false
         if(forward!=null){
             if(group||media!=null||text.isNotEmpty()||!CommercialCandidateConfig.ownedForwardEnabled(context)||
                 (at!=0&&!CommercialCandidateConfig.ownedScheduledForwardEnabled(context))||
@@ -429,8 +457,9 @@ private class CommercialNativeSession(
         if(!valid())return false
         val account=gate.state.accountId?:return false
         val selected=destination?:return false
-        fun eligible(p:LiveDestinationPermission,identity:Long)=if(group)
-            GroupSinglePostRules.permits(p,identity,chatId,groupConsent,op,CommercialCandidateConfig.groupSingleMediaEnabled(context)) else CommercialContentRules.permits(p,identity,chatId,op)
+        fun eligible(p:LiveDestinationPermission,identity:Long)=if(forumTopic!=null)
+            OwnedForumRules.permits(p,identity,chatId,forumTopic,groupConsent)&&op==CommercialOperation.TEXT
+            else if(group)GroupSinglePostRules.permits(p,identity,chatId,groupConsent,op,CommercialCandidateConfig.groupSingleMediaEnabled(context)) else CommercialContentRules.permits(p,identity,chatId,op)
         if(!CustomerLicenseOwner.permitsOperation(scope,op)||chatId !in listedIds||
             !eligible(selected,account)||!OwnerPostRules.canStart(lastRecord))return false
         return perform { account->
@@ -442,7 +471,7 @@ private class CommercialNativeSession(
             val record=withContext(NonCancellable+Dispatchers.IO){journal.begin(account,chatId,at)}
             lastRecord=record
             var invoked=false
-            val w=Watch(chatId,at);watch=w
+            val w=Watch(chatId,at,forumTopic?.topicId);watch=w
             try{
                 check(permitted())
                 val staged=if(media==null)null else withContext(Dispatchers.IO){
@@ -453,6 +482,7 @@ private class CommercialNativeSession(
                 val fresh=if(group)inspectGroup(account,chatId)else freshOwnership(account,chatId)
                 check(eligible(fresh,account))
                 if(forward!=null)verifyForward(account,forward,op)
+                if(forumTopic!=null)verifyForumTopic(account,chatId,forumTopic)
                 if(at>0){
                     val snapshot=readScheduled(account,chatId)
                     check(OwnerScheduleControl.noTimeConflict(snapshot,null,at)){"SCHEDULE_TIME_CONFLICT_OR_PARTIAL"}
@@ -470,7 +500,7 @@ private class CommercialNativeSession(
                 val request:TdApi.Function<out TdApi.Object> = if(forward==null){
                     val input=staged?.second?:TdApi.InputMessageText(TdApi.FormattedText(text,emptyArray<TdApi.TextEntity>()),
                         TdApi.LinkPreviewOptions(true,"",false,false,false),false)
-                    TdApi.SendMessage(targetChatId,null,null,sendOptions,null,input)
+                    TdApi.SendMessage(targetChatId,forumTopic?.let{TdApi.MessageTopicForum(it.topicId)},null,sendOptions,null,input)
                 }else{
                     TdApi.ForwardMessages().apply{
                         this.chatId=targetChatId
@@ -493,7 +523,7 @@ private class CommercialNativeSession(
                 val msg=if(forward==null)response as? TdApi.Message
                     else (response as? TdApi.Messages)?.messages?.singleOrNull()
                 checkNotNull(msg){"UNCONFIRMED"}
-                check(msg.chatId==chatId&&msg.isOutgoing&&msg.id!=0L&&scheduleMatches(msg,at))
+                check(msg.chatId==chatId&&msg.isOutgoing&&msg.id!=0L&&scheduleMatches(msg,at)&&topicMatches(msg,forumTopic?.topicId))
                 val receipt=when(msg.sendingState){
                     null->Receipt(msg.id,CommercialTextRules.receiptState(at),msg.id)
                     is TdApi.MessageSendingStateFailed->Receipt(msg.id,OwnerPostState.FAILED,0)
@@ -583,7 +613,11 @@ private class CommercialNativeSession(
         val expiry=Runnable{close()};expiryTimer=expiry;main.postDelayed(expiry,remaining)
         try{
             TdlibSession.configureLogging()
-            client=Client.create({u->main.post{if(!closed)update(u)}},
+            // Only updates consumed by this adapter enter the UI queue; no cross-thread state reads.
+            client=Client.create({u->
+                if(u is TdApi.UpdateAuthorizationState||u is TdApi.UpdateMessageSendSucceeded||u is TdApi.UpdateMessageSendFailed)
+                    main.post{if(!closed)update(u)}
+            },
                 {main.post{if(!closed)close()}},{main.post{if(!closed)close()}})
         }catch(_:Exception){
             // Do not release the process owner on ambiguous Client.create failure.
@@ -593,13 +627,13 @@ private class CommercialNativeSession(
     private fun update(value:TdApi.Object){
         if(value is TdApi.UpdateMessageSendSucceeded){
             val w=watch;val m=value.message
-            if(w!=null&&m.chatId==w.chat&&m.isOutgoing&&m.id!=0L&&m.sendingState==null&&scheduleMatches(m,w.at))
+            if(w!=null&&m.chatId==w.chat&&m.isOutgoing&&m.id!=0L&&m.sendingState==null&&scheduleMatches(m,w.at)&&topicMatches(m,w.topic))
                 w.add(Receipt(value.oldMessageId,CommercialTextRules.receiptState(w.at),m.id))
             return
         }
         if(value is TdApi.UpdateMessageSendFailed){
             val w=watch;val m=value.message
-            if(w!=null&&m.chatId==w.chat&&m.isOutgoing)w.add(Receipt(value.oldMessageId,OwnerPostState.FAILED,0))
+            if(w!=null&&m.chatId==w.chat&&m.isOutgoing&&topicMatches(m,w.topic))w.add(Receipt(value.oldMessageId,OwnerPostState.FAILED,0))
             return
         }
         if(value !is TdApi.UpdateAuthorizationState)return
@@ -717,7 +751,7 @@ private class CommercialNativeSession(
     }
     private fun stopAdmission(){
         stopping=true
-        watch?.done?.cancel();destination=null;listedIds=emptySet();channelRows=emptyList()
+        watch?.done?.cancel();destination=null;listedIds=emptySet();channelRows=emptyList();forumTopics=emptyList()
         forwardRows=emptyList();forwardSource=null;forwardSourceTitle=""
         scheduledSnapshot=null;duplicateDraft=null;calendarDraft=null;calendarLoaded=false
         clearPause();clearPicker()
@@ -966,7 +1000,7 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
     if(logoutReview&&state.stage==AuthStage.READY&&enabled&&!session.operationBusy)AlertDialog(
         onDismissRequest={logoutReview=false},
         title={Text(tr("এই অ্যাকাউন্ট থেকে লগআউট?","Log out of this account?"))},
-        text={Text(tr("Telegram লগআউট হবে। স্লট নিজে থেকে মুক্ত হবে না। স্লট মুক্ত করার আগে অনিশ্চিত পোস্ট যাচাই করুন।","Telegram will log out. The slot is not automatically released. Review any unconfirmed post before releasing it."))},
+        text={Text(tr("Telegram লগআউট করলে TDLib-এর স্থানীয় session/cache মুছে যাবে। অ্যাপের নিজস্ব ইতিহাস থাকবে। স্লট নিজে থেকে মুক্ত হবে না।","Telegram logout destroys TDLib local session/cache data. App-owned history is retained. The slot is not automatically released."))},
         confirmButton={TextButton(onClick={logoutReview=false;if(session.logout(true))clearPicked()}){Text(tr("লগআউট","Log out"))}},
         dismissButton={TextButton(onClick={logoutReview=false}){Text(tr("বাতিল","Cancel"))}})
     OutlinedButton(enabled=!state.busy&&!session.operationBusy,onClick={input="";CommercialNativeOwner.close()},modifier=Modifier.fillMaxWidth()){
@@ -1073,7 +1107,9 @@ private data class OwnerDraftAdmission(val account:Long,val chat:Long,val at:Int
             }
         }
     }
-    if(selectedGroup&&permission!=null&&permission.assessment.state==DestinationPermissionState.AVAILABLE)
+    if(selectedGroup&&permission!=null&&permission.forumOwner)
+        CommercialOwnedForumPanel(session,bn,permission,available)
+    else if(selectedGroup&&permission!=null&&permission.assessment.state==DestinationPermissionState.AVAILABLE)
         CommercialGroupSinglePostPanel(session,bn,permission,selectedTitle.orEmpty(),available,
             if(groupDraftChat==permission.chatId)groupDraftText else "",
             { value-> if(groupDraftChat==permission.chatId)groupDraftText=value },
@@ -1222,6 +1258,41 @@ private data class OwnerDraftAdmission(val account:Long,val chat:Long,val at:Int
     else if(session.operationNotice.isNotEmpty()){
         val label=OwnerPostState.entries.firstOrNull{it.name==session.operationNotice||it==OwnerPostState.REVIEWED_UNCERTAIN&&session.operationNotice=="REVIEWED_UNCERTAIN"}
         Text(label?.let{receiptLabel(it)}?:tr("রেকর্ড যাচাই করুন","Check receipts"),style=MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable private fun CommercialOwnedForumPanel(session:CommercialNativeSession,bn:Boolean,permission:LiveDestinationPermission,enabled:Boolean){
+    val context=LocalContext.current
+    val tr:(String,String)->String={b,e->if(bn)b else e}
+    val rows=session.forumTopics
+    var picked by remember(session,permission,rows){mutableStateOf<OwnedForumTopic?>(null)}
+    var body by remember(session,permission.chatId,picked){mutableStateOf("")}
+    var confirm by remember(session,picked,body,enabled,session.lastRecord){mutableStateOf(false)}
+    val topic=picked
+    Text(tr("নিজস্ব ফোরাম টপিক","Owned forum topic"),style=MaterialTheme.typography.titleMedium)
+    Text(tr("শুধু খোলা টপিকে একটি টেক্সট; স্বয়ংক্রিয় বা শিডিউল পোস্ট নয়।","One text in an open topic; no automatic or scheduled group posting."),style=MaterialTheme.typography.bodySmall)
+    OutlinedButton(enabled=enabled,onClick={session.loadForumTopics(permission.chatId)},modifier=Modifier.fillMaxWidth()){
+        Text(tr("খোলা টপিক দেখুন","View open topics"))
+    }
+    rows.forEach{row->
+        Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+            RadioButton(selected=topic==row,onClick={picked=row},enabled=enabled)
+            Text(row.title+" · "+row.topicId)
+        }
+    }
+    if(topic!=null){
+        OutlinedTextField(body,{body=it.take(OwnerPostRules.MAX_TEXT)},label={Text(tr("পোস্ট লিখুন","Write post"))},
+            enabled=enabled,modifier=Modifier.fillMaxWidth())
+        val allowed=enabled&&topic in rows&&CommercialCandidateConfig.groupSingleTextEnabled(context)&&
+            OwnedForumRules.permits(permission,permission.accountId,permission.chatId,topic,true)&&
+            OwnerPostRules.validText(body)&&OwnerPostRules.canStart(session.lastRecord)&&
+            CustomerLicenseOwner.permitsOperation(session.scope,CommercialOperation.TEXT)
+        Button(enabled=allowed,onClick={confirm=true},modifier=Modifier.fillMaxWidth()){Text(tr("টপিক পোস্ট পর্যালোচনা","Review topic post"))}
+        if(confirm&&allowed)AlertDialog(onDismissRequest={confirm=false},
+            title={Text(tr("নির্বাচিত টপিকে পাঠাবেন?","Send to selected topic?"))},
+            text={Text(topic.title+" · "+topic.topicId+"\n"+body)},
+            confirmButton={TextButton(onClick={confirm=false;if(session.postContent(permission.chatId,body,0,null,true,groupConsent=true,forumTopic=topic))picked=null}){Text(tr("নিশ্চিত","Confirm"))}},
+            dismissButton={TextButton(onClick={confirm=false}){Text(tr("বাতিল","Cancel"))}})
     }
 }
 
