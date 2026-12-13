@@ -51,7 +51,7 @@ internal object CommercialCandidateConfig {
         appConfig(context)!=null&&PrivateOwnedTextRules.controlAllowed(BuildConfig.CUSTOMER_PRIVATE_OWNED_TEXT,
             BuildConfig.CUSTOMER_PRIVATE_OWNED_ONCE,BuildConfig.CUSTOMER_PRIVATE_OWNED_TEXT_CHAT,chatId)
     fun appConfig(context:Context):SavedApiConfig? {
-        if(!isCandidate(context)||!BuildConfig.CUSTOMER_PRIVATE_LOGIN)return null
+        if(ProjectCandidateMode.selected(context)||!isCandidate(context)||!BuildConfig.CUSTOMER_PRIVATE_LOGIN)return null
         val id=BuildConfig.CUSTOMER_TELEGRAM_API_ID
         val hash=BuildConfig.CUSTOMER_TELEGRAM_API_HASH
         if(id<=0||!hash.matches(Regex("[0-9a-fA-F]{32}")))return null
@@ -61,7 +61,7 @@ internal object CommercialCandidateConfig {
         context.packageName=="com.nativeautoposter.pro.customer" &&
         context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE==0
     fun create(context:Context):CommercialLicenseClient? {
-        if(!COMMERCIAL_ACTIVATION_ENABLED||!isCandidate(context)||ORIGIN.isEmpty()||KID.isEmpty()||SPKI.isEmpty())return null
+        if(ProjectCandidateMode.selected(context)||!COMMERCIAL_ACTIVATION_ENABLED||!isCandidate(context)||ORIGIN.isEmpty()||KID.isEmpty()||SPKI.isEmpty())return null
         val key=Base64.getUrlDecoder().decode(SPKI)
         require(CommercialDeviceProof.b64(key)==SPKI)
         return CommercialLicenseClient(context.applicationContext,ORIGIN,mapOf(KID to key))
@@ -246,9 +246,14 @@ internal object CustomerLicenseOwner {
     }
 }
 internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
-    if(CommercialCandidateConfig.isCandidate(context))CustomerLicenseOwner.foregroundChanged(foreground)
+    if(CommercialCandidateConfig.isCandidate(context)){
+        if(ProjectCandidateMode.selected(context)){CustomerLicenseOwner.foregroundChanged(false);ProjectCandidateMode.foreground=foreground}
+        else CustomerLicenseOwner.foregroundChanged(foreground)
+    }
 }
 @Composable internal fun CommercialActivationPanel(bn:Boolean){
+    val modeContext=LocalContext.current
+    if(ProjectCandidateMode.selected(modeContext)){ProjectActivationPanel(bn);return}
     val context=LocalContext.current
     val tr:(String,String)->String={b,e->if(bn)b else e}
     LaunchedEffect(Unit){CustomerLicenseOwner.initialize(context.applicationContext)}

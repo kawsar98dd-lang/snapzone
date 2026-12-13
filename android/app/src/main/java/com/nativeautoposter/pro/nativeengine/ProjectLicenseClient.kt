@@ -75,6 +75,10 @@ internal class ProjectLicenseClient(context:Context,private val project:String,p
             }finally{n.fill(0)}
         }catch(_:Exception){false}
     }
+    fun enrollmentPhase():EnrollmentPhase=synchronized(lock){
+        val r=store.loadExisting()?:return@synchronized EnrollmentPhase.NEW
+        when{r.pending->EnrollmentPhase.PENDING;r.binding!=null->EnrollmentPhase.BOUND;else->EnrollmentPhase.NEW}
+    }
     fun currentLease():ProjectLease?=synchronized(lock){lease?.takeIf{it.validAt(SystemClock.elapsedRealtime())}}
     /** Online check is required for each sensitive action; never authorize using list/cached lease alone. */
     fun slotAction(action:String,slot:String):JSONObject=synchronized(lock){
