@@ -2,7 +2,7 @@ name: V13 Migration and Coexistence Rehearsal
 on:
   push:
     branches: ['development/v13-central-license-foundation']
-    paths: ['.github/workflows/v13-recovery-rehearsal.yml']
+    paths: ['.github/workflows/v13-recovery-rehearsal.yml', 'license-api/commercial/v13-staged/v13-recovery-rehearsal.test.mjs']
 permissions:
   contents: read
 jobs:

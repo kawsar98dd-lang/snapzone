@@ -26,11 +26,14 @@ async function setup(t,baselineOnly=false){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());sql.exec('PRAGMA foreign_keys=ON');
  applyStage(sql,'../migrations/',/^000[1-4]_.*\.sql$/,4);
  if(!baselineOnly)applyStage(sql,'./',/^000[5-9]_.*\.sql$/,5);
- const db={prepare(q){return{bind(...args){const stmt=()=>sql.prepare(q),params=()=>bindD1TestArgs(q,args);return{
-  async first(){return stmt().get(...params())??null},
-  async all(){return {results:stmt().all(...params())}},
-  async run(){return {meta:{changes:Number(stmt().run(...params()).changes)}}}
- }}}}};
+ const db={prepare(q){
+  function bound(args){const stmt=()=>sql.prepare(q),params=()=>bindD1TestArgs(q,args);return{
+   async first(){return stmt().get(...params())??null},
+   async all(){return {results:stmt().all(...params())}},
+   async run(){return {meta:{changes:Number(stmt().run(...params()).changes)}}}
+  }}
+  return {...bound([]),bind(...args){return bound(args)}};
+ }};
  const signer=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
  const key=encode64(await crypto.subtle.exportKey('pkcs8',signer.privateKey));
  const env={COMMERCIAL_DB:db,ADMIN_ENABLED:'true',ADMIN_ORIGIN:owner,ADMIN_AUD:aud,ADMIN_EMAIL:email,PROJECT_ADMIN_ENABLED:'true',PROJECT_LEGACY_ISOLATION:'true',PROJECT_ACTIVATION_READY:'true',PROJECT_LICENSE_ENABLED:'true',PROJECT_LICENSE_ORIGIN:origin,PROJECT_GRANT_HMAC_HEX:'b'.repeat(64),PROJECT_IDENTITY_READY:'true',PROJECT_IDENTITY_HMAC_HEX:'d'.repeat(64),PROJECT_LEASE_SIGNER_PKCS8_B64URL:key,PROJECT_LEASE_KEY_ID:'fixture-key',PROJECT_RATE_LIMIT:{limit:async()=>({success:true})},CUSTOMER_ENABLED:'true',CUSTOMER_ORIGIN:origin,CUSTOMER_RATE_LIMIT:{limit:async()=>({success:true})},ACTIVATION_HMAC_HEX:'c'.repeat(64),LEASE_KEY_ID:'legacy-fixture',LEASE_SIGNER_PKCS8_B64URL:key};
