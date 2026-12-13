@@ -1,0 +1,223 @@
+name: TGPostOne V14.9 consolidated verification (no deployment)
+on:
+  push:
+    branches: ['development/v14.9-native-verification']
+    paths: ['TGPostOne-V14.9-source-transfer.json']
+permissions:
+  contents: read
+concurrency:
+  group: tgpostone-v149-native-verification
+  cancel-in-progress: false
+jobs:
+  import:
+    if: github.repository == 'kawsar98dd-lang/snapzone' && github.ref == 'refs/heads/development/v14.9-native-verification'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      source: ${{ steps.import.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify immutable transfer, materialize exact source, push only verification branch
+        id: import
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/development/v14.9-native-verification
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 - <<'PY'
+          import hashlib, json, pathlib, subprocess
+          base='c1efc54598225290bf6caa5c5c785e42d6db6111'
+          transfer='TGPostOne-V14.9-source-transfer.json'
+          workflow='.github/workflows/v149-native-verification.yml'
+          def git(*args):
+              return subprocess.check_output(['git',*args])
+          def tree(ref):
+              rows={}
+              for item in git('ls-tree','-r','-z',ref).split(b'\0'):
+                  if not item: continue
+                  meta,path=item.split(b'\t',1)
+                  mode,kind,sha=meta.decode().split()
+                  assert kind=='blob' and mode in ('100644','100755')
+                  rows[path.decode()]=(mode,sha)
+              return rows
+          def blob(data):
+              return hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
+          raw=pathlib.Path(transfer).read_bytes()
+          assert hashlib.sha256(raw).hexdigest()=='1ac030399063f28e37c543b4fb837ce25029968d6206b5e06f83fd889c8f719e'
+          m=json.loads(raw)
+          assert m['schema']=='tgpostone-source-transfer-1' and m['base']==base
+          assert m['sourceZipSha256']=='e0004fa65c6e8c5648abbedb5bfd51f67f63cdfaf004f57e96119e0174c1704b'
+          old=tree(base)
+          current=tree('HEAD')
+          assert len(old)==555 and set(current)==set(old)|{transfer,workflow}
+          assert all(current[k]==v for k,v in old.items())
+          target=m['files']
+          assert len(target)==588 and set(old)<=set(target)
+          expected={k for k,v in target.items() if k not in old or old[k][1]!=v}
+          changes=m['changes']
+          assert len(changes)==len(expected)==41 and {c['path'] for c in changes}==expected
+          for c in changes:
+              path=c['path']
+              p=pathlib.PurePosixPath(path)
+              assert not p.is_absolute() and '..' not in p.parts and '.git' not in p.parts and p.parts[0]!='.github'
+              assert c['baseBlob']==(old[path][1] if path in old else None)
+              data=c['content'].encode('utf-8')
+              assert blob(data)==c['blob']==target[path]
+              dest=pathlib.Path(path)
+              dest.parent.mkdir(parents=True,exist_ok=True)
+              assert not dest.is_symlink()
+              dest.write_bytes(data)
+              mode=old[path][0] if path in old else c['mode']
+              assert mode in ('100644','100755')
+              dest.chmod(0o755 if mode=='100755' else 0o644)
+              git('add','--',path)
+              git('update-index','--chmod='+('+x' if mode=='100755' else '-x'),'--',path)
+          git('rm','--',transfer)
+          staged=tree(git('write-tree').decode().strip())
+          assert set(staged)==set(target)|{workflow}
+          assert all(staged[k][1]==v for k,v in target.items())
+          assert staged[workflow]==current[workflow]
+          print('Exact source tree: 588/588 Git blob hashes matched; 41 changes; no baseline deletions.')
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'V14.9 import verified V14.8.1 consolidated source'
+          git push origin HEAD:refs/heads/development/v14.9-native-verification
+          echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  regression:
+    needs: import
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.import.outputs.source }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Central license and SQLite regression
+        run: bash license-api/commercial/v13-staged/run-consolidated-checks.sh
+      - name: Edge API regression and dependency audit
+        working-directory: edge-api
+        run: |
+          npm install --global typescript@5.8.3
+          npm ci
+          npm test
+          npm audit --json > ../npm-audit.json
+      - name: Python regression and dependency audit
+        run: |
+          python -m pip install -r worker-engine/requirements-personal.txt
+          python -m unittest discover -s tests -v
+          python -m pip install pip-audit==2.9.0
+          python -m pip_audit --strict -r worker-engine/requirements-personal.txt --format json --output python-audit.json
+      - name: Pure Kotlin host checks
+        run: |
+          kotlinc -version
+          bash scripts/test_native_auth_host.sh
+          bash scripts/test-v145-offline-ledger.sh
+          bash scripts/test-v146-offline-media-review.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v149-regression-audit
+          path: |
+            npm-audit.json
+            python-audit.json
+          if-no-files-found: warn
+  native:
+    needs: [import, regression]
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.import.outputs.source }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;28.2.13676358 cmake;3.22.1'
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+      - run: bash scripts/verify_android_sdk.sh
+      - run: sudo apt-get update && sudo apt-get install -y gperf php-cli ninja-build perl
+      - name: Build exact pinned TDLib and OpenSSL (no credentials)
+        run: bash scripts/build_tdlib_android.sh
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Compile customer source, run tests, build only instrumentation APKs
+        working-directory: android
+        run: gradle -PnativeTdlib=true :app:compileCustomerCandidateKotlin :app:testDebugUnitTest :app:testCustomerCandidateUnitTest :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+      - name: Native lint
+        working-directory: android
+        env:
+          JAVA_TOOL_OPTIONS: '-Didea.max.intellisense.filesize=32768 -Didea.max.content.load.filesize=32768'
+        run: gradle -PnativeTdlib=true :app:lintDebug :app:lintCustomerCandidate --no-daemon
+      - name: Resolved Android dependency inventory and OSV audit
+        run: |
+          (cd android && gradle -PnativeTdlib=true :app:nativeDependencyInventory --no-daemon)
+          python3 scripts/audit_maven_runtime.py android/app/build/reports/security/maven-runtime.tsv android/app/build/reports/security/maven-osv.json
+      - name: Verify debug ABI and alignment
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(android/app/build/outputs/apk/debug/*.apk)
+          test "${#apks[@]}" = 1
+          python3 scripts/verify_tdlib_apk.py "${apks[0]}"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 "${apks[0]}"
+      - name: Prepare instrumentation dependencies
+        working-directory: android
+        run: gradle -PnativeTdlib=true :app:prepareNativeInstrumentationDependencies --no-daemon
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash scripts/run_native_instrumentation.sh 4096
+      - name: Preserve 4KB test results
+        run: |
+          mkdir -p android/app/build/reports/security/device-4096/results
+          cp -a android/app/build/outputs/androidTest-results/. android/app/build/reports/security/device-4096/results/
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis_ps16k
+          disable-animations: true
+          script: bash scripts/run_native_instrumentation.sh 16384
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v149-native-verification-evidence
+          path: |
+            android/app/build/reports/
+            android/app/build/outputs/androidTest-results/
+            android/app/generated/tdlib/PROVENANCE.txt
+            android/app/generated/tdlib/SHA256SUMS.txt
+          if-no-files-found: warn
