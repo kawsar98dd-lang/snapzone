@@ -16,7 +16,7 @@ function expected(){
   return stages;
  }finally{db.close();}
 }
-export async function inspectPrimary({accountId,databaseId,token},request=fetch){
+export async function inspectPrimary({accountId,databaseId,token,workerReadToken},request=fetch){
  if(!/^[0-9a-f]{32}$/.test(accountId??'')||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(databaseId??'')||databaseId==='00000000-0000-0000-0000-000000000000'||typeof token!=='string'||!token||/\s/.test(token))throw Error('CONFIG');
  const base='https://api.cloudflare.com/client/v4/accounts/'+accountId+'/d1/database/'+databaseId;
  async function call(suffix,body){
@@ -32,9 +32,11 @@ export async function inspectPrimary({accountId,databaseId,token},request=fetch)
  // Do not expose database identifiers, SQL, credentials, or customer data in CI logs.
  // Do not broaden the existing preflight token permissions if checks are denied.
  const bindings={};
+ const workerToken=workerReadToken||token;
+ if(typeof workerToken!=='string'||!workerToken||/\s/.test(workerToken))throw Error('WORKER_READ_CONFIG');
  for(const name of ['nap-commercial-admin','nap-commercial-customer']){
   try{
-   const response=await request('https://api.cloudflare.com/client/v4/accounts/'+accountId+'/workers/scripts/'+name+'/settings',{method:'GET',headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
+   const response=await request('https://api.cloudflare.com/client/v4/accounts/'+accountId+'/workers/scripts/'+name+'/settings',{method:'GET',headers:{Authorization:'Bearer '+workerToken},redirect:'error',signal:AbortSignal.timeout(15000)});
    if(!response.ok){bindings[name]='UNVERIFIED_HTTP_'+response.status;continue;}
    const data=await response.json();
    const entries=data.result?.bindings;
@@ -48,6 +50,6 @@ export async function inspectPrimary({accountId,databaseId,token},request=fetch)
  return {identityConfirmed:true,schemaState:state,commercialObjectCount:r[0].results.length,bindings,workerBindingVerified:Object.values(bindings).every(x=>x==='MATCH'),bookmarkAvailable,backupRestoreVerified:false,productionReady:false};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- try{const result=await inspectPrimary({accountId:process.env.CLOUDFLARE_ACCOUNT_ID,databaseId:process.env.COMMERCIAL_D1_ID,token:process.env.CLOUDFLARE_API_TOKEN});console.log(JSON.stringify(result));if(result.schemaState==='MANUAL_SCHEMA_REVIEW_REQUIRED'||!result.workerBindingVerified||!result.bookmarkAvailable)process.exitCode=1;}
+ try{const result=await inspectPrimary({accountId:process.env.CLOUDFLARE_ACCOUNT_ID,databaseId:process.env.COMMERCIAL_D1_ID,token:process.env.CLOUDFLARE_API_TOKEN,workerReadToken:process.env.CLOUDFLARE_WORKERS_READ_TOKEN});console.log(JSON.stringify(result));if(result.schemaState==='MANUAL_SCHEMA_REVIEW_REQUIRED'||!result.workerBindingVerified||!result.bookmarkAvailable)process.exitCode=1;}
  catch{console.error('PRIMARY_READONLY_PREFLIGHT_FAILED');process.exitCode=1;}
 }
