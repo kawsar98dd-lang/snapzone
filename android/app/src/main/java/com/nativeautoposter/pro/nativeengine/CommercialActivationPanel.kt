@@ -178,6 +178,14 @@ internal object CustomerLicenseOwner {
             statusRead(c);notice=if(ok)"RESERVED" else "SLOT_DENIED"
         }
     }
+    fun releaseUnusedSlot(scope:AccountScope){
+        if(busy||!foreground||status?.lease==null||!nativeCommercialIdle())return
+        if(slots.none{it.scope==scope&&it.phase==SlotPhase.RESERVED&&it.providerId==null})return
+        runAction(false){c->
+            val ok=withContext(Dispatchers.IO){c.releaseUnusedSlot(scope)}
+            statusRead(c);notice=if(ok)"UNUSED_RELEASED" else "RELEASE_DENIED"
+        }
+    }
     private fun cooldown():Long {
         val last=lastAttempt?:return 0L
         return (CommercialRenewalRules.RETRY_MS-(SystemClock.elapsedRealtime()-last)).coerceAtLeast(0L)
@@ -310,7 +318,7 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
                         Button(enabled=!working&&lease.allocated<lease.limit,onClick={CustomerLicenseOwner.reserveSlot()},modifier=Modifier.fillMaxWidth()){
                             Text(tr("অ্যাকাউন্ট স্লট যোগ করুন","Add account slot"))
                         }
-                        Text(tr("লগআউট করলে বরাদ্দ স্লট মুক্ত হয় না। স্লট অপসারণ এই সংস্করণে উপলব্ধ নয়।","Logging out does not free an allocated slot. Slot removal is unavailable in this version."),style=MaterialTheme.typography.bodySmall)
+                        Text(tr("লগআউট করলে বরাদ্দ স্লট মুক্ত হয় না। শুধু কখনো সংযুক্ত না হওয়া খালি স্লট সরানো যাবে।","Logging out does not free a slot. Only a never-connected unused reservation can be released."),style=MaterialTheme.typography.bodySmall)
 
                     }else Text(tr("মেয়াদ শেষ, নেটওয়ার্ক সমস্যা বা অনুমতি বাতিল হলে নতুন কাজ বন্ধ থাকবে।","Expired, unavailable or revoked authorization blocks new work."))
                 }
@@ -334,6 +342,8 @@ internal fun commercialForegroundChanged(context:Context,foreground:Boolean){
         "STORAGE"->Text(tr("স্টোরেজ পড়া যায়নি; অ্যাপের ডেটা মুছবেন না।","Storage could not be read; do not clear app data."),color=MaterialTheme.colorScheme.error)
         "COOLDOWN"->Text(tr("আগের অনুরোধের পর অন্তত ৫ মিনিট অপেক্ষা করে পুনরায় চেষ্টা করুন।","Wait at least five minutes after the previous request before retrying."),color=MaterialTheme.colorScheme.error)
         "RESERVED"->Text(tr("খালি স্লট বরাদ্দ হয়েছে।","Empty slot allocated."))
+        "UNUSED_RELEASED"->Text(tr("অব্যবহৃত স্লট মুক্ত হয়েছে।","Unused slot released."))
+        "RELEASE_DENIED"->Text(tr("স্লটটি অব্যবহৃত বলে নিশ্চিত করা যায়নি। কোনো ডেটা মোছা হয়নি।","Could not prove the slot was unused. No data was deleted."),color=MaterialTheme.colorScheme.error)
         "SLOT_DENIED"->Text(tr("স্লট সীমা বা লাইসেন্স অনুমতি নেই।","Slot limit or license authorization denied."),color=MaterialTheme.colorScheme.error)
         "VERIFIED"->Text(tr("সর্বশেষ লাইসেন্স যাচাই সফল।","Latest license verification succeeded."))
     }

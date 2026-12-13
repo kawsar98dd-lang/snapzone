@@ -10,6 +10,21 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class ScopedVaultTest {
+    @Test fun unusedProofNeverCreatesOrDeletesVault() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        check(context.packageName.endsWith(".dev"))
+        val scope=AccountScope(UUID.randomUUID(),UUID.randomUUID(),UUID.randomUUID())
+        val vault=NativeVault(context,scope)
+        val root=vault.database.parentFile!!
+        assertTrue(vault.neverInitialized())
+        assertFalse(root.exists())
+        check(root.mkdirs())
+        assertFalse(vault.neverInitialized())
+        check(root.delete())
+        vault.databaseKey().fill(0)
+        assertFalse(vault.neverInitialized())
+        assertTrue(File(root,"database-key.v1").exists())
+    }
     @Test fun partialAndOversizedFilesFailClosedWithoutReplacingData() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         check(context.packageName.endsWith(".dev"))

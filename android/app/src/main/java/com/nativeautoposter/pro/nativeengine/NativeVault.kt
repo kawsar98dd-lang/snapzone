@@ -57,6 +57,11 @@ internal class NativeVault(context: Context, scope: AccountScope? = null) {
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setRandomizedEncryptionRequired(true).build())
         }.generateKey()
     }
+    /** Absence must be positively established. An empty directory, dangling link,
+     * unreadable path or orphan Keystore key is NOT an unused vault. Read only. */
+    fun neverInitialized():Boolean = synchronized(lock) {
+        scoped&&java.nio.file.Files.notExists(root.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS)&&!store().containsAlias(alias)
+    }
     fun databaseKey(): ByteArray = synchronized(lock) {
         check(root.isDirectory || root.mkdirs())
         val exists = exists(blob)

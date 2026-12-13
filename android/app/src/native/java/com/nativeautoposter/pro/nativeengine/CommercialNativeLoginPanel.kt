@@ -752,6 +752,7 @@ private object CommercialNativeOwner{
     }
     fun close(){session?.close()}
 }
+internal fun nativeCommercialIdle():Boolean=CommercialNativeOwner.session==null
 internal fun nativeCommercialStop(){CommercialNativeOwner.close()}
 internal fun nativeCommercialPauseForCode():Boolean=CommercialNativeOwner.session?.pauseForCode()==true
 internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.session?.resumePaused()==true
@@ -832,6 +833,19 @@ internal fun nativeCommercialResumePaused():Boolean=CommercialNativeOwner.sessio
         }
         Button(enabled=enabled&&index>=0,onClick={selectedScope?.let{CommercialNativeOwner.start(context,it)}},modifier=Modifier.fillMaxWidth()){
             Text(tr("Telegram সংযোগ করুন","Connect Telegram"))
+        }
+        val unused=slots.getOrNull(index)?.takeIf{it.phase==SlotPhase.RESERVED&&it.providerId==null}
+        var releaseReview by remember(unused,enabled){mutableStateOf(false)}
+        if(unused!=null){
+            OutlinedButton(enabled=enabled&&pickerScope==null,onClick={releaseReview=true},modifier=Modifier.fillMaxWidth()){
+                Text(tr("অব্যবহৃত স্লট সরান","Release unused slot"))
+            }
+            if(releaseReview&&enabled)AlertDialog(
+                onDismissRequest={releaseReview=false},
+                title={Text(tr("খালি স্লট মুক্ত করবেন?","Release unused slot?"))},
+                text={Text(tr("কখনো সংযুক্ত না হওয়া স্লটই মুক্ত হবে। Telegram ডেটা বা encryption key মোছা হবে না।","Only a never-connected reservation will be released. No Telegram data or encryption key will be deleted."))},
+                confirmButton={TextButton(onClick={releaseReview=false;clearPicked();pickerScope=null;CustomerLicenseOwner.releaseUnusedSlot(unused.scope)}){Text(tr("মুক্ত করুন","Release"))}},
+                dismissButton={TextButton(onClick={releaseReview=false}){Text(tr("বাতিল","Cancel"))}})
         }
         return
     }

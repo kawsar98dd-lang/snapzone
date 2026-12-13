@@ -122,6 +122,26 @@ class AccountRegistryTest {
         assertFalse(r.verifyIdentity(all.last(),1,1))
         assertEquals(before,r.snapshot())
     }
+    @Test fun releaseUnusedRequiresPositiveProofAndNeverReusesIdentity() {
+        val r=registry()
+        val a=r.reserve(1)!!.scope
+        val b=r.reserve(1)!!.scope
+        repeat(3){assertNotNull(r.reserve(1))}
+        assertTrue(r.verifyIdentity(b,42,1))
+        val before=r.snapshot()
+        assertFalse(r.releaseUnused(b,1){error("Must not inspect verified slot")})
+        assertFalse(r.releaseUnused(a.copy(license=UUID.randomUUID()),1){error("Foreign slot")})
+        assertFalse(r.releaseUnused(a,100){error("Expired lease")})
+        assertFalse(r.releaseUnused(a,1){false})
+        assertEquals(before,r.snapshot())
+        assertTrue(r.releaseUnused(a,1){true})
+        assertEquals(before.filterNot{it.scope==a},r.snapshot())
+        assertFalse(r.canStart(a,1))
+        assertFalse(r.releaseUnused(a,1){true})
+        assertNotEquals(a,r.reserve(1)!!.scope)
+        assertTrue(r.canOperate(b,1))
+        assertNull(r.reserve(1))
+    }
     @Test fun explicitFeatureMaskFailClosed() {
         assertTrue(FeaturePolicy.allows(1,PostingFeature.TEXT))
         assertFalse(FeaturePolicy.allows(1,PostingFeature.MEDIA))

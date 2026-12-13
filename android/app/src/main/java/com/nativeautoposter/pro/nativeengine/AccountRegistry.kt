@@ -71,6 +71,16 @@ internal class AccountRegistry(private val customer: UUID, private val license: 
         commit(saved.copy(slots=saved.slots + slot))
         return slot
     }
+    /** Release only a never-initialized reservation. No session or data deletion.
+     * The trusted adapter checks absence of native storage/key under exclusive admission. */
+    @Synchronized fun releaseUnused(scope:AccountScope,now:Long,neverInitialized:()->Boolean):Boolean {
+        if(!canStart(scope,now))return false
+        val slot=saved.slots.firstOrNull{it.scope==scope}?:return false
+        if(slot.phase!=SlotPhase.RESERVED||slot.providerId!=null||scope.slot in currentIdentities)return false
+        if(!neverInitialized())return false
+        commit(saved.copy(slots=saved.slots.filterNot{it.scope==scope}))
+        return true
+    }
     private fun owns(scope: AccountScope): Boolean = scope.customer == customer && scope.license == license
     @Synchronized fun snapshot(): List<AccountSlot> = saved.slots.toList()
     /** Admission check before native session startup; no identity receipt needed yet.

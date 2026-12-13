@@ -114,6 +114,20 @@ internal class CommercialLicenseClient(context:Context,private val origin:String
         if(registryBinding!=binding)return@synchronized false
         registry?.reserve(SystemClock.elapsedRealtime())!=null
     }
+    /** The main-thread owner excludes all native sessions and new admission while
+     * this IO action runs. Only a never-initialized reserved slot can be released. */
+    fun releaseUnusedSlot(scope:AccountScope):Boolean=synchronized(lock){
+        val binding=store.load().binding?:return@synchronized false
+        if(registryBinding!=binding||scope.customer!=binding.customer||scope.license!=binding.license)return@synchronized false
+        val r=registry?:return@synchronized false
+        r.releaseUnused(scope,SystemClock.elapsedRealtime()){
+            NativeVault(app,scope).neverInitialized()&&
+                listOf(
+                    java.io.File(app.noBackupFilesDir,"owner-post-journal-v1/"+scope.slot),
+                    java.io.File(app.noBackupFilesDir,"hybrid-draft-v1/"+scope.namespace())
+                ).all{java.nio.file.Files.notExists(it.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS)}
+        }
+    }
     /** Fresh online proof and signed lease per call. No cached token or wall-clock trust.
      * Failure invalidates this adapter's current authorization; no automatic retry.
      * Registry persistence applies strictly increasing lease revision before use. */
