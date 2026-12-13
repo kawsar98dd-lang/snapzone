@@ -1,4 +1,4 @@
-import {slotCommand} from './project-slot-core.mjs';
+import {slotCommand,pruneProofReceipts} from './project-slot-core.mjs';
 import {importGrantKey,importSigner,redeemGrant,renewLease,recoverBinding} from './project-license-core.mjs';
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
 const reply=(status,obj)=>new Response(JSON.stringify(obj),{status,headers});
@@ -8,9 +8,15 @@ async function body(req){
  const reader=req.body.getReader(),bytes=new Uint8Array(4096);let n=0;
  try{while(true){const {value,done}=await reader.read();if(done)break;if(n+value.byteLength>4096){await reader.cancel();throw Error('body');}bytes.set(value,n);n+=value.byteLength;}return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,n)));}finally{bytes.fill(0);reader.releaseLock();}
 }
-export default {async fetch(req,env){
+export default {
+ async scheduled(controller,env){
+  if(env.PROJECT_NONCE_CLEANUP_ENABLED!=='true'||env.PROJECT_LEGACY_ISOLATION!=='true'||!env.COMMERCIAL_DB)return;
+  // Bounded trusted maintenance only. Never log individual receipts.
+  await pruneProofReceipts(env.COMMERCIAL_DB);
+ },
+ async fetch(req,env){
  const u=new URL(req.url);
- if(env.PROJECT_LICENSE_ENABLED!=='true'||env.PROJECT_ACTIVATION_READY!=='true'||!env.COMMERCIAL_DB||typeof env.PROJECT_RATE_LIMIT?.limit!=='function')return reply(503,{error:'UNAVAILABLE'});
+ if(env.PROJECT_LICENSE_ENABLED!=='true'||env.PROJECT_ACTIVATION_READY!=='true'||env.PROJECT_LEGACY_ISOLATION!=='true'||!env.COMMERCIAL_DB||typeof env.PROJECT_RATE_LIMIT?.limit!=='function')return reply(503,{error:'UNAVAILABLE'});
  try{const o=new URL(env.PROJECT_LICENSE_ORIGIN);if(o.protocol!=='https:'||o.origin!==env.PROJECT_LICENSE_ORIGIN||u.origin!==o.origin)return reply(403,{error:'DENIED'});}catch{return reply(503,{error:'UNAVAILABLE'});}
  if(req.method!=='POST'||u.search||!['/v2/activate','/v2/renew','/v2/recover','/v2/slots/allocate','/v2/slots/check','/v2/slots/release-request','/v2/slots/list'].includes(u.pathname))return reply(404,{error:'NOT_FOUND'});
  if(req.headers.has('Origin')||req.headers.has('Cookie'))return reply(403,{error:'DENIED'});

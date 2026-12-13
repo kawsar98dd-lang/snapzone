@@ -26,7 +26,7 @@ internal object ProjectCandidateMode {
         check(ProjectLicenseProtocol.validProject(project))
         val pin=AtomicFile(marker(c))
         if(marker(c).exists()||File(c.noBackupFilesDir,"tgp2-project-pin.bak").exists()){
-            val old=pin.openRead().use{it.readNBytes(65)}
+            val old=pin.openRead().use{input->val out=java.io.ByteArrayOutputStream();while(out.size()<65){val b=input.read();if(b<0)break;out.write(b)};out.toByteArray()}
             check(old.contentEquals(project.toByteArray(Charsets.US_ASCII))){"PROJECT_SWITCH_BLOCKED"}
         }else{
             check(!File(c.noBackupFilesDir,"commercial-enrollment-v1").exists()){"LEGACY_MIGRATION_REQUIRED"}
@@ -67,7 +67,7 @@ internal object ProjectCandidateMode {
         if(lastNetwork>0&&now-lastNetwork<3000)return
         lastNetwork=now;busy=true;notice=""
         scope.launch{
-            try{run(c);phase=withContext(Dispatchers.IO){c.enrollmentPhase()};lease=withContext(Dispatchers.IO){c.currentLease()}}
+            try{run(c);phase=withContext(Dispatchers.IO){c.enrollmentPhase()};lease=if(ProjectCandidateMode.foreground)withContext(Dispatchers.IO){c.currentLease()}else null}
             catch(e:CancellationException){throw e}
             catch(_:Exception){withContext(Dispatchers.IO){c.invalidate()};lease=null;slots=emptyList();notice="FAILED";phase=runCatching{withContext(Dispatchers.IO){c.enrollmentPhase()}}.getOrNull()}
             finally{busy=false}
@@ -75,6 +75,7 @@ internal object ProjectCandidateMode {
     }
     LaunchedEffect(Unit){
         try{val c=withContext(Dispatchers.IO){ProjectCandidateMode.create(context)};client=c;phase=withContext(Dispatchers.IO){c.enrollmentPhase()}}
+        catch(e:CancellationException){throw e}
         catch(_:Exception){notice="CONFIG"}
     }
     LaunchedEffect(foreground,client){

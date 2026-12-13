@@ -53,11 +53,11 @@ export function createProjectAdmin(deps){
    }
    if(method==='POST'&&!u.search&&section==='status'){
     const input=await body(request);if(!exact(input,['commandId','expectedStatus','newStatus'])||!isId(input.commandId)||!['active','disabled'].includes(input.expectedStatus)||!['active','disabled'].includes(input.newStatus)||input.expectedStatus===input.newStatus)fail();
-    if(input.newStatus==='active'&&env.PROJECT_ACTIVATION_READY!=='true')return reject(409,'ACTIVATION_GATE_PENDING');
+    if(input.newStatus==='active'&&(env.PROJECT_ACTIVATION_READY!=='true'||env.PROJECT_LEGACY_ISOLATION!=='true'))return reject(409,'ACTIVATION_GATE_PENDING');
     const r=await first(db.prepare('INSERT INTO commercial_project_status_commands VALUES(?,?,?,?,?) RETURNING command_id,project_id,new_status'),input.commandId,projectId,input.expectedStatus,input.newStatus,now());if(r?.command_id!==input.commandId||r.project_id!==projectId||r.new_status!==input.newStatus)fail();return reply(200,r);
    }
    if(method==='POST'&&!u.search&&section==='activation-grants'){
-    if(env.PROJECT_ACTIVATION_READY!=='true')return reject(409,'ACTIVATION_GATE_PENDING');
+    if((env.PROJECT_ACTIVATION_READY!=='true'||env.PROJECT_LEGACY_ISOLATION!=='true'))return reject(409,'ACTIVATION_GATE_PENDING');
     const key=await importGrantKey(env.PROJECT_GRANT_HMAC_HEX);
     return reply(201,await issueGrant(db,key,projectId,await body(request)));
    }

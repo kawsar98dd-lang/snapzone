@@ -1,4 +1,5 @@
 import java.security.MessageDigest
+import java.net.URI
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 val nativeTdlib = providers.gradleProperty("nativeTdlib").orNull == "true"
@@ -95,7 +96,7 @@ val projectConfig = projectConfigNames.associateWith { providers.gradleProperty(
 val projectLicenseConfigured = projectConfig.values.any { it != null }
 fun projectPublicValue(name: String): String = projectConfig[name] ?: ""
 fun projectHttpsOrigin(value: String): Boolean = runCatching {
-    val u = java.net.URI(value)
+    val u = URI(value)
     u.scheme == "https" && u.host != null && u.userInfo == null && u.path.isEmpty() && u.query == null && u.fragment == null &&
         u.port == -1 && value.matches(Regex("https://[a-z0-9.-]+")) && !u.host.endsWith(".invalid")
 }.getOrDefault(false)
@@ -175,6 +176,7 @@ android {
             signingConfig = null
             buildConfigField("boolean", "COMMERCIAL_CANDIDATE", "true")
             buildConfigField("boolean", "PROJECT_LICENSE_V2", projectLicenseConfigured.toString())
+            if(projectLicenseConfigured){versionNameSuffix="-v2-license-acceptance"; versionCode=39}
             listOf("TGP_PROJECT_ID" to "tgpProjectId","TGP_LICENSE_ORIGIN" to "tgpLicenseOrigin","TGP_LICENSE_KID" to "tgpLicenseKid","TGP_LICENSE_SPKI" to "tgpLicenseSpki","TGP_OPERATIONAL_ORIGIN" to "tgpOperationalOrigin").forEach { (field, prop) ->
                 buildConfigField("String", field, "\"" + projectPublicValue(prop) + "\"")
             }
