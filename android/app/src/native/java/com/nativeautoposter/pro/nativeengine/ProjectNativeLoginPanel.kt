@@ -22,15 +22,17 @@ import java.util.UUID
 private object ProjectNativeOwner {
     val jobs=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     val ownership=ProjectNativeOwnership()
+    var loggedOutSlots by mutableStateOf<Set<UUID>>(emptySet());private set
     var session by mutableStateOf<ProjectNativeSession?>(null);private set
     fun start(context:Context,license:ProjectLicenseClient,slot:UUID){
-        if(!projectNativeConfigured(context)||session!=null||!nativeCommercialIdle())return
+        if(!projectNativeConfigured(context)||session!=null||!nativeCommercialIdle()||slot in loggedOutSlots)return
         val epoch=ProjectCandidateMode.captureForeground()?:return
         val token=ownership.acquire()?:return
         val next=ProjectNativeSession(context.applicationContext,license,slot,epoch,token)
         session=next;next.start()
     }
     fun stop(){session?.stop()}
+    fun recordLogout(slot:UUID){loggedOutSlots=loggedOutSlots+slot}
     fun released(s:ProjectNativeSession,token:Long,closed:Boolean,neverCreated:Boolean){
         if(session===s&&ownership.release(token,closed,neverCreated))session=null
     }
@@ -43,6 +45,7 @@ private class ProjectNativeSession(private val context:Context,private val licen
     val slot:UUID,private val epoch:Long,private val token:Long){
     private val main=Handler(Looper.getMainLooper())
     private val gate=AuthGate()
+    private val logoutEvidence=ProjectLogoutEvidence()
     var state by mutableStateOf(AuthSnapshot());private set
     private var client:Client?=null
     private var vault:NativeVault?=null
@@ -65,7 +68,7 @@ private class ProjectNativeSession(private val context:Context,private val licen
     }
     private fun releaseIfSafe(){
         if(ioCount==0&&(closeSeen||closing&&!creationAttempted)){
-            closed=true;closeDeadline?.cancel();ProjectNativeOwner.released(this,token,closeSeen,!creationAttempted)
+            closed=true;closeDeadline?.cancel();if(logoutEvidence.confirmed())ProjectNativeOwner.recordLogout(slot);ProjectNativeOwner.released(this,token,closeSeen,!creationAttempted)
         }
     }
     fun start(){
@@ -95,10 +98,11 @@ private class ProjectNativeSession(private val context:Context,private val licen
     }
     private fun update(a:TdApi.AuthorizationState){
         if(a is TdApi.AuthorizationStateClosed){
-            closeSeen=true;closing=true;closed=true;client=null;heartbeat?.cancel();pendingTimeout?.cancel()
+            logoutEvidence.closed();closeSeen=true;closing=true;closed=true;client=null;heartbeat?.cancel();pendingTimeout?.cancel()
             ProjectNativeOwner.ownership.stop(token);gate.update(AuthStage.CLOSED);emit();releaseIfSafe();return
         }
-        if(a is TdApi.AuthorizationStateClosing||a is TdApi.AuthorizationStateLoggingOut){stop(false);return}
+        if(a is TdApi.AuthorizationStateLoggingOut){logoutEvidence.loggingOut();stop(false);return}
+        if(a is TdApi.AuthorizationStateClosing){stop(false);return}
         if(!live()){stop();return}
         val stage=when(a){
             is TdApi.AuthorizationStateWaitTdlibParameters->AuthStage.PARAMETERS
@@ -178,6 +182,18 @@ private class ProjectNativeSession(private val context:Context,private val licen
             if(error=="RATE_LIMIT"||action==AuthAction.PARAMETERS&&error!=null)stop()
         }}}catch(_:Exception){stop()}
     }
+    fun logout(){
+        if(!live()||state.stage!=AuthStage.READY||state.busy)return
+        val active=client?:return
+        val ticket=gate.begin(AuthAction.LOGOUT)?:return
+        logoutEvidence.request();emit();heartbeat?.cancel()
+        pendingTimeout?.cancel()
+        pendingTimeout=ProjectNativeOwner.jobs.launch{delay(45_000);logoutEvidence.invalidate();if(!closeSeen)stop()}
+        try{active.send(TdApi.LogOut()){r->main.post{
+            logoutEvidence.acknowledge(r is TdApi.Ok)
+            if(r is TdApi.Ok)stop(false) else {logoutEvidence.invalidate();stop()}
+        }}}catch(_:Exception){logoutEvidence.invalidate();stop()}
+    }
     // Closing is permitted even if the license has been revoked. Never release a server slot here.
     fun stop(sendClose:Boolean=true){
         if(closed||closing)return
@@ -190,6 +206,7 @@ private class ProjectNativeSession(private val context:Context,private val licen
 }
 internal fun projectNativeIdle()=ProjectNativeOwner.session==null&&ProjectNativeOwner.ownership.idle()
 internal fun projectNativeStop()=ProjectNativeOwner.stop()
+internal fun projectNativeLogoutConfirmed(slot:UUID)=slot in ProjectNativeOwner.loggedOutSlots
 @Composable internal fun ProjectNativeLoginPanel(bn:Boolean,license:ProjectLicenseClient,slots:List<String>,enabled:Boolean){
     val c=LocalContext.current
     if(!projectNativeConfigured(c))return
@@ -197,7 +214,7 @@ internal fun projectNativeStop()=ProjectNativeOwner.stop()
     fun tr(a:String,b:String)=if(bn)a else b
     Text(tr("Native লগইন পরীক্ষা","Native login acceptance"),style=MaterialTheme.typography.titleMedium)
     if(session==null){
-        for(slot in slots)OutlinedButton(enabled=enabled&&projectNativeIdle(),onClick={ProjectNativeOwner.start(c,license,UUID.fromString(slot))}){Text(tr("সংযোগ করুন","Connect")+" · "+slot.take(8))}
+        for(slot in slots.filterNot{projectNativeLogoutConfirmed(UUID.fromString(it))})OutlinedButton(enabled=enabled&&projectNativeIdle(),onClick={ProjectNativeOwner.start(c,license,UUID.fromString(slot))}){Text(tr("সংযোগ করুন","Connect")+" · "+slot.take(8))}
     }else{
         val s=session.state
         var input by remember(session,s.stage,ProjectCandidateMode.foreground){mutableStateOf("")}
@@ -206,7 +223,12 @@ internal fun projectNativeStop()=ProjectNativeOwner.stop()
             OutlinedTextField(input,{input=it.take(256)},singleLine=true,visualTransformation=PasswordVisualTransformation(),enabled=ProjectCandidateMode.foreground&&!s.busy,label={Text(tr("লগইন তথ্য","Login input"))})
             Button(enabled=ProjectCandidateMode.foreground&&!s.busy&&input.isNotEmpty(),onClick={val value=input;input="";session.submit(value)}){Text(tr("যাচাই","Verify"))}
         }
-        if(s.stage==AuthStage.READY)Text(tr("পরিচয় যাচাই হয়েছে। পোস্টিং বন্ধ।","Identity verified. Posting locked."))
+        if(s.stage==AuthStage.READY){
+            Text(tr("পরিচয় যাচাই হয়েছে। পোস্টিং বন্ধ।","Identity verified. Posting locked."))
+            var confirmLogout by remember(session){mutableStateOf(false)}
+            OutlinedButton(enabled=!s.busy&&ProjectCandidateMode.foreground,onClick={confirmLogout=true}){Text(tr("Telegram লগআউট","Log out of Telegram"))}
+            if(confirmLogout)AlertDialog(onDismissRequest={confirmLogout=false},title={Text(tr("লগআউট করবেন?","Log out?"))},text={Text(tr("স্লট স্বয়ংক্রিয়ভাবে মুক্ত হবে না।","The slot will not be automatically released."))},confirmButton={TextButton(onClick={confirmLogout=false;session.logout()}){Text(tr("লগআউট","Log out"))}},dismissButton={TextButton(onClick={confirmLogout=false}){Text(tr("বাতিল","Cancel"))}})
+        }
         OutlinedButton(onClick={input="";session.stop()}){Text(tr("সংযোগ বন্ধ","Disconnect"))}
         if(s.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
     }

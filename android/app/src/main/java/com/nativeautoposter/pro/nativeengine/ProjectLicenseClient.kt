@@ -103,6 +103,16 @@ internal class ProjectLicenseClient(context:Context,private val project:String,p
             }finally{n.fill(0)}
         }catch(e:Exception){lease=null;throw e}
     }
+    /** Local eligibility only; owner must still verify cleanup before final release. */
+    fun requestSlotRetirement(slot:UUID,logoutObserved:Boolean):Boolean=synchronized(lock){
+        try{
+            check(refresh())
+            val l=checkNotNull(currentLease())
+            val v=NativeVault(appContext,AccountScope(l.binding.customer,l.binding.license,slot),project)
+            check(logoutObserved||v.neverInitialized())
+            slotAction("release-request",slot.toString());true
+        }catch(_:Exception){lease=null;false}
+    }
     /** Fresh online admission before opening a project-scoped native vault. */
     fun admitNativeSlot(slot:UUID):NativeVault?=synchronized(lock){
         try{

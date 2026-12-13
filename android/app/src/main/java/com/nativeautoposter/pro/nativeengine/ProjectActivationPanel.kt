@@ -116,7 +116,9 @@ internal object ProjectCandidateMode {
                 for((id,state) in slots){
                     Text(id+" · "+state,style=MaterialTheme.typography.bodySmall)
                     OutlinedButton(enabled=!busy&&projectNativeIdle()&&state=="available",onClick={action{withContext(Dispatchers.IO){it.slotAction("check",id)};readSlots(it)}}){Text(tr("অনুমতি যাচাই","Check permission"))}
-                    OutlinedButton(enabled=!busy&&projectNativeIdle()&&state!="release-pending",onClick={action{withContext(Dispatchers.IO){it.slotAction("release-request",id)};readSlots(it)}}){Text(tr("স্লট মুক্তির অনুরোধ","Request release"))}
+                    val logoutObserved=projectNativeLogoutConfirmed(UUID.fromString(id))
+                    if(logoutObserved)Text(tr("লগআউট নিশ্চিত (এই অ্যাপ চালু থাকা পর্যন্ত)","Logout observed (this app process only)"))
+                    OutlinedButton(enabled=!busy&&projectNativeIdle()&&state!="release-pending",onClick={action{check(withContext(Dispatchers.IO){it.requestSlotRetirement(UUID.fromString(id),logoutObserved)});readSlots(it)}}){Text(tr("স্লট মুক্তির অনুরোধ","Request release"))}
                 }
             }
             client?.let { ProjectNativeLoginPanel(bn,it,slots.filter{row->row.second=="available"}.map{row->row.first},foreground&&!busy&&l!=null) }
