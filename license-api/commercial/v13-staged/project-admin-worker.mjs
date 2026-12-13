@@ -1,3 +1,4 @@
+import {importGrantKey,issueGrant,revokeGrant} from './project-license-core.mjs';
 import legacyAdmin from '../src/admin-worker.mjs';
 import {changeCustomer} from '../src/admin-core.mjs';
 import {registerProject,createProjectCustomer,listProjects,listProjectCustomers} from './project-core.mjs';
@@ -39,7 +40,7 @@ export function createProjectAdmin(deps){
     const {after,limit}=page(u,uuid);
     return reply(200,paged(await dbRows(db.prepare("SELECT c.customer_id,c.label,l.license_id,l.account_limit,l.expires_at,l.status AS license_status,c.status AS customer_status FROM commercial_customers c JOIN commercial_licenses l ON l.customer_id=c.customer_id WHERE NOT EXISTS(SELECT 1 FROM commercial_project_customers m WHERE m.customer_id=c.customer_id) AND c.customer_id>? ORDER BY c.customer_id LIMIT ?"),after??'',limit+1),limit,'customer_id'));
    }
-   const match=path.match(/^\/admin\/v2\/projects\/([a-z0-9_-]{1,64})(?:\/(customers|status|commands|receipts|tracking|audit|devices|status-receipts))?$/);
+   const match=path.match(/^\/admin\/v2\/projects\/([a-z0-9_-]{1,64})(?:\/(customers|status|commands|receipts|tracking|audit|devices|status-receipts|activation-grants|activation-revoke))?$/);
    if(!match)return reject(404,'NOT_FOUND');
    const [,projectId,section]=match;
    const pr=await first(db.prepare('SELECT project_id,label,gmail_label,github_repo,operational_origin,hosting_label,status,created_at FROM commercial_projects WHERE project_id=?'),projectId);
@@ -54,6 +55,12 @@ export function createProjectAdmin(deps){
     if(input.newStatus==='active'&&env.PROJECT_ACTIVATION_READY!=='true')return reject(409,'ACTIVATION_GATE_PENDING');
     const r=await first(db.prepare('INSERT INTO commercial_project_status_commands VALUES(?,?,?,?,?) RETURNING command_id,project_id,new_status'),input.commandId,projectId,input.expectedStatus,input.newStatus,now());if(r?.command_id!==input.commandId||r.project_id!==projectId||r.new_status!==input.newStatus)fail();return reply(200,r);
    }
+   if(method==='POST'&&!u.search&&section==='activation-grants'){
+    if(env.PROJECT_ACTIVATION_READY!=='true')return reject(409,'ACTIVATION_GATE_PENDING');
+    const key=await importGrantKey(env.PROJECT_GRANT_HMAC_HEX);
+    return reply(201,await issueGrant(db,key,projectId,await body(request)));
+   }
+   if(method==='POST'&&!u.search&&section==='activation-revoke')return reply(200,await revokeGrant(db,projectId,await body(request)));
    if(method==='POST'&&!u.search&&section==='commands'){
     const input=await body(request);if(!isId(input?.customer)||!isId(input?.license))fail();
     // Membership immutable: scope check cannot become stale while command runs.
