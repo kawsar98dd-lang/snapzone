@@ -17,14 +17,14 @@ export default {
   if(env.PROJECT_IDENTITY_READY==='true')await pruneIdentityReceipts(env.COMMERCIAL_DB);
  },
  async fetch(req,env){
- const u=new URL(req.url);
- if(env.PROJECT_LICENSE_ENABLED!=='true'||env.PROJECT_ACTIVATION_READY!=='true'||env.PROJECT_LEGACY_ISOLATION!=='true'||!env.COMMERCIAL_DB||typeof env.PROJECT_RATE_LIMIT?.limit!=='function')return reply(503,{error:'UNAVAILABLE'});
+ const u=new URL(req.url),limiter=env.CUSTOMER_RATE_LIMIT??env.PROJECT_RATE_LIMIT;
+ if(env.PROJECT_LICENSE_ENABLED!=='true'||env.PROJECT_ACTIVATION_READY!=='true'||env.PROJECT_LEGACY_ISOLATION!=='true'||!env.COMMERCIAL_DB||typeof limiter?.limit!=='function')return reply(503,{error:'UNAVAILABLE'});
  try{const o=new URL(env.PROJECT_LICENSE_ORIGIN);if(o.protocol!=='https:'||o.origin!==env.PROJECT_LICENSE_ORIGIN||u.origin!==o.origin)return reply(403,{error:'DENIED'});}catch{return reply(503,{error:'UNAVAILABLE'});}
  if(req.method!=='POST'||u.search||!['/v2/activate','/v2/renew','/v2/recover','/v2/slots/allocate','/v2/slots/check','/v2/slots/release-request','/v2/slots/list','/v2/identity/bind','/v2/identity/check'].includes(u.pathname))return reply(404,{error:'NOT_FOUND'});
  if(req.headers.has('Origin')||req.headers.has('Cookie'))return reply(403,{error:'DENIED'});
  // Only direct Cloudflare requests; do not expose via untrusted forwarding Worker.
  const ip=req.headers.get('CF-Connecting-IP');if(!ip||ip.length>64||!/^[0-9a-fA-F:.]+$/.test(ip))return reply(403,{error:'DENIED'});
- try{if((await env.PROJECT_RATE_LIMIT.limit({key:'tgp2:'+ip}))?.success!==true)return reply(429,{error:'RATE_LIMIT'});}catch{return reply(503,{error:'UNAVAILABLE'});}
+ try{if((await limiter.limit({key:'customer:'+ip}))?.success!==true)return reply(429,{error:'RATE_LIMIT'});}catch{return reply(503,{error:'UNAVAILABLE'});}
  let q;try{q=await body(req);}catch{return reply(400,{error:'INVALID_BODY'});}
  try{
   if(u.pathname.startsWith('/v2/identity/')){
